@@ -290,10 +290,11 @@ if (in_array($job['kind'] ?? '', ['mproj_media', 'mproj_render'], true)) {
 }
 
 // Campaign dari footage lokal: analisa adegan tiap bahan & rakit susunan clip
-if (in_array($job['kind'] ?? '', ['campaign_file', 'campaign_build', 'campaign_plan'], true)) {
+if (in_array($job['kind'] ?? '', ['campaign_file', 'campaign_build', 'campaign_plan', 'film_build'], true)) {
     require_once __DIR__ . '/editor_lib.php';
     require_once __DIR__ . '/source.php';
     require_once __DIR__ . '/campaign_lib.php';
+    require_once __DIR__ . '/film_lib.php';
     try {
         rrmdir($tmpDir);
         mkdir($tmpDir, 0777, true);
@@ -313,7 +314,7 @@ if (in_array($job['kind'] ?? '', ['campaign_file', 'campaign_build', 'campaign_p
                 sleep(1);
             }
             try {
-                run_campaign_build($id, $job, $tmpDir, $cancelFlag);
+                $job['kind'] === 'film_build' ? run_film_build($id, $job, $tmpDir, $cancelFlag) : run_campaign_build($id, $job, $tmpDir, $cancelFlag);
             } finally {
                 flock($lock, LOCK_UN);
                 fclose($lock);

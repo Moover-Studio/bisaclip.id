@@ -221,27 +221,53 @@ function speaker_crop(array $seg, int $W, int $H, float $aspect = 9 / 16): array
     return [$cw, $ch, $x, $y];
 }
 
-/** Area crop untuk satu panel split screen (bawaan 1080x960, rasio 9:8): wajah di tengah, tinggi wajah ±32% panel. */
+/** Tinggi wajah sebagai bagian tinggi panel split: ideal, dan batas paling besar saat panel harus di-zoom. */
+const SPLIT_FACE = 0.34;
+const SPLIT_FACE_MAX = 0.6;
+/** Posisi tengah wajah dari atas panel (sedikit di atas tengah, ruang kepala wajar). */
+const SPLIT_FACE_Y = 0.42;
+
+/**
+ * Area crop untuk satu panel split screen (bawaan 1080x960, rasio 9:8). Wajah selalu di tengah panel secara horizontal
+ * (kecuali mentok di tepi gambar). Kalau wajah tetangga ikut masuk, potongan diperkecil (zoom) tetapi tetap berpusat
+ * di wajah. Panel tanpa wajah (fh = 0, kolom split manual) memakai jatah kolom lo..hi.
+ */
 function half_crop(array $p, int $W, int $H, float $aspect = 9 / 8): array
 {
     $minH = min($H, max($H * 0.35, 400));
-    $ch = $p['fh'] > 0 ? $p['fh'] * $H / 0.32 : $H;
+    $fh = (float) ($p['fh'] ?? 0);
+    $ch = $fh > 0 ? $fh * $H / SPLIT_FACE : $H;
     $ch = max($minH, min($H, $ch));
     $cw = $ch * $aspect;
     if ($cw > $W) {
         $cw = $W;
         $ch = min($H, $W / $aspect);
     }
-    // Jatah area horizontal panel (lo..hi, pecahan lebar): potongan tiap panel tidak saling tumpuk → isi tiap layar berbeda
-    [$lo, $hi] = [(float) ($p['lo'] ?? 0) * $W, (float) ($p['hi'] ?? 1) * $W];
-    if ($cw > $hi - $lo) {
-        $cw = $hi - $lo;
-        $ch = $cw / $aspect;
+    $cx = (float) $p['cx'] * $W;
+    if ($fh > 0 && !empty($p['nb'])) {
+        // Setengah lebar maksimal supaya wajah tetangga (lebar wajah ±0,8 x tingginya) tidak masuk panel
+        $half = INF;
+        foreach ($p['nb'] as [$ncx, $nfh]) {
+            $half = min($half, abs($cx - $ncx * $W) - 0.4 * $nfh * $H);
+        }
+        $cwMin = $fh * $H / SPLIT_FACE_MAX * $aspect;
+        if ($cw / 2 > $half) {
+            $cw = min($cw, max(2 * $half, $cwMin));
+            $ch = $cw / $aspect;
+        }
+    } elseif ($fh <= 0) {
+        // Kolom tanpa wajah: potongan tidak melewati jatah kolomnya
+        [$lo, $hi] = [(float) ($p['lo'] ?? 0) * $W, (float) ($p['hi'] ?? 1) * $W];
+        if ($cw > $hi - $lo) {
+            $cw = $hi - $lo;
+            $ch = $cw / $aspect;
+        }
+        $cx = min(max($cx, $lo + $cw / 2), $hi - $cw / 2);
     }
     $cw = (int) (floor($cw / 2) * 2);
     $ch = (int) (floor($ch / 2) * 2);
-    $x = (int) (floor(max($lo, min($hi - $cw, $W - $cw, $p['cx'] * $W - $cw / 2)) / 2) * 2);
-    $y = (int) (floor(max(0, min($H - $ch, $p['cy'] * $H - $ch * 0.45)) / 2) * 2);
+    $x = (int) (floor(max(0, min($W - $cw, $cx - $cw / 2)) / 2) * 2);
+    $y = (int) (floor(max(0, min($H - $ch, $p['cy'] * $H - $ch * ($fh > 0 ? SPLIT_FACE_Y : 0.45))) / 2) * 2);
     return [$cw, $ch, $x, $y];
 }
 
@@ -574,6 +600,25 @@ function speaker_graph(array $segs, int $W, int $H, int $vi, float $dur, float $
  * Transisi (xfade) berpusat di sambungan: kedua sisi diperpanjang setengah durasi transisi dengan frame diam,
  * jadi total durasi tetap sama dengan jumlah durasi semua potongan (sama seperti timeline editor).
  */
+/** geq lapisan cahaya transisi Light leak (durasi $d): gumpalan leak_warm bergerak, terang memuncak di tengah (sin). */
+function leak_geq(float $d): string
+{
+    $P = "min(1,T/$d)";
+    $env = "sin(PI*$P)";
+    $ch = [];
+    foreach ([5 => 'r', 6 => 'g', 7 => 'b'] as $ci => $name) {
+        $terms = [];
+        foreach (EFFECT_PRESETS['leak_warm']['blobs'] as $bl) {
+            $c = round($bl[$ci] / 255, 3);
+            $x = "({$bl[0]}+(" . ($bl[2] - $bl[0]) . ")*$P)";
+            $y = "({$bl[1]}+(" . ($bl[3] - $bl[1]) . ")*$P)";
+            $terms[] = "$c*exp(-((X/W-$x)*(X/W-$x)+(Y/H-$y)*(Y/H-$y)*(H/W)*(H/W))/({$bl[4]}*{$bl[4]}))";
+        }
+        $ch[] = "$name='clip(255*1.15*$env*(" . implode('+', $terms) . "),0,255)'";
+    }
+    return 'geq=' . implode(':', $ch);
+}
+
 function footage_concat(string $id, string $output, array $seq, array $encoders, string $cancelFlag, array $trans = [], array $tracks = [], ?array $opening = null, string $voiceDir = ''): void
 {
     $hideVideo = !empty($tracks['video']['hide']);
@@ -632,7 +677,8 @@ function footage_concat(string $id, string $output, array $seq, array $encoders,
         $parts[] = isset($voIn[$n])
             ? "[{$voIn[$n]}:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=0:$d,asetpts=PTS-STARTPTS[a$n]"
             : ($hasAudio[$n]
-                ? "[$n:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=0:$d,asetpts=PTS-STARTPTS[a$n]"
+                ? "[$n:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=0:$d,asetpts=PTS-STARTPTS"
+                    . ($it !== 'main' && (int) ($it['vol'] ?? 100) !== 100 ? ',volume=' . number_format(($it['vol'] ?? 100) / 100, 2, '.', '') : '') . "[a$n]"
                 : "anullsrc=r=48000:cl=stereo,atrim=0:$d,asetpts=PTS-STARTPTS[a$n]");
         $alabels .= "[a$n]";
         $len = $padIn + $d + $padOut;
@@ -662,6 +708,18 @@ function footage_concat(string $id, string $output, array $seq, array $encoders,
                 "[$pi:v]scale=$W:$H,fps=$fps,trim=0:$td,setpts=PTS-STARTPTS,format=rgba[pp$n]",
                 "[pm$n][pp$n]overlay=format=auto:eof_action=pass,format=yuv420p,setsar=1[pt$n]",
                 "[pA$n][pt$n][pD$n]concat=n=3:v=1:a=0[x$n]");
+            $curLen += $len - $td;
+        } elseif (isset($tin[$n]) && $tin[$n][0] === 'leak') {
+            // Light leak: crossfade, lalu lapisan cahaya (frame kecil, gumpalan bergerak) dicampur mode screen hanya selama transisi
+            [, $td] = $tin[$n];
+            $off = round($curLen - $td, 3);
+            $parts[] = sprintf("[$cur][v$n]xfade=transition=fade:duration=%.3f:offset=%.3f[xl$n]", $td, $off);
+            $lw = (int) (round($W / 4 / 2) * 2);
+            $lh = (int) (round($H / 4 / 2) * 2);
+            $parts[] = sprintf("color=c=black:s={$lw}x{$lh}:r=$fps:d=%.3f,format=gbrp,%s,scale=$W:$H:flags=bicubic,"
+                . "tpad=start_duration=%.3f:color=black,format=gbrp[lk$n]", $td, leak_geq($td), $off);
+            $parts[] = sprintf("[xl$n]format=gbrp[xg$n];[xg$n][lk$n]blend=all_mode=screen:shortest=0:enable='between(t,%.3f,%.3f)',format=yuv420p[x$n]",
+                $off, $off + $td);
             $curLen += $len - $td;
         } elseif (isset($tin[$n])) {
             [$xf, $td] = $tin[$n];
@@ -1074,6 +1132,15 @@ function run_clip(string $id, array $job, string $cancelFlag): void
             }
         }
         if ($layout === 'speaker' && $segments === null) {
+            // Resep dengan deteksi pembicara versi lama dihitung ulang dulu (sekali, hasilnya disimpan ke resep)
+            if ($edit && (int) ($edit['precise'] ?? 0) < TRACK_VERSION) {
+                update_job($id, ['status' => 'converting', 'stage' => 'Memperbarui deteksi pembicara…']);
+                try {
+                    $edit = retrack_edit($job['project_id'], $job['item_id']);
+                } catch (Throwable $e) {
+                    // preview lokal tidak ada: pakai data lama
+                }
+            }
             $segments = $edit ? edit_segments_relative($edit) : speaker_segments($id, $job, $start, $dur, $cancelFlag);
             if (!$segments) {
                 $layout = 'crop_center'; // tidak ada wajah: kembali ke crop tengah
@@ -1128,8 +1195,12 @@ function run_clip(string $id, array $job, string $cancelFlag): void
                 . "boxblur=25:3,eq=brightness=-0.08,format=rgba[fbg];\nmovie=$frameMask,format=rgba,alphaextract[fma];\n"
                 . "[fbg][fma]alphamerge[fbm];\n[fga][fbm]overlay=0:0:format=auto[fmo];\n"
             : "movie=$frameMask,format=rgba[fmk];\n[$from][fmk]overlay=0:0:format=auto[fmo];\n");
-        $masked = fn(string $from) => $mixG === '' ? $masked0($from)
+        $masked1 = fn(string $from) => $mixG === '' ? $masked0($from)
             : str_replace('[fmo]', '[fmq]', $masked0($from)) . "$mixG;\n";
+        // Overlay gelap (gradasi sisi / full) di atas video + masker, di bawah media & teks
+        $darkPng = $edit && $vertical ? frame_dark($edit) : null;
+        $masked = fn(string $from) => !$darkPng ? $masked1($from)
+            : str_replace('[fmo]', '[fmd]', $masked1($from)) . "movie=$darkPng,format=rgba[fdk];\n[fmd][fdk]overlay=0:0:format=auto[fmo];\n";
         if (($layout === 'speaker' || $layout === 'split') && $segments) {
             $graph = ($layout === 'split'
                 ? split_graph($segments, (int) $video['width'], (int) $video['height'], $vi, $dur, $edit ? split_top($edit) : 960)

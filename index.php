@@ -25,7 +25,7 @@ ensure_dirs();
   @media (prefers-reduced-motion: reduce) { .grad-flow { animation: none; } }
   @media (max-width: 640px) { .home-hero { padding: 24px 0 22px; } .home-title { font-size: 24px; } .home-desc { font-size: 13.5px; } }
   /* Jarak antarbagian Beranda supaya lega (navbar tidak diubah) */
-  .acts3 + .camp-cta { margin-top: 16px; }
+  .acts3 + .camp-cta, .tools + .camp-cta { margin-top: 16px; }
   .home-banner { display: block; width: 100%; height: auto; aspect-ratio: 24 / 5; margin: 32px 0 0; border-radius: 16px; object-fit: cover; }
   .search { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 4px; }
   .search .input { border: 0; background: transparent; font-size: 15px; padding: 9px 12px; }
@@ -264,10 +264,10 @@ ensure_dirs();
   .style-opt .lay.game i:last-child { flex: 3; }
   .style-opt.on .lay i { background: #86B6FF; opacity: .8; }
   .top-links { margin-left: auto; display: flex; gap: 4px; }
-  /* Tiga aksi utama beranda: tenang dengan aksen biru brand.
+  /* Aksi utama beranda: tenang dengan aksen biru brand.
      Hover premium: semua perubahan memudar perlahan (kurva ease-out panjang), sorotan biru mengikuti kursor,
      kotak ikon terisi gradasi biru secara halus, kartu terangkat sedikit. */
-  .acts3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; --ease: cubic-bezier(.22, 1, .36, 1); }
+  .acts3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; --ease: cubic-bezier(.22, 1, .36, 1); }
   .act3 { position: relative; isolation: isolate; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; gap: 28px;
     padding: 18px 18px 16px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 16px; cursor: pointer; overflow: hidden;
     font: inherit; color: var(--text); text-decoration: none; text-align: left;
@@ -308,6 +308,24 @@ ensure_dirs();
     .act3 { gap: 18px; padding: 14px 12px; border-radius: 14px; }
     .act3 b { font-size: 13.5px; } .act3 .go { display: none; }
   }
+  /* More tools: alat pendukung (download, upscale), kartu ringkas di bawah aksi editing */
+  .home-label { display: flex; align-items: center; gap: 10px; margin: 22px 2px 10px; font-size: 12px; font-weight: 600; letter-spacing: .06em;
+    text-transform: uppercase; color: var(--muted); }
+  .home-label::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+  .tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; --ease: cubic-bezier(.22, 1, .36, 1); }
+  .tool { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 11px 12px; border: 1px solid rgba(255, 255, 255, .07); border-radius: 13px;
+    background: var(--surface); color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer;
+    transition: border-color .4s var(--ease), background .4s var(--ease), transform .4s var(--ease); }
+  .tool:hover { border-color: rgba(61, 139, 255, .38); background: linear-gradient(180deg, rgba(30, 112, 240, .07), transparent), var(--surface); transform: translateY(-1px); }
+  .tool:focus-visible { outline: none; border-color: rgba(61, 139, 255, .7); }
+  .tool .ic { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; color: #6FA8FF;
+    background: rgba(30, 112, 240, .10); border: 1px solid rgba(61, 139, 255, .2); }
+  .tool .ic .i { width: 15px; height: 15px; }
+  .tool .tx { display: grid; gap: 1px; min-width: 0; }
+  .tool b { font-size: 13.5px; font-weight: 600; line-height: 1.25; }
+  .tool small { font-size: 11.5px; color: var(--muted); line-height: 1.3; }
+  @media (max-width: 760px) { .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } }
+  @media (prefers-reduced-motion: reduce) { .tool { transition: none; } .tool:hover { transform: none; } }
   .url-card { max-width: 640px; }
   .url-card .search { padding: 4px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
   .url-card .video { margin-top: 14px; box-shadow: none; }
@@ -406,11 +424,19 @@ ensure_dirs();
     <p class="home-desc">Clip video YouTube dengan AI, edit footage sendiri, dan pakai preset instan atau buat preset sendiri.</p>
   </section>
 
-  <!-- Tiga aksi utama -->
+  <!-- Editing: aksi utama -->
   <div class="acts3">
-    <button class="act3" type="button" data-open="clip"><span class="ic"><?= icon('scissors') ?></span><b>Buat clip</b><span class="go"><?= icon('arrow-right') ?></span></button>
+    <button class="act3" type="button" data-open="clip"><span class="ic"><?= icon('scissors') ?></span><b>Clip YouTube</b><span class="go"><?= icon('arrow-right') ?></span></button>
+    <a class="act3" href="film.php"><span class="ic"><?= icon('film') ?></span><b>Clip film</b><span class="go"><?= icon('arrow-right') ?></span></a>
     <a class="act3" href="project.php"><span class="ic"><?= icon('layers') ?></span><b>Edit manual</b><span class="go"><?= icon('arrow-right') ?></span></a>
-    <button class="act3" type="button" data-open="download"><span class="ic"><?= icon('download') ?></span><b>Unduh asset</b><span class="go"><?= icon('arrow-right') ?></span></button>
+  </div>
+  <!-- More tools: alat pendukung -->
+  <div class="home-label">More tools</div>
+  <div class="tools">
+    <button class="tool" type="button" data-open="download" data-site="youtube"><span class="ic"><?= icon('download') ?></span><span class="tx"><b>YouTube</b><small>Download video</small></span></button>
+    <button class="tool" type="button" data-open="download" data-site="tiktok"><span class="ic"><?= icon('download') ?></span><span class="tx"><b>TikTok</b><small>Download video</small></span></button>
+    <button class="tool" type="button" data-open="download" data-site="instagram"><span class="ic"><?= icon('download') ?></span><span class="tx"><b>Instagram</b><small>Download video</small></span></button>
+    <a class="tool" href="upscale.php"><span class="ic"><?= icon('maximize') ?></span><span class="tx"><b>Upscale</b><small>Gambar 2x / 4x</small></span></a>
   </div>
   <a class="camp-cta" href="panduan.php"><span class="ic"><?= icon('book-open') ?></span>
     <span><b>Baru pakai BisaClip?</b><small>Lihat cara kerja, fitur, dan tips supaya clip kamu bagus</small></span>
@@ -585,12 +611,21 @@ let video = null, height = 0, mode = 'edit_h264', polling = null;
 let tab = ['downloads', 'projects'].includes(store.get('tab')) ? store.get('tab') : 'studio';
 
 /* ---------- Modal link YouTube: mode "clip" (lanjut atur clip) atau "download" ---------- */
-let urlMode = 'clip';
-function openUrl(mode) {
+// Download: situs sumber (judul, contoh link, cek domain link yang ditempel)
+const DL_SITES = {
+  youtube: { name: 'YouTube', ph: 'https://youtube.com/watch?v=…', re: /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/ },
+  tiktok: { name: 'TikTok', ph: 'https://www.tiktok.com/@akun/video/…', re: /(^|\.)tiktok\.com$/ },
+  instagram: { name: 'Instagram', ph: 'https://www.instagram.com/reel/…', re: /(^|\.)instagram\.com$/ },
+};
+let urlMode = 'clip', urlSite = 'youtube';
+function openUrl(mode, site = 'youtube') {
   urlMode = mode;
-  $('um-title').textContent = mode === 'clip' ? 'Buat clip dari YouTube' : 'Download dari YouTube';
+  urlSite = DL_SITES[site] ? site : 'youtube';
+  const S = DL_SITES[urlSite];
+  $('url').placeholder = S.ph;
+  $('um-title').textContent = mode === 'clip' ? 'Buat clip dari YouTube' : `Download dari ${S.name}`;
   $('um-sub').textContent = mode === 'clip' ? 'Tempel link video, lalu klik Proses. Berikutnya kamu bisa mengatur jenis & jumlah clip.'
-    : 'Tempel link video, lalu pilih kualitas & format.';
+    : `Tempel link video ${S.name}, lalu pilih kualitas & format.`;
   $('check').innerHTML = `${ic(mode === 'clip' ? 'scissors' : 'search')} ${mode === 'clip' ? 'Proses' : 'Cek video'}`;
   $('video').hidden = true;
   $('msg').textContent = '';
@@ -598,7 +633,7 @@ function openUrl(mode) {
   setTimeout(() => $('url').focus(), 30);
 }
 const closeUrl = () => { $('url-modal').hidden = true; };
-document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openUrl(b.dataset.open));
+document.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openUrl(b.dataset.open, b.dataset.site));
 $('um-close').onclick = closeUrl;
 $('url-modal').addEventListener('click', e => { if (e.target === $('url-modal')) closeUrl(); });
 document.addEventListener('keydown', e => {
@@ -622,6 +657,16 @@ $('form').onsubmit = async e => {
   e.preventDefault();
   const url = $('url').value.trim();
   if (!url) return;
+  // Download: link harus dari situs yang dipilih (clip selalu YouTube, dicek server)
+  if (urlMode === 'download') {
+    let host = '';
+    try { host = new URL(url).hostname.toLowerCase(); } catch {}
+    if (host && !DL_SITES[urlSite].re.test(host)) {
+      $('msg').className = 'search-msg err-text';
+      $('msg').textContent = `Ini bukan link ${DL_SITES[urlSite].name}. Tempel link video ${DL_SITES[urlSite].name}.`;
+      return;
+    }
+  }
   $('check').disabled = true;
   $('msg').className = 'search-msg muted';
   $('msg').innerHTML = '<span class="spin"></span> Membaca info video…';
@@ -634,7 +679,10 @@ $('form').onsubmit = async e => {
     if (urlMode === 'clip') { closeUrl(); openModal(); } else showVideo();
   } catch (err) {
     $('msg').className = 'search-msg err-text';
-    $('msg').textContent = err.message;
+    // Instagram: banyak post hanya bisa diambil saat login (yt-dlp minta cookies)
+    $('msg').textContent = urlSite === 'instagram' && urlMode === 'download' && /cookies|login|empty media/i.test(err.message)
+      ? 'Video Instagram ini tidak bisa diambil tanpa login (akun private atau dibatasi Instagram). Coba link reel publik lain.'
+      : err.message;
   } finally {
     syncCheck();
   }

@@ -39,6 +39,28 @@ function spawn_worker(string $id): void
         . ' < /dev/null >> ' . escapeshellarg($log) . ' 2>&1 &');
 }
 
+/** Hapus satu bahan campaign / clip film (file, thumbnail, job analisa yang masih jalan). */
+function campaign_remove_file(string $cid, array $f): ?array
+{
+    if (!empty($f['job']) && ($j = read_job($f['job'])) && in_array($j['status'], ['queued', 'converting'], true)) {
+        touch(JOBS_DIR . "/{$j['id']}.cancel");
+        @chmod(JOBS_DIR . "/{$j['id']}.cancel", 0666);
+    }
+    @unlink(cfile_media($cid, $f));
+    @unlink(campaign_dir($cid) . "/{$f['fid']}.part");
+    @unlink(campaign_dir($cid) . "/{$f['fid']}.json");
+    foreach (glob(CAMPAIGN_PUB . "/$cid/{$f['fid']}*.{jpg,mp4}", GLOB_BRACE) ?: [] as $t) {
+        @unlink($t);
+    }
+    return update_campaign($cid, function ($c) use ($f) {
+        $c['files'] = array_values(array_diff($c['files'], [$f['fid']]));
+        if (!empty($c['plan']['segments'])) {
+            $c['plan']['segments'] = array_values(array_filter($c['plan']['segments'], fn($s) => $s['fid'] !== $f['fid']));
+        }
+        return $c;
+    });
+}
+
 const CLIP_LAYOUT_LABELS = [
     'speaker' => '9:16 ikuti pembicara', 'split' => '9:16 split screen', 'landscape' => '16:9', 'crop_center' => '9:16 crop tengah',
     'crop_left' => '9:16 crop kiri', 'crop_right' => '9:16 crop kanan', 'blur' => '9:16 blur', 'gaming' => '9:16 streaming game',
@@ -269,6 +291,7 @@ function create_prepare_job(array $project, array $item, bool $priority): string
         'subtitles' => $item['subtitles'], 'hook_text' => $item['hook_text'], 'language' => analysis_language($project['analysis_id']),
         'project_id' => $project['id'], 'item_id' => $item['iid'], 'analysis_id' => $project['analysis_id'],
         'video_duration' => (float) ($project['video']['duration'] ?? 0), 'title' => $item['title'],
+        'film' => $item['film'] ?? null, // Clip film: footage hook, transisi & rasio untuk resep awal editor
         'thumbnail' => $project['video']['thumbnail'], 'status' => 'queued', 'stage' => 'Menunggu…', 'progress' => 0,
         'created_at' => time(), 'updated_at' => time(),
     ]);
@@ -701,7 +724,7 @@ function new_project_item(array $project, array $an, int $idx): array
         'subtitles' => true,
         // Style dari modal "Atur clip": streaming game = game atas 70% + webcam bawah 30%
         'layout' => ($an['style'] ?? '') === 'gaming' ? 'gaming' : 'speaker',
-    ];
+    ] + (is_array($an['film'] ?? null) ? ['film' => $an['film']] : []);
     // Editor disiapkan sejak awal di jalur terpisah; job render menunggu hasil persiapan ini
     $item['prepare_job'] = create_prepare_job($project, $item, false);
     $item['job_id'] = create_project_job($project, $item);
@@ -2836,13 +2859,155 @@ switch ($action) {
         respond(['ok' => true]);
 
     /* ---------- Campaign dari footage lokal (campaign.php) ---------- */
+    /* ---------- Clip film (film.php): data & unggahan memakai mesin campaign (kind = film) ---------- */
+
+    case 'film_list':
+        require_once __DIR__ . '/film_lib.php';
+        $list = [];
+        foreach (glob(CAMPAIGN_DIR . '/*.json') ?: [] as $fp) {
+            $c = json_decode((string) file_get_contents($fp), true);
+            if (!is_array($c) || ($c['kind'] ?? '') !== 'film') {
+                continue;
+            }
+            $F = film_files($c);
+            $list[] = ['id' => $c['id'], 'title' => $c['title'], 'thumb' => ($F['main'] ?? $F['clip'][0] ?? null)['thumb'] ?? '',
+                'clips' => count($F['clip']), 'builds' => count($c['builds'] ?? []), 'updated_at' => $c['updated_at'] ?? 0];
+        }
+        usort($list, fn($a, $b) => $b['updated_at'] <=> $a['updated_at']);
+        respond(['films' => $list]);
+
+    case 'film_create':
+        require_once __DIR__ . '/film_lib.php';
+        $c = ['id' => bin2hex(random_bytes(8)), 'kind' => 'film', 'title' => mb_substr(trim((string) (input()['title'] ?? '')) ?: 'Clip film ' . date('d/m H:i'), 0, 100),
+            'niche' => 'film', 'angle' => '', 'target' => 60, 'lang' => 'id', 'account_id' => '', 'files' => [], 'plan' => null, 'builds' => [],
+            'film' => film_defaults(), 'created_at' => time()];
+        @mkdir(campaign_dir($c['id']), 0777, true);
+        @chmod(campaign_dir($c['id']), 0777);
+        write_campaign($c);
+        respond(['id' => $c['id']]);
+
+    case 'film_get':
+        require_once __DIR__ . '/film_lib.php';
+        $c = read_campaign((string) ($_GET['id'] ?? ''));
+        if (!$c || ($c['kind'] ?? '') !== 'film') {
+            respond(['error' => 'Clip film tidak ditemukan.'], 404);
+        }
+        $F = film_files($c);
+        $pub = function ($f) {
+            if (!$f) {
+                return null;
+            }
+            $j = !empty($f['job']) ? read_job($f['job']) : null;
+            if ($j && in_array($j['status'], ['queued', 'downloading', 'converting'], true)) {
+                $f['stage'] = $j['stage'] ?? $f['stage'] ?? '';
+                $f['progress'] = $j['progress'] ?? 0;
+            }
+            return array_intersect_key($f, array_flip(['fid', 'code', 'name', 'size', 'status', 'stage', 'progress', 'error', 'duration', 'width', 'height',
+                'audio', 'thumb', 'preview', 'summary'])) + ['scenes' => count($f['scenes'] ?? []), 'lines' => count($f['lines'] ?? [])];
+        };
+        // Rakitan yang selesai dijadikan proyek Clip Studio berisi semua clip-nya (sekali saja, di dalam kunci)
+        $builds = [];
+        foreach ($c['builds'] ?? [] as $k => $b) {
+            $j = read_job($b['job']);
+            if ($j && $j['status'] === 'done' && empty($b['project_id']) && !empty($j['analysis_id'])) {
+                $c = update_campaign($c['id'], function ($c) use ($k, $j) {
+                    if (empty($c['builds'][$k]['project_id']) && ($an = read_analysis($j['analysis_id']))) {
+                        $c['builds'][$k]['project_id'] = create_project($j['analysis_id'], $an, array_keys($an['clips']));
+                        $c['builds'][$k]['analysis_id'] = $j['analysis_id'];
+                    }
+                    return $c;
+                });
+                $b = $c['builds'][$k];
+            }
+            $items = [];
+            if (!empty($b['project_id']) && ($pr = read_project($b['project_id']))) {
+                foreach ($pr['items'] as $it) {
+                    $items[] = ['iid' => $it['iid'], 'title' => $it['title'], 'hook' => $it['hook_text'], 'dur' => round($it['end'] - $it['start'], 1)];
+                }
+            }
+            $builds[] = ['at' => $b['at'], 'mode' => $b['mode'] ?? 'whole', 'status' => $j['status'] ?? 'error', 'stage' => $j['stage'] ?? '',
+                'progress' => $j['progress'] ?? 0, 'error' => $j['error'] ?? '', 'project_id' => $b['project_id'] ?? '', 'items' => $items];
+        }
+        respond(['film' => ['id' => $c['id'], 'title' => $c['title'], 'settings' => film_settings_clean($c['film'] ?? [])],
+            'main' => $pub($F['main']), 'hook' => $pub($F['hook']), 'clips' => array_map($pub, $F['clip']), 'builds' => array_reverse($builds)]);
+
+    case 'film_update':
+        require_once __DIR__ . '/film_lib.php';
+        $in = input();
+        $c = update_campaign((string) ($in['id'] ?? ''), function ($c) use ($in) {
+            if (($c['kind'] ?? '') !== 'film') {
+                return $c;
+            }
+            if (isset($in['title'])) {
+                $c['title'] = mb_substr(trim((string) $in['title']), 0, 100) ?: $c['title'];
+            }
+            if (isset($in['settings'])) {
+                $c['film'] = film_settings_clean($in['settings'], (array) ($c['film'] ?? []));
+                $c['lang'] = $c['film']['lang'];
+            }
+            return $c;
+        });
+        if (!$c) {
+            respond(['error' => 'Clip film tidak ditemukan.'], 404);
+        }
+        respond(['ok' => true, 'settings' => film_settings_clean($c['film'] ?? [])]);
+
+    case 'film_build':
+        require_once __DIR__ . '/film_lib.php';
+        $c = read_campaign((string) (input()['id'] ?? ''));
+        if (!$c || ($c['kind'] ?? '') !== 'film') {
+            respond(['error' => 'Clip film tidak ditemukan.'], 404);
+        }
+        $F = film_files($c);
+        if (!$F['main'] || ($F['main']['status'] ?? '') !== 'done') {
+            respond(['error' => !$F['main'] ? 'Unggah footage utama dulu.' : 'Footage utama masih diproses.'], 400);
+        }
+        if (!array_filter($F['clip'], fn($f) => ($f['status'] ?? '') === 'done')) {
+            respond(['error' => $F['clip'] ? 'Tunggu footage clip selesai dianalisa.' : 'Unggah minimal satu footage clip.'], 400);
+        }
+        if (array_filter([$F['hook'], ...$F['clip']], fn($f) => $f && in_array($f['status'] ?? '', ['uploading', 'queued', 'analyzing'], true))) {
+            respond(['error' => 'Masih ada footage yang sedang diunggah / dianalisa.'], 400);
+        }
+        foreach ($c['builds'] ?? [] as $b) {
+            if (($j = read_job($b['job'])) && in_array($j['status'], ['queued', 'converting'], true)) {
+                respond(['error' => 'Clip film masih diproses.'], 400);
+            }
+        }
+        $set = film_settings_clean($c['film'] ?? []);
+        $jid = bin2hex(random_bytes(8));
+        write_job(['id' => $jid, 'kind' => 'film_build', 'campaign_id' => $c['id'], 'title' => $c['title'],
+            'status' => 'queued', 'stage' => 'Menunggu…', 'progress' => 0, 'created_at' => time(), 'updated_at' => time()]);
+        update_campaign($c['id'], function ($c) use ($jid, $set) {
+            $c['builds'][] = ['job' => $jid, 'mode' => $set['mode'], 'at' => time()];
+            return $c;
+        });
+        spawn_worker($jid);
+        respond(['ok' => true]);
+
+    case 'film_delete':
+        require_once __DIR__ . '/film_lib.php';
+        $c = read_campaign((string) (input()['id'] ?? ''));
+        if (!$c || ($c['kind'] ?? '') !== 'film') {
+            respond(['error' => 'Clip film tidak ditemukan.'], 404);
+        }
+        foreach ($c['files'] as $fid) {
+            if ($f = read_cfile($c['id'], $fid)) {
+                campaign_remove_file($c['id'], $f);
+            }
+        }
+        rrmdir(campaign_dir($c['id']));
+        rrmdir(CAMPAIGN_PUB . '/' . $c['id']);
+        @unlink(campaign_path($c['id']));
+        @unlink(CAMPAIGN_DIR . "/{$c['id']}.lock");
+        respond(['ok' => true]);
+
     case 'campaign_list':
         require_once __DIR__ . '/campaign_lib.php';
         $list = [];
         foreach (glob(CAMPAIGN_DIR . '/*.json') ?: [] as $f) {
             $c = json_decode((string) file_get_contents($f), true);
-            if (!is_array($c) || empty($c['id'])) {
-                continue;
+            if (!is_array($c) || empty($c['id']) || ($c['kind'] ?? '') === 'film') {
+                continue; // Clip film punya halaman sendiri (film.php)
             }
             $first = $c['files'] ? read_cfile($c['id'], $c['files'][0]) : null;
             $list[] = ['id' => $c['id'], 'title' => $c['title'], 'niche' => $c['niche'], 'angle' => $c['angle'], 'files' => count($c['files']),
@@ -2969,8 +3134,18 @@ switch ($action) {
                 respond(['error' => 'Format harus video: ' . strtoupper(implode(', ', CAMPAIGN_EXTS)) . '.'], 400);
             }
             $fid = bin2hex(random_bytes(4));
+            // Clip film: peran file (main = suara, hook = pembuka, clip = visual). Main & hook hanya satu: file lama diganti
+            $role = ($c['kind'] ?? '') === 'film' && in_array($_POST['role'] ?? '', ['main', 'hook', 'clip'], true) ? $_POST['role'] : '';
+            if ($role === 'main' || $role === 'hook') {
+                foreach ($c['files'] as $old) {
+                    $of = read_cfile($cid, $old);
+                    if ($of && ($of['role'] ?? '') === $role) {
+                        campaign_remove_file($cid, $of);
+                    }
+                }
+            }
             write_cfile($cid, ['fid' => $fid, 'name' => $name, 'ext' => $ext, 'size' => (int) ($_POST['size'] ?? 0), 'status' => 'uploading',
-                'stage' => 'Mengunggah…', 'added_at' => time()]);
+                'stage' => 'Mengunggah…', 'added_at' => time()] + ($role !== '' ? ['role' => $role] : []));
             update_campaign($cid, function ($c) use ($fid) {
                 $c['files'][] = $fid;
                 return $c;
@@ -3021,24 +3196,7 @@ switch ($action) {
         if (!$f) {
             respond(['error' => 'File bahan tidak ditemukan.'], 404);
         }
-        if (!empty($f['job']) && ($j = read_job($f['job'])) && in_array($j['status'], ['queued', 'converting'], true)) {
-            touch(JOBS_DIR . "/{$j['id']}.cancel");
-            @chmod(JOBS_DIR . "/{$j['id']}.cancel", 0666);
-        }
-        @unlink(cfile_media($cid, $f));
-        @unlink(campaign_dir($cid) . "/{$f['fid']}.part");
-        @unlink(campaign_dir($cid) . "/{$f['fid']}.json");
-        foreach (glob(CAMPAIGN_PUB . "/$cid/{$f['fid']}*.{jpg,mp4}", GLOB_BRACE) ?: [] as $t) {
-            @unlink($t);
-        }
-        $c = update_campaign($cid, function ($c) use ($f) {
-            $c['files'] = array_values(array_diff($c['files'], [$f['fid']]));
-            if (!empty($c['plan']['segments'])) {
-                $c['plan']['segments'] = array_values(array_filter($c['plan']['segments'], fn($s) => $s['fid'] !== $f['fid']));
-            }
-            return $c;
-        });
-        respond(['campaign' => $c]);
+        respond(['campaign' => campaign_remove_file($cid, $f)]);
 
     case 'campaign_plan':
         // AI menyusun clip dari adegan semua bahan sesuai angle — di latar belakang (worker), karena bisa lama

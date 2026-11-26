@@ -171,6 +171,8 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .gfx-prev { display: grid; place-items: center; height: 92px; border-radius: 8px; overflow: hidden;
     background: radial-gradient(circle at 30% 20%, #3a4458, #141922 70%); }
   .gfx-pick { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .gpk-cat { margin: 14px 0 8px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .p-label + .gpk-cat { margin-top: 2px; }
   .gpk { display: flex; flex-direction: column; gap: 5px; padding: 5px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2);
     color: var(--text-2); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
   .gpk:hover { border-color: var(--border-strong); color: var(--text); }
@@ -288,6 +290,17 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .bgopt span { width: 16px; height: 24px; border-radius: 4px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18); }
   .bgopt .sw-solid { background: #000; }
   .bgopt .sw-blur { background: linear-gradient(160deg, #5b8fd8, #2a3d63 55%, #c48a5a); filter: blur(1.5px); }
+  .darks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 4px; }
+  .darkopt { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 9px; border: 1px solid var(--border-strong); border-radius: 10px;
+    background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s; }
+  .darkopt:hover { border-color: var(--muted); }
+  .darkopt.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-fg); }
+  .darkopt span { flex: none; width: 14px; height: 22px; border-radius: 3px; background: #8a96a8; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18); }
+  .darkopt .dk-left { background: linear-gradient(90deg, #000, #8a96a8 75%); }
+  .darkopt .dk-right { background: linear-gradient(270deg, #000, #8a96a8 75%); }
+  .darkopt .dk-top { background: linear-gradient(180deg, #000, #8a96a8 75%); }
+  .darkopt .dk-bottom { background: linear-gradient(0deg, #000, #8a96a8 75%); }
+  .darkopt .dk-full { background: #2a2f38; }
   .ratios { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
   .ratio { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 9px 4px 7px; border: 1px solid var(--border); border-radius: 9px;
     background: none; color: var(--text-2); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
@@ -455,7 +468,8 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .tl-drop { position: absolute; z-index: 6; pointer-events: none; border-radius: 6px; }
   .tl-drop.med { top: 22px; height: 24px; background: rgba(var(--c-media-rgb), .3); box-shadow: inset 0 0 0 2px var(--c-media); }
   .tl-drop.foot { top: 100px; height: 48px; width: 3px; margin-left: -1.5px; background: var(--c-foot); box-shadow: none; }
-  .phone.foot .ovl { visibility: hidden; }
+  /* Saat footage diputar: subtitle, hook lama & teks kinetik clip disembunyikan; media / grafik / teks yang menempel ke footage tetap tampil (itemOn) */
+  .phone.foot .sub, .phone.foot .hookbox, .phone.foot .kcv, .phone.foot .kbox { visibility: hidden; }
   .mtile .mdur { position: absolute; top: 5px; left: 5px; padding: 1px 6px; border-radius: 5px; background: rgba(0, 0, 0, .65); color: #fff;
     font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
   .mtile img { pointer-events: none; }
@@ -553,6 +567,8 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .tr-circleopen .b { animation-name: trCircle; }
   .tr-zoomin .a { z-index: 1; animation-name: trZoom; }
   .tr-paper .b { animation-name: trCircle; }
+  .tr-leak .b { animation-name: trFade; }
+  .tr-leak::after { animation-name: trFlash; background: radial-gradient(circle at 30% 40%, rgba(255, 170, 60, .95), rgba(255, 90, 60, .55) 45%, transparent 75%); mix-blend-mode: screen; }
   .tr-paper::after { animation-name: trPaper; background: radial-gradient(circle, transparent 30%, #f4f3ef 32%, #d9d8d2 46%, transparent 49%); }
   @keyframes trPaper { 0%, 25% { opacity: 0; transform: scale(.2); } 45% { opacity: 1; transform: scale(.6); } 85% { opacity: 1; transform: scale(2.4); } 100% { opacity: 0; transform: scale(2.6); } }
   /* Menu Intro video: screenshot clip + grafik hook + suara AI → footage awal */
@@ -1642,6 +1658,7 @@ function defaultVoice() {
   try { v = localStorage.getItem('ed-intro-voice') || ''; } catch {}
   return voiceInfo(v) ? v : 'Puck';
 }
+const TRACK_V = 4; // versi deteksi pembicara = TRACK_VERSION di editor_lib.php
 const PAPER_DUR = 0.63; // transisi kertas robek: 19 frame @30 fps (tools/paper_tear.py)
 const OP_LETTERBOX = <?= OPENING_LETTERBOX ?>;
 const FONT_CATS = [['sans', 'Sans'], ['display', 'Display / tebal'], ['serif', 'Serif'], ['script', 'Tulisan tangan']];
@@ -1773,7 +1790,30 @@ const autoSplitOn = () => !!E.split.enabled && (E.frame.ratio || 'full') === 'fu
 // Split screen aktif (otomatis atau manual); split manual juga hanya berlaku di layout Full
 const splitOn = () => (E.frame.ratio || 'full') === 'full' && (!!E.split.enabled || !!E.split.manual?.length);
 // Layout bingkai: rasio area video (lebar / tinggi) di layar 9:16; selain Full, video di tengah dengan background solid (hitam) atau blur
-const FRAME_RATIOS = [['full', 'Full', 9 / 16], ['1:1', '1:1', 1], ['4:5', '4:5', 0.8], ['3:4', '3:4', 0.75], ['16:9', '16:9', 16 / 9]];
+const FRAME_RATIOS = [['full', 'Full', 9 / 16], ['1:1', '1:1', 1], ['4:5', '4:5', 0.8], ['3:4', '3:4', 0.75], ['4:3', '4:3', 4 / 3], ['16:9', '16:9', 16 / 9]];
+// Overlay gelap di area video (sama dengan FRAME_DARK_SIDES / FRAME_DARK_SPAN / frame_dark() di editor_lib.php)
+const DARK_SIDES = [['none', 'Tanpa'], ['left', 'Kiri'], ['right', 'Kanan'], ['top', 'Atas'], ['bottom', 'Bawah'], ['full', 'Full']], DARK_SPAN = 0.7;
+function drawDark(g, CW, CH) {
+  const d = E.frame?.dark;
+  if (E.layout === 'gaming' || !d || d.side === 'none' || !(d.op > 0)) return;
+  const G = frameGeom(CW, CH), A = d.op / 100;
+  let fill = `rgba(0,0,0,${A})`;
+  if (d.side !== 'full') {
+    const [x0, y0, x1, y1] = {
+      left: [G.x, 0, G.x + G.w * DARK_SPAN, 0], right: [G.x + G.w, 0, G.x + G.w * (1 - DARK_SPAN), 0],
+      top: [0, G.y, 0, G.y + G.h * DARK_SPAN], bottom: [0, G.y + G.h, 0, G.y + G.h * (1 - DARK_SPAN)],
+    }[d.side];
+    fill = g.createLinearGradient(x0, y0, x1, y1);
+    fill.addColorStop(0, `rgba(0,0,0,${A})`);
+    fill.addColorStop(1, 'rgba(0,0,0,0)');
+  }
+  g.save();
+  g.fillStyle = fill;
+  g.beginPath();
+  g.roundRect(G.x, G.y, G.w, G.h, G.r);
+  g.fill();
+  g.restore();
+}
 function frameGeom(CW = 1080, CH = 1920) {
   // Split mix: clip di panel atas (ikuti pembicara), panel bawah media pilihan user
   if (E.layout !== 'gaming' && E.frame?.ratio === 'mix') {
@@ -1791,6 +1831,7 @@ function frameGeom(CW = 1080, CH = 1920) {
 }
 // Bar hitam & sudut membulat di atas video + efek (sama dengan masker render)
 function drawFrameMask(g, CW, CH) {
+  drawDark(g, CW, CH);
   const G = frameGeom(CW, CH);
   // Background blur sudah digambar paintMain di luar bingkai (sudut membulat lewat clip)
   if (!G.on || G.blur || splitPair(t)) return;
@@ -2019,8 +2060,11 @@ function migrateHook() {
   const H = E.hook;
   if (!H?.enabled || !String(H.text || '').trim()) return;
   const [t0, t1] = E.trim;
+  // Clip film: headline menempel ke footage hook di awal video (selama footage itu tampil)
+  const hf = E.footage.find(f => f.role === 'hook' && f.pos === 'pre');
   const m = { id: Math.random().toString(36).slice(2, 10), file: '', name: 'Grafik ' + GFX.hook.name, s: round3(t0),
     e: round3(Math.min(t1, t0 + Math.min(H.duration || 3.5, Math.max(0.5, t1 - t0 - 0.1)))), x: H.x ?? 0.5, y: 0.17, w: 0.87,
+    ...(hf ? { ref: hf.id, s: 0, e: round3(hf.dur) } : {}),
     gfx: { type: 'hook', label: '', text: String(H.text).trim(), c1: '#FFFFFF', c2: (H.bg || '#FFFFFF').toUpperCase(), c3: (H.color || '#111111').toUpperCase() },
     anim: { ...GFX_ANIM }, _fromHook: true };
   E.media.push(m);
@@ -2218,8 +2262,9 @@ function gfxPanelHtml(m) {
   return `<div class="card p-card"><div class="p-sec">
     <h3><span>Grafik · ${esc(pre.name)}</span> <button class="back-link" data-p="back">← Kembali</button></h3>
     <div class="p-field" style="margin-top:0"><div class="p-label"><label>Template</label></div>
-      <div class="gfx-pick">${Object.entries(GFX).filter(([, t]) => t.cat === pre.cat).map(([k, t]) => `<button type="button" class="gpk${k === g.type ? ' on' : ''}" data-gfx-type="${k}" title="${esc(t.name)}">
-        <span class="gpk-img" data-gthumb="${k}">${gfxThumbs[k] ? `<img src="${gfxThumbs[k]}" alt="">` : ''}</span><span class="gpk-nm">${esc(t.name)}</span></button>`).join('')}</div></div>
+      ${[pre.cat, ...new Set(Object.values(GFX).map(t => t.cat))].filter((c, i, a) => a.indexOf(c) === i).map(cat => `<div class="gpk-cat">${esc(cat)}</div>
+      <div class="gfx-pick">${Object.entries(GFX).filter(([, t]) => t.cat === cat).map(([k, t]) => `<button type="button" class="gpk${k === g.type ? ' on' : ''}" data-gfx-type="${k}" title="${esc(t.name)}">
+        <span class="gpk-img" data-gthumb="${k}">${gfxThumbs[k] ? `<img src="${gfxThumbs[k]}" alt="">` : ''}</span><span class="gpk-nm">${esc(t.name)}</span></button>`).join('')}</div>`).join('')}</div>
     ${pre.noLabel ? '' : `<div class="p-field"><div class="p-label"><label>Label</label><span class="cnt">${g.label.length}/40</span></div><input class="input p-input" data-gfx="label" value="${esc(g.label)}" maxlength="40" spellcheck="false"></div>
       <div class="p-row"><label>Ukuran label</label><input type="range" min="60" max="200" step="5" data-gfx="ls" value="${g.ls ?? 100}"><span class="val">${g.ls ?? 100}%</span></div>`}
     <div class="p-field"><div class="p-label"><label>${pre.noLabel ? 'Teks hook' : 'Judul'}</label><span class="cnt">${g.text.length}/200</span></div><textarea class="input p-input" data-gfx="text" rows="3" maxlength="200" spellcheck="false">${esc(g.text)}</textarea>
@@ -2473,6 +2518,7 @@ function adoptEdit(d) {
   E.kind = E.kind === 'gaming' || (E.kind == null && E.layout === 'gaming') ? 'gaming' : 'podcast';
   E.follow = E.follow !== false;
   E.frame.bg = E.frame.bg === 'blur' ? 'blur' : 'solid';
+  E.frame.dark = { side: DARK_SIDES.some(x => x[0] === E.frame.dark?.side) ? E.frame.dark.side : 'none', op: Math.max(0, Math.min(100, +(E.frame.dark?.op ?? 60) || 0)) };
   E.frame.mix = E.frame.mix?.file ? E.frame.mix : null;
   E.frame.mix3 = { pos: MIX3_POS[E.frame.mix3?.pos] !== undefined ? E.frame.mix3.pos : 'mid', panels: [0, 1].map(j => E.frame.mix3?.panels?.[j]?.file ? E.frame.mix3.panels[j] : null) };
   if (!SPLIT_RATIOS.includes(E.frame.split)) E.frame.split = E.frame.ratio === 'split' ? 70 : 50;
@@ -2966,18 +3012,28 @@ function camAt(time, a = 9 / 16) {
   return [x / W, y / H, r.cw / W, r.ch / H];
 }
 
-// Sama dengan half_crop() di clip.php: satu panel split screen (bawaan 9:8), tinggi wajah ±32%
+// Sama dengan half_crop() di clip.php: satu panel split screen (bawaan 9:8), tinggi wajah ±34%, wajah di tengah panel.
+// Wajah tetangga yang ikut masuk → potongan diperkecil (zoom), tidak digeser. Panel tanpa wajah memakai jatah kolom lo..hi.
 function halfCrop(p, W, H, a = 9 / 8) {
   const minH = Math.min(H, Math.max(H * 0.35, 400));
-  let ch = p.fh > 0 ? p.fh * H / 0.32 : H;
+  const fh = p.fh || 0;
+  let ch = fh > 0 ? fh * H / 0.34 : H;
   ch = Math.max(minH, Math.min(H, ch));
   let cw = ch * a;
   if (cw > W) { cw = W; ch = Math.min(H, W / a); }
-  // Jatah area horizontal panel (sama dengan half_crop()): potongan antar panel tidak saling tumpuk
-  const lo = (p.lo ?? 0) * W, hi = (p.hi ?? 1) * W;
-  if (cw > hi - lo) { cw = hi - lo; ch = cw / a; }
-  const x = Math.max(lo, Math.min(hi - cw, W - cw, p.cx * W - cw / 2));
-  const y = Math.max(0, Math.min(H - ch, p.cy * H - ch * 0.45));
+  let cx = p.cx * W;
+  if (fh > 0 && p.nb && p.nb.length) {
+    let half = Infinity;
+    for (const [ncx, nfh] of p.nb) half = Math.min(half, Math.abs(cx - ncx * W) - 0.4 * nfh * H);
+    const cwMin = fh * H / 0.6 * a;
+    if (cw / 2 > half) { cw = Math.min(cw, Math.max(2 * half, cwMin)); ch = cw / a; }
+  } else if (fh <= 0) {
+    const lo = (p.lo ?? 0) * W, hi = (p.hi ?? 1) * W;
+    if (cw > hi - lo) { cw = hi - lo; ch = cw / a; }
+    cx = Math.min(Math.max(cx, lo + cw / 2), hi - cw / 2);
+  }
+  const x = Math.max(0, Math.min(W - cw, cx - cw / 2));
+  const y = Math.max(0, Math.min(H - ch, p.cy * H - ch * (fh > 0 ? 0.42 : 0.45)));
   return [x / W, y / H, cw / W, ch / H];
 }
 
@@ -4333,11 +4389,20 @@ let audioCtx = null;
 
 // Volume tetap per clip / per musik (fitur keyframe volume sudah dihapus)
 const clipVol = () => E.volume ?? 100;
+// Clip film: suara asli footage clip (track Musik ber-role ambience) & footage hook punya volume sendiri di panel Volume
+const filmAudio = () => E.music.some(m => m.role === 'ambience') || E.footage.some(f => f.role === 'hook' && f.kind === 'video');
+function filmAudioHtml() {
+  const rows = [];
+  E.music.forEach((m, i) => { if (m.role === 'ambience') rows.push(['Footage clip', `music.${i}.vol`, m.vol]); });
+  E.footage.forEach((f, i) => { if (f.role === 'hook' && f.kind === 'video') rows.push(['Footage hook', `footage.${i}.vol`, f.vol ?? 100]); });
+  return rows.map(([n, k, v]) => `<div class="p-row" style="margin-top:10px"><label>${n}</label><input type="range" min="0" max="100" step="1" data-k="${k}" value="${v}" aria-label="Volume ${n}"><span class="val">${v}%</span></div>`).join('');
+}
 const musicVol = m => m.vol;
 
 function applyVolume() {
   if (!E || !vid) return;
   fvid.muted = isMuted();
+  applyFootVol();
   const v = isMuted() ? 0 : clipVol(t) / 100;
   if (v <= 1 && !vid._gain) { vid.volume = v; return; }
   try {
@@ -4512,9 +4577,15 @@ function seekV(v) {
 }
 
 const footImgs = {};
+// Volume footage video yang sedang diputar (pemutar browser maks. 100%)
+function applyFootVol() {
+  const f = fp && E?.footage[fp.i];
+  fvid.volume = Math.min(1, Math.max(0, (f?.vol ?? 100) / 100));
+}
 function footEl(f) {
   if (f.kind === 'video') {
     if (fvid.dataset.f !== f.file) { fvid.dataset.f = f.file; fvid.src = footUrl(f); }
+    fvid.volume = Math.min(1, Math.max(0, (f.vol ?? 100) / 100));
     return fvid;
   }
   let im = footImgs[f.file];
@@ -4622,6 +4693,7 @@ async function grabFrame(url, time, paint) {
 
 // Campur frame live (di canvas) dengan frame diam sesuai jenis transisi; p 0..1 dari A ke B
 const trBuf = document.createElement('canvas');
+let leakCanvas = null;
 function composeTransition({ j, p, liveIsA }) {
   const other = staticFrame(liveIsA ? j.b : j.a, liveIsA ? 'first' : 'last');
   if (!other) return;
@@ -4651,6 +4723,27 @@ function composeTransition({ j, p, liveIsA }) {
       g.drawImage(B, 0, 0);
       break;
     case 'paper': drawPaperTr(g, A, B, p, CW, CH); break;
+    case 'leak': {
+      // Crossfade + cahaya hangat (gumpalan leak_warm) memuncak di tengah, sama dengan leak_geq() di clip.php
+      g.drawImage(A, 0, 0);
+      g.globalAlpha = p;
+      g.drawImage(B, 0, 0);
+      g.globalAlpha = 1;
+      const a = Math.sin(Math.PI * p) * 1.15, lc = leakCanvas || (leakCanvas = Object.assign(document.createElement('canvas'), { width: 135, height: 240 }));
+      const lg = lc.getContext('2d'), W = lc.width, H = lc.height;
+      lg.globalCompositeOperation = 'source-over';
+      lg.fillStyle = '#000'; lg.fillRect(0, 0, W, H);
+      lg.globalCompositeOperation = 'lighter';
+      for (const [x0, y0, x1, y1, r, R, G, B] of EFFECTS.leak_warm.blobs) {
+        const cx = (x0 + (x1 - x0) * p) * W, cy = (y0 + (y1 - y0) * p) * H, rad = r * W;
+        const gr = lg.createRadialGradient(cx, cy, 0, cx, cy, rad * 2);
+        [[0, 1], [.25, .78], [.5, .37], [.75, .105], [1, 0]].forEach(([o, v]) => gr.addColorStop(o, `rgba(${R},${G},${B},${Math.min(1, v * a)})`));
+        lg.fillStyle = gr; lg.fillRect(0, 0, W, H);
+      }
+      g.globalCompositeOperation = 'screen';
+      g.drawImage(lc, 0, 0, CW, CH);
+      break;
+    }
     case 'zoomin': {
       g.drawImage(B, 0, 0);
       const z = 1 + p;
@@ -6126,7 +6219,7 @@ function setManualSplitTime(i, which, v) {
 }
 // Split manual berubah: butuh data shot terbaru untuk memilih wajah, lalu render ulang panel, timeline & preview
 function splitChanged() {
-  if (splitOn() && (!E.shots || (+E.precise || 0) < 2)) return applyLayout(autoSplitOn());
+  if (splitOn() && (!E.shots || (+E.precise || 0) < TRACK_V)) return applyLayout(autoSplitOn());
   changed(); renderProps(); renderTimeline(); draw();
 }
 // Daftar momen split di clip ini: waktu, jumlah layar, potongan kalimat (bahasan); centang = dipakai, play = lompat ke momen
@@ -6447,7 +6540,8 @@ function renderPropsBody() {
         <h3><span>Footage</span> <button class="back-link" data-p="back">← Kembali</button></h3>
         <div class="ov-file"><img class="ov-thumb" src="${footThumb(f)}" alt=""><div style="min-width:0"><b style="font-size:13px;word-break:break-all">${esc(f.name || 'Footage')}</b>
           <div class="muted small">${f.kind === 'video' ? 'Video' : 'Gambar'} · ${pre ? 'awal' : 'akhir'} clip · ${fmtTs(f.dur)}</div></div></div>
-        ${f.kind === 'image' ? `<div class="p-row"><label>Durasi</label><input type="range" min="0.5" max="15" step="0.5" data-k="footage.${sel.i}.dur" value="${Math.min(15, f.dur)}"><span class="val">${f.dur.toFixed(1)}s</span></div>` : ''}
+        ${f.kind === 'image' ? `<div class="p-row"><label>Durasi</label><input type="range" min="0.5" max="15" step="0.5" data-k="footage.${sel.i}.dur" value="${Math.min(15, f.dur)}"><span class="val">${f.dur.toFixed(1)}s</span></div>`
+          : `<div class="p-row"><label>Volume</label><input type="range" min="0" max="100" step="1" data-k="footage.${sel.i}.vol" value="${f.vol ?? 100}"><span class="val">${f.vol ?? 100}%</span></div>`}
         <div class="p-actions">
           <button class="btn sm" data-p="foot-move">${ic(pre ? 'skip-forward' : 'skip-back')} Pindah ke ${pre ? 'akhir' : 'awal'}</button>
           <button class="btn sm danger" data-p="foot-remove">${ic('trash')} Hapus footage</button>
@@ -6513,6 +6607,11 @@ function renderPropsBody() {
       ${E.frame.ratio === 'split' ? splitPanelHtml() : E.frame.ratio === 'mix' ? mixPanelHtml() : E.frame.ratio === 'mix3' ? mix3PanelHtml() : ''}
       <div class="p-row"><label>Sudut</label><input type="range" min="0" max="120" step="2" data-k="frame.radius" value="${E.frame.radius || 0}"><span class="val">${E.frame.radius || 0}px</span></div>
     </div>
+    ${E.frame.ratio === 'split' ? '' : `<div class="p-sec">
+      <h3><span>Overlay gelap<span class="tip" data-tip="Menggelapkan sebagian video supaya teks (mis. teks kinetik) lebih terbaca. Kiri / Kanan / Atas / Bawah = gelap di sisi itu lalu memudar ke tengah, Full = gelap rata.">?</span></span></h3>
+      <div class="darks">${DARK_SIDES.map(([k, n]) => `<button type="button" class="darkopt ${E.frame.dark.side === k ? 'on' : ''}" data-fdark="${k}"><span class="dk-${k}"></span>${n}</button>`).join('')}</div>
+      ${E.frame.dark.side !== 'none' ? `<div class="p-row"><label>Opacity</label><input type="range" min="0" max="100" step="1" data-k="frame.dark.op" value="${E.frame.dark.op}"><span class="val">${E.frame.dark.op}%</span></div>` : ''}
+    </div>`}
     ${['split', 'mix', 'mix3'].includes(E.frame.ratio) ? '' : `<div class="p-sec">
       <h3><span>Background<span class="tip" data-tip="Isi layar di luar video saat layout bukan Full. Solid = hitam, Blur = video yang sama diperbesar & diblur.">?</span></span></h3>
       <div class="bgs">${[['solid', 'Solid'], ['blur', 'Blur']].map(([k, n]) =>
@@ -6526,9 +6625,10 @@ function renderPropsBody() {
       ${E.caption === 'kinetic' ? `<div class="p-actions"><button class="btn sm" data-p="kin-rebuild" style="grid-column:1 / -1">${ic('refresh')} Susun ulang dari subtitle</button></div>` : ''}
     </div>
     <div class="p-sec">
-      <h3><span>Volume audio</span><span class="muted small" id="vol-val">${E.volume}%</span></h3>
+      <h3><span>${filmAudio() ? 'Volume footage utama' : 'Volume audio'}</span><span class="muted small" id="vol-val">${E.volume}%</span></h3>
       <div class="vol-row">${ic('volume')}<input class="p-range" type="range" min="0" max="200" step="5" data-k="volume" value="${E.volume}" aria-label="Volume audio">
         <button type="button" class="btn sm ghost" data-p="vol-reset" title="Kembalikan ke 100%">100%</button></div>
+      ${filmAudioHtml()}
     </div>
     <div class="p-sec">
       <button class="btn sm ghost danger" data-p="reset">${ic('reset')} Reset ke hasil AI</button><span class="tip" data-tip="Membuang semua editan clip ini (trim, teks, media, efek, gaya), lalu menyiapkan dan merender ulang dari hasil analisa.">?</span>
@@ -6731,6 +6831,7 @@ function bindProps() {
       // Angka nilai ada di samping slider (.p-row) atau di label atasnya (.p-field); volume punya labelnya sendiri
       const val = k === 'volume' ? null : e.target.closest('.p-field')?.querySelector('.val') || e.target.nextElementSibling;
       if (k === 'frame.radius') val.textContent = e.target.value + 'px';
+      else if (k === 'frame.dark.op') val.textContent = e.target.value + '%';
       else if (/\.anim\.d(in|out)$/.test(k)) val.textContent = (+e.target.value).toFixed(2) + 's';
       else if (/\.anim\.tdur$/.test(k)) val.textContent = (+e.target.value).toFixed(1) + 's';
       else if (/^transitions\./.test(k)) { val.textContent = (+e.target.value).toFixed(2) + 's'; renderTimeline(); }
@@ -6739,6 +6840,7 @@ function bindProps() {
       else if (/^footage\.\d+\.dur$/.test(k)) { val.textContent = (+e.target.value).toFixed(1) + 's'; renderTimeline(); updateTime(); }
       else if (val && /^effects\.\d+\.intensity$/.test(k)) val.textContent = e.target.value + '%';
       else if (val && /^media\.\d+\.opacity$/.test(k)) val.textContent = e.target.value + '%';
+      else if (val && /^footage\.\d+\.vol$/.test(k)) { val.textContent = e.target.value + '%'; applyFootVol(); }
       else if (val && /^music\.\d+\.vol$/.test(k)) val.textContent = e.target.value + '%';
       else if (val && /^music\.\d+\.off$/.test(k)) { val.textContent = fmtTs(+e.target.value); musicResync = true; }
       else if (val && /^music\.\d+\.f(in|out)$/.test(k)) val.textContent = (+e.target.value).toFixed(1) + 's';
@@ -6845,6 +6947,7 @@ function bindProps() {
     if (b.dataset.mix3Pos) { E.frame.mix3.pos = b.dataset.mix3Pos; mixSel = -1; changed(); renderProps(); draw(); return; }
     if (b.dataset.mixFit !== undefined && mixAt(+b.dataset.mixFit)) { Object.assign(mixAt(+b.dataset.mixFit), { s: 1, cx: 0.5, cy: 0.5 }); changed(); renderProps(); draw(); return; }
     if (b.dataset.fbg) { E.frame.bg = b.dataset.fbg; changed(); renderProps(); draw(); return; }
+    if (b.dataset.fdark) { E.frame.dark.side = b.dataset.fdark; changed(); renderProps(); draw(); return; }
     if (b.dataset.p === 'kin-rebuild') { changed(); return ensureKinetic(true).then(() => toast('Teks kinetik disusun ulang')); }
     if (b.dataset.anim) {
       const tg = animTarget();
@@ -7148,7 +7251,7 @@ let layoutBusy = false;
 async function applyLayout(prev = false) {
   syncLayout();
   const game = E.frame.ratio === 'split', auto = autoSplitOn();
-  const need = !E.pending && (game ? E.cam === undefined : splitOn() && (!E.shots || (+E.precise || 0) < 2)); // 2 = TRACK_VERSION (poster dibuang)
+  const need = !E.pending && (game ? E.cam === undefined : splitOn() && (!E.shots || (+E.precise || 0) < TRACK_V));
   if (need && !layoutBusy) {
     layoutBusy = true;
     pause();
@@ -7179,13 +7282,13 @@ async function applyLayout(prev = false) {
   }
 }
 
-// Resep lama dengan Auto split aktif: data orang masih versi lama (poster ikut terdeteksi) → deteksi ulang sekali saat dibuka.
-// Hasilnya sudah disimpan server ke resep, jadi tidak menandai ada perubahan.
+// Resep lama: data pembicara / orang masih versi lama (pembicara salah di awal shot, poster ikut terdeteksi) → deteksi ulang
+// sekali saat dibuka. Hasilnya sudah disimpan server ke resep, jadi tidak menandai ada perubahan.
 async function retrackStale() {
-  if (E.pending || !splitOn() || !E.shots || (+E.precise || 0) >= 2 || layoutBusy) return;
+  if (E.pending || E.frame.ratio === 'split' || (+E.precise || 0) >= TRACK_V || layoutBusy) return;
   const iid = IID;
   layoutBusy = true;
-  busy('Memperbarui deteksi narasumber…', 'Mencari momen obrolan untuk Auto split. Biasanya beberapa detik.');
+  busy('Memperbarui deteksi pembicara…', 'Mencari siapa yang sedang bicara di tiap bagian video. Biasanya beberapa detik.');
   try {
     const d = await api('edit_track', { id: PID, iid });
     if (iid === IID) Object.assign(E, { segments: d.segments, shots: d.shots, cam: d.cam, precise: d.precise });

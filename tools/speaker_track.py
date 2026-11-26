@@ -67,6 +67,150 @@ def find_webcam(pts, n):
             'presence': round(best_hits / n, 3)}
 
 
+def _shift_patch(img, x0, y0, x1, y1, dx, dy):
+    """Potongan img[y0:y1, x0:x1] yang digeser (dx, dy) piksel, atau None kalau keluar gambar."""
+    xs, ys = int(round(x0 - dx)), int(round(y0 - dy))
+    xe, ye = xs + (x1 - x0), ys + (y1 - y0)
+    if xs < 0 or ys < 0 or xe > img.shape[1] or ye > img.shape[0]:
+        return None
+    return img[ys:ye, xs:xe]
+
+
+def mouth_motion(gray, prev_gray, d, W, H):
+    """Gerakan mulut yang tidak bisa dijelaskan oleh pergeseran wajah: |mulut - mulut sebelumnya| setelah wajah
+    disejajarkan, dikurangi selisih area dahi / mata yang juga sudah disejajarkan (noise & cahaya)."""
+    cx, cy, w, h, rmx, rmy, lmx, lmy = d
+    fx0, fx1 = int(max(0, cx - w * 0.6)), int(min(W, cx + w * 0.6))
+    fy0, fy1 = int(max(0, cy - h * 0.6)), int(min(H, cy + h * 0.6))
+    if fx1 - fx0 < 16 or fy1 - fy0 < 16:
+        return 0.0
+    cur = gray[fy0:fy1, fx0:fx1].astype(np.float32)
+    prv = prev_gray[fy0:fy1, fx0:fx1].astype(np.float32)
+    try:
+        win = cv2.createHanningWindow((fx1 - fx0, fy1 - fy0), cv2.CV_32F)
+        (dx, dy), _ = cv2.phaseCorrelate(prv, cur, win)
+    except cv2.error:
+        dx, dy = 0.0, 0.0
+    if abs(dx) > w * 0.5 or abs(dy) > h * 0.5:
+        dx, dy = 0.0, 0.0
+    mcx, mcy = (rmx + lmx) / 2, (rmy + lmy) / 2
+    mw = max(abs(lmx - rmx) * 1.6, w * 0.35)
+    mh = h * 0.28
+    regions = {
+        'mouth': (int(max(0, mcx - mw / 2)), int(max(0, mcy - mh * 0.45)), int(min(W, mcx + mw / 2)), int(min(H, mcy + mh * 0.55))),
+        'brow': (int(max(0, mcx - mw / 2)), int(max(0, cy - h * 0.35)), int(min(W, mcx + mw / 2)), int(max(1, cy - h * 0.05))),
+    }
+    diff = {}
+    for name, (x0, y0, x1, y1) in regions.items():
+        if x1 - x0 <= 3 or y1 - y0 <= 3:
+            diff[name] = 0.0
+            continue
+        p = _shift_patch(prev_gray, x0, y0, x1, y1, dx, dy)
+        if p is None:
+            p = prev_gray[y0:y1, x0:x1]
+        diff[name] = float(np.mean(np.abs(gray[y0:y1, x0:x1].astype(np.float32) - p.astype(np.float32))))
+    return max(0.0, diff['mouth'] - diff['brow'])
+
+
+# Batas gerakan mulut (persentil 90, setelah wajah disejajarkan) untuk wajah poster / foto. Data uji: poster di kamera
+# goyang + noise 0,2–0,3; narasumber yang bicara / bereaksi >= 1,7. Pendengar yang benar-benar diam bisa di bawah batas:
+# tidak apa-apa, kamera memang tidak perlu ke dia.
+POSTER_P90 = 0.6
+POSTER_MIN_FRAMES = 20  # wajah yang muncul < 2 detik tidak dinilai (datanya belum cukup; poster di shot pendek disaring BG_FACE_RATIO)
+# Poster kecil (wajah ±25 px) gerak mulutnya noise, tapi posisinya diam total. Orang sungguhan di data uji: pergeseran >= 0,0018.
+POSTER_STILL_STD = 0.0012
+POSTER_STILL_P90 = 2.5
+POSTER_STILL_FRAMES = 20  # minimal 2 detik: pendengar yang diam sebentar di shot pendek tidak ikut terbuang
+# Wajah yang jauh lebih kecil dari wajah utama di shot (< 45%) = latar belakang (poster, TV, orang lewat): tidak dipilih kamera
+BG_FACE_RATIO = 0.45
+# Pemilihan pembicara per shot (lihat choose_speakers)
+SMOOTH_SEC = 1.0      # lebar jendela perataan gerakan mulut (berpusat: ikut melihat ke depan)
+SWITCH_COST = 4.0     # "harga" pindah kamera ke orang lain; makin besar makin jarang pindah
+MIN_PRESENCE = 0.15   # wajah yang muncul < 15% shot diabaikan (deteksi sesaat)
+
+
+def choose_speakers(frames, speaking, shot_cuts, fps):
+    """Pembicara per frame: [(track_id, cx, cy, fh) | None].
+
+    Tiap shot dinilai utuh (bukan frame demi frame): gerakan mulut tiap wajah diratakan dengan jendela berpusat
+    (melihat ke belakang & ke depan), dijadikan porsi terhadap semua wajah, lalu dicari urutan pembicara terbaik dengan
+    biaya tiap perpindahan (Viterbi). Hasilnya: awal shot langsung ke orang yang benar-benar bicara (bukan wajah
+    terbesar), perpindahan tepat di saat giliran bicara berganti, dan kamera tidak bolak-balik karena gerakan sesaat.
+    Shot tanpa wajah → None (crop tengah), tidak meminjam posisi wajah dari shot lain."""
+    n = len(frames)
+    target = [None] * n
+    half = max(1, int(fps * SMOOTH_SEC / 2))
+    gap = int(fps * 1.0)  # wajah yang hilang sebentar (kedip deteksi) dianggap tetap ada
+    for a, b in zip(shot_cuts[:-1], shot_cuts[1:]):
+        if b <= a:
+            continue
+        L = b - a
+        pos, mot = {}, {}
+        for k in range(a, b):
+            for tid, cx, cy, fh, m in frames[k]:
+                pos.setdefault(tid, {})[k - a] = (cx, cy, fh)
+                if speaking[k]:
+                    mot.setdefault(tid, {})[k - a] = m
+        tids = [t for t in pos if len(pos[t]) >= max(3, MIN_PRESENCE * L)] or list(pos)
+        if not tids:
+            continue
+        # Wajah latar belakang (jauh lebih kecil dari wajah utama) tidak ikut dipilih
+        size = {t: float(np.median([p[2] for p in pos[t].values()])) for t in tids}
+        big = max(size.values())
+        tids = [t for t in tids if size[t] >= BG_FACE_RATIO * big]
+        T = len(tids)
+        present = np.zeros((T, L), dtype=bool)
+        raw = np.zeros((T, L), dtype=np.float32)
+        cnt = np.zeros((T, L), dtype=np.float32)
+        for j, t in enumerate(tids):
+            ks = sorted(pos[t])
+            for k in ks:
+                present[j, k] = True
+            # isi celah pendek supaya wajah tidak dianggap hilang saat deteksi berkedip
+            for k0, k1 in zip(ks[:-1], ks[1:]):
+                if 1 < k1 - k0 <= gap:
+                    present[j, k0:k1] = True
+            for k, m in mot.get(t, {}).items():
+                raw[j, k] = m
+                cnt[j, k] = 1
+        # Rata-rata gerakan mulut dalam jendela berpusat (hanya frame bersuara & wajah terdeteksi)
+        ker = np.ones(2 * half + 1, dtype=np.float32)
+        sm = np.zeros((T, L), dtype=np.float32)
+        for j in range(T):
+            # mode 'full' lalu dipotong: panjang tetap L walau shot lebih pendek dari jendela
+            s_ = np.convolve(raw[j], ker, mode='full')[half:half + L]
+            c_ = np.convolve(cnt[j], ker, mode='full')[half:half + L]
+            sm[j] = np.where(c_ > 0, s_ / np.maximum(c_, 1), 0)
+        share = sm / (sm.sum(axis=0, keepdims=True) + 0.5)
+        emit = np.where(present, share, -1.0)  # wajah yang tidak ada di frame itu tidak boleh dipilih
+        # Viterbi: skor kumulatif terbaik per wajah, dengan biaya pindah
+        if T == 1:
+            path = [0] * L
+        else:
+            score = emit[:, 0].copy()
+            back = np.zeros((T, L), dtype=np.int32)
+            for k in range(1, L):
+                best = int(np.argmax(score))
+                stay = score
+                move = score[best] - SWITCH_COST
+                take_move = move > stay
+                back[:, k] = np.where(take_move, best, np.arange(T))
+                score = np.where(take_move, move, stay) + emit[:, k]
+            path = [0] * L
+            path[-1] = int(np.argmax(score))
+            for k in range(L - 1, 0, -1):
+                path[k - 1] = int(back[path[k], k])
+        # Posisi wajah terpilih; di frame tanpa deteksi pakai posisi terdekat wajah itu
+        for k in range(L):
+            t = tids[path[k]]
+            p = pos[t].get(k)
+            if p is None:
+                near = min(pos[t], key=lambda q: abs(q - k))
+                p = pos[t][near]
+            target[a + k] = (t, p[0], p[1], p[2])
+    return target
+
+
 def main():
     args = parse_args()
     W, H, fps = args.width, args.height, args.fps
@@ -95,7 +239,8 @@ def main():
         small = cv2.resize(gray, (64, 36)).astype(np.float32)
         diff = float(np.mean(np.abs(small - prev_small))) if prev_small is not None else 0.0
         cut_diffs.append(round(diff, 1))
-        if prev_small is not None and diff > 12:
+        is_cut = prev_small is not None and diff > 12
+        if is_cut:
             shot_cuts.append(i)
             tracks = []
         prev_small = small
@@ -131,23 +276,13 @@ def main():
             best.update(cx=cx, cy=cy, fh=h, last=i)
             used.add(best['id'])
 
-            # Gerakan mulut: selisih piksel area mulut terhadap frame sebelumnya, dinormalisasi ukuran wajah
+            # Gerakan mulut: selisih piksel area mulut terhadap frame sebelumnya, setelah wajah disejajarkan
+            # (pergeseran wajah antar frame dicari dengan phase correlation). Guncangan kamera / gerak kepala
+            # jadi tidak terhitung, sehingga poster / foto wajah yang ikut bergoyang bersama kamera tetap ±0.
             motion = 0.0
-            rmx, rmy, lmx, lmy = d[4:8]
-            mcx, mcy = (rmx + lmx) / 2, (rmy + lmy) / 2
-            mw = max(abs(lmx - rmx) * 1.6, w * 0.35)
-            mh = h * 0.28
-            x0, x1 = int(max(0, mcx - mw / 2)), int(min(W, mcx + mw / 2))
-            y0, y1 = int(max(0, mcy - mh * 0.45)), int(min(H, mcy + mh * 0.55))
-            if prev_gray is not None and x1 - x0 > 3 and y1 - y0 > 3:
-                a = gray[y0:y1, x0:x1].astype(np.float32)
-                b = prev_gray[y0:y1, x0:x1].astype(np.float32)
-                # kurangi gerakan kepala secara keseluruhan: bandingkan dengan gerakan area dahi/mata
-                ey0, ey1 = int(max(0, cy - h * 0.35)), int(max(1, cy - h * 0.05))
-                head = 0.0
-                if ey1 - ey0 > 3:
-                    head = np.mean(np.abs(gray[ey0:ey1, x0:x1].astype(np.float32) - prev_gray[ey0:ey1, x0:x1].astype(np.float32)))
-                motion = max(0.0, float(np.mean(np.abs(a - b))) - head * 0.7)
+            # Frame pertama setelah pergantian kamera dibandingkan dengan shot lain: bukan gerakan mulut
+            if prev_gray is not None and not is_cut:
+                motion = mouth_motion(gray, prev_gray, d, W, H)
             row.append((best['id'], float(cx / W), float(cy / H), float(h / H), round(float(motion), 3)))
 
         tracks = [t for t in tracks if i - t['last'] <= int(fps * 1.0)]
@@ -163,60 +298,26 @@ def main():
     speaking = speech_mask(args.words, n, fps)
     shot_cuts.append(n)
 
-    # Wajah diam (poster / foto / gambar di dinding): posisi praktis tidak bergeser dan mulut hampir tidak bergerak.
-    # Dibuang dari pemilihan pembicara & daftar orang per shot supaya kamera / split tidak mengarah ke poster.
+    # Wajah poster / foto / gambar di dinding: mulutnya tidak pernah bergerak. Orang sungguhan (termasuk yang hanya
+    # mendengarkan) selalu punya gerakan mulut / wajah (kedip, senyum, bicara); posisinya saja tidak bisa dipakai karena
+    # narasumber bisa duduk sangat diam. Dibuang dari pemilihan pembicara & daftar orang per shot.
     per = {}
     for row in frames:
         for tid, cx, cy, fh, m in row:
             per.setdefault(tid, []).append((cx, cy, m))
     static = set()
     for tid, pts in per.items():
-        if len(pts) < 10:
+        if len(pts) < POSTER_MIN_FRAMES:
             continue
         arr = np.array(pts, dtype=np.float32)
-        if float(arr[:, 0].std() + arr[:, 1].std()) < 0.0008 and float(np.percentile(arr[:, 2], 90)) < 0.7:
+        p90 = float(np.percentile(arr[:, 2], 90))
+        still = len(pts) >= POSTER_STILL_FRAMES and float(arr[:, 0].std() + arr[:, 1].std()) < POSTER_STILL_STD
+        if p90 < POSTER_P90 or (still and p90 < POSTER_STILL_P90):
             static.add(tid)
     if static:
         frames = [[r for r in row if r[0] not in static] for row in frames]
 
-    # Pilih wajah aktif per frame: skor = rata-rata gerakan mulut (diperhalus) selama ada suara
-    target = [None] * n           # (track_id, cx, cy, fh)
-    score = {}                    # skor halus per track
-    current = None
-    challenger, challenge_frames = None, 0
-    hold = int(fps * 0.8)          # penantang harus unggul selama ini sebelum kamera pindah
-    for k in range(n):
-        row = frames[k]
-        if k in shot_cuts:
-            score, current, challenger, challenge_frames = {}, None, None, 0
-        ids = {r[0]: r for r in row}
-        for tid, _, _, _, m in row:
-            if speaking[k]:
-                score[tid] = score.get(tid, m) * 0.8 + m * 0.2
-        if not row:
-            target[k] = target[k - 1] if k > 0 and current is not None else None
-            continue
-        if current not in ids:
-            # Pembicara sebelumnya tidak terlihat: ambil wajah dengan skor tertinggi, atau wajah terbesar
-            current = max(ids, key=lambda t: (score.get(t, 0), ids[t][3]))
-            challenger, challenge_frames = None, 0
-        elif len(ids) > 1 and speaking[k]:
-            best = max(ids, key=lambda t: score.get(t, 0))
-            if best != current and score.get(best, 0) > score.get(current, 0) * 1.35 + 0.15:
-                if best == challenger:
-                    challenge_frames += 1
-                else:
-                    challenger, challenge_frames = best, 1
-                if challenge_frames >= hold:
-                    current, challenger, challenge_frames = best, None, 0
-            else:
-                challenger, challenge_frames = None, 0
-        r = ids[current]
-        target[k] = (current, r[1], r[2], r[3])
-
-    # Isi frame tanpa wajah di awal dengan target pertama yang ditemukan
-    first = next((t for t in target if t is not None), None)
-    target = [t if t is not None else first for t in target]
+    target = choose_speakers(frames, speaking, shot_cuts, fps)
 
     # Susun segmen: segmen baru saat wajah target berganti atau pindah posisi jauh (cut kamera)
     segments = []
@@ -259,21 +360,14 @@ def main():
         for k in range(a, b):
             for tid, cx, cy, fh, _ in frames[k]:
                 seen.setdefault(tid, []).append((cx, cy, fh))
-        # Gerakan mulut per wajah di shot ini (untuk membuang wajah diam: poster / foto / gambar di dinding)
-        mot = {}
-        for k in range(a, b):
-            for tid, _, _, _, m in frames[k]:
-                mot.setdefault(tid, []).append(m)
         people = []
         for tid, pts in seen.items():
-            if len(pts) >= 0.4 * (b - a):
-                # Wajah statis: posisi praktis tidak bergeser (jitter deteksi orang asli jauh lebih besar)
-                # dan mulut hampir tidak bergerak → poster, bukan narasumber
-                still = (float(np.std([p[0] for p in pts])) + float(np.std([p[1] for p in pts]))) < 0.0008
-                if still and float(np.percentile(mot.get(tid, [0]), 90)) < 0.7:
-                    continue
+            if len(pts) >= 0.4 * (b - a):  # poster / wajah diam sudah dibuang di atas
                 people.append({'cx': float(np.median([p[0] for p in pts])), 'cy': float(np.median([p[1] for p in pts])),
                                'fh': float(np.median([p[2] for p in pts]))})
+        if people:
+            big = max(q['fh'] for q in people)
+            people = [q for q in people if q['fh'] >= BG_FACE_RATIO * big]
         people.sort(key=lambda q: q['cx'])
         shots.append({'start': a / fps, 'end': b / fps, 'people': people})
 

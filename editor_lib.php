@@ -69,7 +69,12 @@ const EFFECT_PRESETS = [
 ];
 
 /** Rasio bingkai video (lebar / tinggi) di layar 1080x1920; selain "full", video berada di tengah layar hitam (atau background blur). */
-const FRAME_RATIOS = ['full' => 9 / 16, '1:1' => 1.0, '4:5' => 0.8, '3:4' => 0.75, '16:9' => 16 / 9];
+const FRAME_RATIOS = ['full' => 9 / 16, '1:1' => 1.0, '4:5' => 0.8, '3:4' => 0.75, '4:3' => 4 / 3, '16:9' => 16 / 9];
+
+/** Overlay gelap di area video: sisi gelap (gradasi memudar ke arah tengah) atau full (rata). */
+const FRAME_DARK_SIDES = ['none', 'left', 'right', 'top', 'bottom', 'full'];
+/** Panjang gradasi overlay gelap, bagian dari lebar / tinggi area video (sama dengan DARK_SPAN di editor.php). */
+const FRAME_DARK_SPAN = 0.7;
 
 /** Geometri bingkai: [rasio, tinggi area video, y atas, radius sudut, layout aktif?] */
 function frame_geom(array $edit): array
@@ -117,6 +122,91 @@ function frame_mask(array $edit): ?string
     return is_file($file) ? $file : null;
 }
 
+function frame_dark_sanitize($d): array
+{
+    $d = is_array($d) ? $d : [];
+    return ['side' => in_array($d['side'] ?? '', FRAME_DARK_SIDES, true) ? $d['side'] : 'none',
+        'op' => (int) max(0, min(100, (int) ($d['op'] ?? 60)))];
+}
+
+/** PNG 1080x1920 overlay gelap: hitam dengan alpha gradasi di dalam area video (sudut membulat ikut), transparan di luar. */
+function frame_dark(array $edit): ?string
+{
+    if (($edit['layout'] ?? '') === 'gaming') {
+        return null;
+    }
+    $d = frame_dark_sanitize($edit['frame']['dark'] ?? null);
+    if ($d['side'] === 'none' || $d['op'] <= 0) {
+        return null;
+    }
+    [, $h, $y0, $r] = frame_geom($edit);
+    $dir = TMP_DIR . '/masks';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0777, true);
+    }
+    $file = "$dir/dark_{$d['side']}_{$d['op']}_{$h}_{$y0}_{$r}.png";
+    if (!is_file($file)) {
+        $y1 = $y0 + $h - 1;
+        $A = round($d['op'] * 2.55, 2);
+        $Lx = round(1080 * FRAME_DARK_SPAN, 2);
+        $Ly = round($h * FRAME_DARK_SPAN, 2);
+        $v = match ($d['side']) {
+            'left' => "$A*clip(1-X/$Lx,0,1)",
+            'right' => "$A*clip(1-(1080-X)/$Lx,0,1)",
+            'top' => "$A*clip(1-(Y-$y0)/$Ly,0,1)",
+            'bottom' => "$A*clip(1-($y0+$h-Y)/$Ly,0,1)",
+            default => "$A",
+        };
+        $c = "hypot(max(0,max($r-X,X-(1079-$r))),max(0,max($y0+$r-Y,Y-($y1-$r))))";
+        $in = $r > 0 ? "between(Y,$y0,$y1)*lte($c,$r)" : "between(Y,$y0,$y1)";
+        shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -f lavfi -i color=c=black:s=1080x1920:d=1 -frames:v 1 -vf '
+            . escapeshellarg("format=rgba,geq=r=0:g=0:b=0:a='if($in,$v,0)'") . ' ' . escapeshellarg($file));
+        @chmod($file, 0666);
+    }
+    return is_file($file) ? $file : null;
+}
+
+/**
+ * Clip film: isi awal resep editor dari pengaturan halaman Clip film — rasio bingkai, footage hook di awal (volume sendiri),
+ * transisi Light leak ke clip utama + SFX whoosh di sambungannya. Kosong untuk clip biasa.
+ */
+function film_edit_extras($film, float $t0 = 0, float $t1 = 0): array
+{
+    if (!is_array($film)) {
+        return [];
+    }
+    // Clip film: tanpa deteksi pembicara, visual dipotong di tengah sesuai layout (bisa diubah di menu Layout editor)
+    $out = ['follow' => false];
+    $ratio = (string) ($film['ratio'] ?? 'full');
+    if (isset(FRAME_RATIOS[$ratio])) {
+        $out['frame'] = ['ratio' => $ratio, 'radius' => 0, 'bg' => ($film['bg'] ?? '') === 'solid' ? 'solid' : 'blur'];
+    }
+    // Suara asli footage clip: track Musik sendiri (waktu sama dengan video sumber) supaya volumenya bisa diatur di editor
+    $amb = $film['ambience'] ?? null;
+    if (is_array($amb) && music_file_ok($amb['file'] ?? null) && $t1 > $t0) {
+        $out['music'] = [['id' => 'amb' . substr(sha1($amb['file'] . $t0), 0, 6), 'file' => $amb['file'], 'name' => 'Suara footage clip',
+            'dur' => (float) $amb['dur'], 's' => round($t0, 3), 'e' => round(min($t1, (float) $amb['dur']), 3), 'off' => round($t0, 3),
+            'vol' => (int) max(0, min(100, (int) ($amb['vol'] ?? 20))), 'fin' => 0, 'fout' => 0.3, 'kf' => [], 'role' => 'ambience']];
+    }
+    $h = $film['hook'] ?? null;
+    if (is_array($h) && footage_file_ok($h['file'] ?? null)) {
+        $fid = 'hook' . substr(sha1($h['file']), 0, 6);
+        $dur = round(max(0.5, min(3.5, (float) ($h['dur'] ?? 3.5))), 3); // seperti hook: maks. 3,5 detik lalu langsung transisi
+        $out['footage'] = [['id' => $fid, 'file' => $h['file'], 'name' => mb_substr((string) ($h['name'] ?? 'Footage hook'), 0, 80), 'kind' => 'video',
+            'pos' => 'pre', 'dur' => $dur, 'vol' => (int) max(0, min(200, (int) ($h['vol'] ?? 100))), 'role' => 'hook']];
+        $td = 0.8;
+        $out['transitions'] = ['main' => ['type' => 'leak', 'dur' => $td]];
+        // SFX sambungan (bawaan whoosh, bisa dipilih di halaman Clip film): puncak suaranya jatuh di tengah transisi = ujung footage hook
+        $want = (string) ($film['tr_sfx'] ?? 'whoosh');
+        $lib = $want !== 'none' ? current(array_filter(sfx_library(), fn($x) => $x['file'] === "$want.wav")) : null;
+        if ($lib) {
+            $out['sfx'] = [['id' => 'trsfx' . substr(sha1($h['file']), 0, 4), 'file' => $lib['file'], 'name' => $lib['name'], 'dur' => (float) $lib['dur'],
+                'ref' => $fid, 'at' => round(max(0, $dur - (float) ($lib['peak'] ?? 0)), 3), 'vol' => 100]];
+        }
+    }
+    return $out;
+}
+
 /** Template transisi antar footage / clip: label & nama transisi xfade ffmpeg. */
 const TRANSITION_PRESETS = [
     'fade' => ['label' => 'Fade', 'xf' => 'fade'],
@@ -127,6 +217,8 @@ const TRANSITION_PRESETS = [
     'wipeleft' => ['label' => 'Wipe', 'xf' => 'wipeleft'],
     'circleopen' => ['label' => 'Lingkaran', 'xf' => 'circleopen'],
     'zoomin' => ['label' => 'Zoom', 'xf' => 'zoomin'],
+    // Crossfade + kilatan cahaya hangat (gumpalan EFFECT_PRESETS['leak_warm'], mode screen) yang memuncak di tengah transisi
+    'leak' => ['label' => 'Light leak', 'xf' => 'leak'],
     // Bukan xfade: gumpalan kertas lalu robek membuka item berikutnya (aset tools/paper_tear.py, durasi tetap)
     'paper' => ['label' => 'Kertas robek', 'xf' => 'paper'],
 ];
@@ -550,7 +642,7 @@ function prepare_edit(string $jobId, array $job, string $cancelFlag): array
         'segments' => [],
         'hook' => ['enabled' => trim((string) ($job['hook_text'] ?? '')) !== '', 'text' => (string) ($job['hook_text'] ?? ''), 'duration' => 3.5, 'font' => 'arial-black'],
         'updated_at' => time(),
-    ];
+    ] + film_edit_extras($job['film'] ?? null, (float) $job['start'], (float) $job['end']);
     write_edit($pid, $iid, $edit);
 
     // 2. Transkrip per kata dari audio proxy (lokal, cepat)
@@ -568,9 +660,38 @@ function prepare_edit(string $jobId, array $job, string $cancelFlag): array
             $words = []; // subtitle kosong, tetap bisa diisi manual di editor
         }
     }
+    // Clip film: dialog dari footage clip yang dipakai (track suara footage clip, waktu sama dengan video sumber) ikut jadi subtitle.
+    // Kata yang bertabrakan dengan ucapan footage utama dibuang (suara utama diutamakan).
+    $amb = $job['film']['ambience'] ?? null;
+    if (is_array($amb) && music_file_ok($amb['file'] ?? null)) {
+        $awav = "$tmpDir/ambience.wav";
+        update_job($jobId, ['stage' => 'Menyiapkan editor: transkrip dialog footage clip…', 'progress' => 0]);
+        run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $padStart) . ' -t ' . sprintf('%.3f', $proxyDur)
+            . ' -i ' . escapeshellarg(MUSIC_DIR . '/' . $amb['file']) . ' -vn -ac 1 -ar 16000 -c:a pcm_s16le ' . escapeshellarg($awav), fn() => null, $cancelFlag, 120);
+        $extra = [];
+        if (is_file($awav)) {
+            try {
+                $extra = whisper_words($awav, (string) ($job['language'] ?? ''), $tmpDir, $cancelFlag, $nice);
+            } catch (Cancelled $e) {
+                throw $e;
+            } catch (Throwable $e) {
+                $extra = [];
+            }
+        }
+        $busy = fn($w) => (bool) array_filter($words, fn($m) => $w[0] < $m[1] + 0.3 && $w[1] > $m[0] - 0.3);
+        $extra = array_values(array_filter($extra, fn($w) => !$busy($w)));
+        if ($extra) {
+            $words = array_merge($words, $extra);
+            usort($words, fn($a, $b) => $a[0] <=> $b[0]);
+        }
+    }
     file_put_contents("$tmpDir/words_clip.json", json_encode($words));
     merge_prepared($pid, $iid, ['lines' => words_to_lines($words, $padStart)], true);
 
+    // Clip film: visual b-roll tanpa pembicara, jadi deteksi wajah dilewati (lebih cepat, kamera tetap di tengah)
+    if (!empty($job['film'])) {
+        return merge_prepared($pid, $iid, ['segments' => [], 'shots' => [], 'cam' => null, 'precise' => TRACK_VERSION], false);
+    }
     // 3. Segmen kamera dari proxy
     update_job($jobId, ['stage' => 'Menyiapkan editor: mendeteksi wajah & pembicara…', 'progress' => 0]);
     $pw = 640;
@@ -813,8 +934,13 @@ function base_layout(array $edit): string
     return $e['layout'] === 'gaming' ? 'gaming' : (($e['follow'] ?? true) === false ? 'crop_center' : 'speaker');
 }
 
-/** Versi data deteksi orang: 2 = poster / wajah diam dibuang. Resep dengan versi lebih lama dideteksi ulang untuk Auto split. */
-const TRACK_VERSION = 2;
+/**
+ * Versi data deteksi orang: 2 = poster / wajah diam dibuang, 3 = pembicara dipilih per shot utuh (melihat ke depan) &
+ * gerak mulut diukur setelah wajah disejajarkan (poster yang ikut goyang bersama kamera tidak terbaca bicara),
+ * 4 = frame pertama setelah cut tidak dihitung, wajah latar belakang (poster kecil) tidak dipilih kamera.
+ * Resep dengan versi lebih lama dideteksi ulang sekali (editor dibuka / render).
+ */
+const TRACK_VERSION = 4;
 
 /** Momen split: detik sebelum & sesudah pergantian pembicara, jarak gabung antar momen, durasi minimal. */
 const SPLIT_CTX = 3.0;
@@ -831,6 +957,10 @@ function split_bounds(array $pp): array
     foreach ($pp as $i => $p) {
         $pp[$i]['lo'] = round($i > 0 ? ($pp[$i - 1]['cx'] + $p['cx']) / 2 : 0, 4);
         $pp[$i]['hi'] = round($i < $n - 1 ? ($p['cx'] + $pp[$i + 1]['cx']) / 2 : 1, 4);
+        // Wajah tetangga kiri / kanan [cx, fh]: half_crop() memusatkan potongan di wajah dan hanya memperkecil
+        // (zoom) potongan supaya wajah tetangga tidak ikut masuk, bukan menggeser wajah ke pinggir panel
+        $pp[$i]['nb'] = array_values(array_map(fn($q) => [$q['cx'], $q['fh']],
+            array_filter([$pp[$i - 1] ?? null, $pp[$i + 1] ?? null])));
     }
     return $pp;
 }
@@ -1141,6 +1271,7 @@ function sanitize_edit(array $in, array $current): array
         'split' => in_array((int) ($fr['split'] ?? 0), SPLIT_RATIOS, true) ? (int) $fr['split'] : ($ratio === 'split' ? 70 : 50),
         'mix' => mix_sanitize($fr['mix'] ?? null),   // Split mix: media panel bawah
         'mix3' => mix3_sanitize($fr['mix3'] ?? null), // Split 3: posisi clip + media 2 panel lain
+        'dark' => frame_dark_sanitize($fr['dark'] ?? null), // overlay gelap: sisi + opacity
     ];
     $edit['layout'] = $ratio === 'split' ? 'gaming' : 'speaker';
     // Gaya teks ucapan: subtitle biasa atau teks kinetik (beat bertumpuk)
@@ -1332,7 +1463,9 @@ function sanitize_edit(array $in, array $current): array
             'kind' => $isVideo ? 'video' : 'image',
             'pos' => ($f['pos'] ?? '') === 'pre' ? 'pre' : 'post',
             'dur' => round($num($f['dur'] ?? 5, 0.5, $isVideo ? 600 : 60), 3),
-        ] + (!$isVideo && is_array($f['intro'] ?? null) ? intro_sanitize($f, $num, $p0, $p1) : []);
+            'vol' => (int) $num($f['vol'] ?? 100, 0, 200), // volume suara footage video (100 = asli, 0 = senyap)
+        ] + (($f['role'] ?? '') === 'hook' ? ['role' => 'hook'] : []) // footage hook dari Clip film: headline AI menempel di sini
+          + (!$isVideo && is_array($f['intro'] ?? null) ? intro_sanitize($f, $num, $p0, $p1) : []);
     }
     // Sound effect (track SFX): menempel ke clip utama (ref 'main', at = detik video asli) atau ke footage (ref = id, at = detik di footage)
     $feet = array_column($edit['footage'], 'dur', 'id');
@@ -1373,7 +1506,7 @@ function sanitize_edit(array $in, array $current): array
             'fin' => round($num($m['fin'] ?? 0, 0, 10), 1),
             'fout' => round($num($m['fout'] ?? 1.5, 0, 10), 1),
             'kf' => kf_sanitize($m['kf'] ?? [], $lo, $hi, 100), // keyframe volume musik
-        ];
+        ] + (($m['role'] ?? '') === 'ambience' ? ['role' => 'ambience'] : []); // Clip film: suara asli footage clip
     }
     // Item yang menempel ke footage yang sudah tidak ada dibuang
     foreach (['media', 'texts', 'effects', 'music'] as $k) {
@@ -1575,7 +1708,8 @@ function sfx_file_ok($file): bool
 function sfx_library(): array
 {
     $manifest = SFX_DIR . '/manifest.json';
-    if (!is_file($manifest)) {
+    // Dibuat ulang saat belum ada / saat SFX bawaan baru ditambahkan (kamera shutter dkk.)
+    if (!is_file($manifest) || !is_file(SFX_DIR . '/camera_shutter.wav')) {
         @mkdir(SFX_DIR, 0777, true);
         @chmod(SFX_DIR, 0777);
         exec(escapeshellarg(PYTHON) . ' ' . escapeshellarg(APP_DIR . '/tools/sfx_gen.py') . ' --out ' . escapeshellarg(SFX_DIR) . ' 2>&1');

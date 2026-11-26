@@ -108,7 +108,35 @@ function whisper_words(string $wav, string $lang, string $tmpDir, string $cancel
             $words[$i][1] = max($words[$i][0] + 0.12, min($next, $words[$i][0] + 0.4));
         }
     }
-    return $words;
+    return whisper_drop_hallucinations($words);
+}
+
+/**
+ * Buang teks karangan Whisper di bagian tanpa ucapan (musik, suasana): Whisper sering menulis "Terima kasih telah menonton",
+ * "To be continued…" dsb. yang direntang menutupi puluhan detik. Ciri utamanya: kata-kata yang jauh terlalu panjang.
+ * Frasa (kata bersambung, jeda < 0,6 dtk) dengan rata-rata > 1,5 dtk per kata dibuang.
+ */
+function whisper_drop_hallucinations(array $words): array
+{
+    $out = [];
+    $run = [];
+    $flush = function () use (&$run, &$out) {
+        if ($run) {
+            $avg = (end($run)[1] - $run[0][0]) / count($run);
+            if ($avg <= 1.5) {
+                array_push($out, ...$run);
+            }
+        }
+        $run = [];
+    };
+    foreach ($words as $w) {
+        if ($run && $w[0] - end($run)[1] > 0.6) {
+            $flush();
+        }
+        $run[] = $w;
+    }
+    $flush();
+    return $out;
 }
 
 function ass_time(float $t): string
