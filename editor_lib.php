@@ -188,6 +188,26 @@ function film_edit_extras($film, float $t0 = 0, float $t1 = 0): array
             'dur' => (float) $amb['dur'], 's' => round($t0, 3), 'e' => round(min($t1, (float) $amb['dur']), 3), 'off' => round($t0, 3),
             'vol' => (int) max(0, min(100, (int) ($amb['vol'] ?? 20))), 'fin' => 0, 'fout' => 0.3, 'kf' => [], 'role' => 'ambience']];
     }
+    // Clip artikel: musik latar dari pustaka, teks callout angka per scene, SFX swoosh di pergantian scene
+    $bgm = $film['bgm'] ?? null;
+    if (is_array($bgm) && music_file_ok($bgm['file'] ?? null) && $t1 > $t0) {
+        $out['music'][] = ['id' => 'bgm' . substr(sha1($bgm['file'] . $t0), 0, 6), 'file' => $bgm['file'], 'name' => mb_substr((string) ($bgm['name'] ?? 'Musik'), 0, 80),
+            'dur' => (float) $bgm['dur'], 's' => round($t0, 3), 'e' => round(min($t1, $t0 + (float) $bgm['dur']), 3), 'off' => 0,
+            'vol' => (int) max(0, min(100, (int) ($bgm['vol'] ?? 15))), 'fin' => 0.5, 'fout' => 1.5, 'kf' => []];
+    }
+    foreach (array_slice((array) ($film['texts'] ?? []), 0, 30) as $tx) {
+        if (is_array($tx) && trim((string) ($tx['text'] ?? '')) !== '') {
+            $out['texts'][] = ['anim' => anim_sanitize($tx['anim'] ?? null)] + $tx;
+        }
+    }
+    $lib = null;
+    foreach (array_slice((array) ($film['cut_sfx'] ?? []), 0, 40) as $k => $x) {
+        $lib ??= array_column(sfx_library(), null, 'file');
+        if (isset($lib[$x['file'] ?? ''])) {
+            $out['sfx'][] = ['id' => 'cs' . $k . substr(sha1($x['file'] . $x['at']), 0, 4), 'file' => $x['file'], 'name' => $lib[$x['file']]['name'],
+                'dur' => (float) $lib[$x['file']]['dur'], 'ref' => 'main', 'at' => round(max($t0, (float) $x['at']), 3), 'vol' => (int) ($x['vol'] ?? 50)];
+        }
+    }
     $h = $film['hook'] ?? null;
     if (is_array($h) && footage_file_ok($h['file'] ?? null)) {
         $fid = 'hook' . substr(sha1($h['file']), 0, 6);

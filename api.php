@@ -3001,12 +3001,215 @@ switch ($action) {
         @unlink(CAMPAIGN_DIR . "/{$c['id']}.lock");
         respond(['ok' => true]);
 
+    /* ---------- Clip artikel (article.php): link artikel → video satu per satu (campaign kind = article) ---------- */
+
+    case 'article_list':
+        require_once __DIR__ . '/article_lib.php';
+        $list = [];
+        foreach (glob(CAMPAIGN_DIR . '/*.json') ?: [] as $fp) {
+            $c = json_decode((string) file_get_contents($fp), true);
+            if (!is_array($c) || ($c['kind'] ?? '') !== 'article') {
+                continue;
+            }
+            $img = current(art_usable_images($c)) ?: ($c['images'][0] ?? null);
+            $fj = !empty($c['fetch_job']) ? read_job($c['fetch_job']) : null;
+            $list[] = ['id' => $c['id'], 'title' => $c['title'], 'site' => $c['article']['site'] ?? (string) parse_url($c['url'], PHP_URL_HOST),
+                'thumb' => $img['thumb'] ?? '', 'videos' => count($c['variants'] ?? []), 'status' => $fj['status'] ?? 'done',
+                'updated_at' => $c['updated_at'] ?? 0];
+        }
+        usort($list, fn($a, $b) => $b['updated_at'] <=> $a['updated_at']);
+        respond(['articles' => $list]);
+
+    case 'article_create':
+        require_once __DIR__ . '/article_lib.php';
+        $url = trim((string) (input()['url'] ?? ''));
+        if (!preg_match('#^https?://[^\s/]+\.[^\s]+#i', $url)) {
+            respond(['error' => 'Masukkan link artikel yang valid (diawali https://).'], 400);
+        }
+        $c = ['id' => bin2hex(random_bytes(8)), 'kind' => 'article', 'title' => 'Artikel ' . date('d/m H:i'), 'url' => mb_substr($url, 0, 1000),
+            'niche' => 'article', 'angle' => '', 'target' => 45, 'lang' => 'id', 'account_id' => '', 'files' => [], 'plan' => null, 'builds' => [],
+            'images' => [], 'facts' => null, 'variants' => [], 'article_set' => art_defaults(), 'created_at' => time()];
+        @mkdir(campaign_dir($c['id']), 0777, true);
+        @chmod(campaign_dir($c['id']), 0777);
+        $jid = bin2hex(random_bytes(8));
+        $c['fetch_job'] = $jid;
+        write_campaign($c);
+        write_job(['id' => $jid, 'kind' => 'article_fetch', 'campaign_id' => $c['id'], 'title' => $url,
+            'status' => 'queued', 'stage' => 'Menunggu…', 'progress' => 0, 'created_at' => time(), 'updated_at' => time()]);
+        spawn_worker($jid);
+        respond(['id' => $c['id']]);
+
+    case 'article_refetch':
+        require_once __DIR__ . '/article_lib.php';
+        $c = read_campaign((string) (input()['id'] ?? ''));
+        if (!$c || ($c['kind'] ?? '') !== 'article') {
+            respond(['error' => 'Artikel tidak ditemukan.'], 404);
+        }
+        if (($j = read_job((string) ($c['fetch_job'] ?? ''))) && in_array($j['status'], ['queued', 'converting'], true)) {
+            respond(['error' => 'Artikel masih dibaca.'], 400);
+        }
+        $jid = bin2hex(random_bytes(8));
+        write_job(['id' => $jid, 'kind' => 'article_fetch', 'campaign_id' => $c['id'], 'title' => $c['url'],
+            'status' => 'queued', 'stage' => 'Menunggu…', 'progress' => 0, 'created_at' => time(), 'updated_at' => time()]);
+        update_campaign($c['id'], function ($c) use ($jid) {
+            $c['fetch_job'] = $jid;
+            return $c;
+        });
+        spawn_worker($jid);
+        respond(['ok' => true]);
+
+    case 'article_get':
+        require_once __DIR__ . '/article_lib.php';
+        $c = read_campaign((string) ($_GET['id'] ?? ''));
+        if (!$c || ($c['kind'] ?? '') !== 'article') {
+            respond(['error' => 'Artikel tidak ditemukan.'], 404);
+        }
+        $fj = !empty($c['fetch_job']) ? read_job($c['fetch_job']) : null;
+        // Video yang selesai dirakit dijadikan proyek Clip Studio (sekali saja, di dalam kunci)
+        $builds = [];
+        foreach ($c['builds'] ?? [] as $k => $b) {
+            $j = read_job($b['job']);
+            if ($j && $j['status'] === 'done' && empty($b['project_id']) && !empty($j['analysis_id'])) {
+                $c = update_campaign($c['id'], function ($c) use ($k, $j) {
+                    if (empty($c['builds'][$k]['project_id']) && ($an = read_analysis($j['analysis_id']))) {
+                        $c['builds'][$k]['project_id'] = create_project($j['analysis_id'], $an, array_keys($an['clips']));
+                        $c['builds'][$k]['analysis_id'] = $j['analysis_id'];
+                    }
+                    return $c;
+                });
+                $b = $c['builds'][$k];
+            }
+            $v = current(array_filter($c['variants'] ?? [], fn($v) => $v['job'] === $b['job'])) ?: null;
+            $item = null;
+            if (!empty($b['project_id']) && ($pr = read_project($b['project_id'])) && ($it = $pr['items'][0] ?? null)) {
+                $rj = !empty($it['job_id']) ? read_job($it['job_id']) : null;
+                $item = ['iid' => $it['iid'], 'title' => $it['title'], 'hook' => $it['hook_text'], 'caption' => $it['caption'],
+                    'thumb' => $pr['video']['thumbnail'] ?? '', 'render' => $rj['status'] ?? '', 'file' => ($rj['status'] ?? '') === 'done' ? ($rj['file'] ?? '') : ''];
+            }
+            $builds[] = ['job' => $b['job'], 'at' => $b['at'], 'status' => $j['status'] ?? 'error', 'stage' => $j['stage'] ?? '', 'progress' => $j['progress'] ?? 0,
+                'error' => $j['error'] ?? '', 'project_id' => $b['project_id'] ?? '', 'item' => $item, 'variant' => $v];
+        }
+        $imgs = array_map(fn($im) => array_intersect_key($im, array_flip(['id', 'src', 'w', 'h', 'thumb', 'label', 'kind', 'relevant', 'off', 'text_heavy']))
+            + ['parts' => count($im['parts'] ?? [])], $c['images'] ?? []);
+        $music = array_map(fn($m) => ['file' => $m['file'], 'name' => $m['name']], read_music_library());
+        respond(['article' => ['id' => $c['id'], 'title' => $c['title'], 'url' => $c['url'], 'info' => $c['article'] ?? null, 'facts' => $c['facts'],
+            'settings' => art_settings_clean($c['article_set'] ?? [])],
+            'fetch' => $fj ? ['status' => $fj['status'], 'stage' => $fj['stage'] ?? '', 'progress' => $fj['progress'] ?? 0, 'error' => $fj['error'] ?? ''] : null,
+            'images' => $imgs, 'builds' => array_reverse($builds), 'music' => $music, 'voices' => array_keys(HOOK_VOICES),
+            'formats' => array_map(fn($f) => $f[0], ART_FORMATS)]);
+
+    case 'article_update':
+        require_once __DIR__ . '/article_lib.php';
+        $in = input();
+        $c = update_campaign((string) ($in['id'] ?? ''), function ($c) use ($in) {
+            if (($c['kind'] ?? '') !== 'article') {
+                return $c;
+            }
+            if (isset($in['title'])) {
+                $c['title'] = mb_substr(trim((string) $in['title']), 0, 100) ?: $c['title'];
+            }
+            if (isset($in['settings'])) {
+                $c['article_set'] = art_settings_clean($in['settings'], (array) ($c['article_set'] ?? []));
+                $c['lang'] = $c['article_set']['lang'];
+            }
+            if (isset($in['image'])) {
+                foreach ($c['images'] as &$im) {
+                    if ($im['id'] === (string) $in['image']) {
+                        $im['off'] = !empty($in['off']);
+                        if (empty($in['off']) && $im['relevant'] === false) {
+                            $im['relevant'] = true; // user memilih memakai gambar yang dianggap AI tidak relevan
+                        }
+                    }
+                }
+            }
+            return $c;
+        });
+        if (!$c) {
+            respond(['error' => 'Artikel tidak ditemukan.'], 404);
+        }
+        respond(['ok' => true, 'settings' => art_settings_clean($c['article_set'] ?? [])]);
+
+    case 'article_image_upload':
+        require_once __DIR__ . '/article_lib.php';
+        $c = read_campaign((string) ($_POST['id'] ?? ''));
+        if (!$c || ($c['kind'] ?? '') !== 'article') {
+            respond(['error' => 'Artikel tidak ditemukan.'], 404);
+        }
+        $f = $_FILES['file'] ?? null;
+        if (!$f || $f['error'] !== UPLOAD_ERR_OK || $f['size'] > 25 * 1024 * 1024) {
+            respond(['error' => 'Gambar gagal diunggah (maks. 25 MB).'], 400);
+        }
+        $im = art_store_image($c['id'], (string) file_get_contents($f['tmp_name']), 'upload');
+        if (!$im) {
+            respond(['error' => 'File bukan gambar atau terlalu kecil (minimal 280 px).'], 400);
+        }
+        update_campaign($c['id'], function ($c) use ($im) {
+            if (!in_array($im['id'], array_column($c['images'], 'id'), true)) {
+                $c['images'][] = $im;
+            }
+            return $c;
+        });
+        respond(['ok' => true]);
+
+    case 'article_image_delete':
+        require_once __DIR__ . '/article_lib.php';
+        $in = input();
+        $c = update_campaign((string) ($in['id'] ?? ''), function ($c) use ($in) {
+            if (($c['kind'] ?? '') === 'article') {
+                $c['images'] = array_values(array_filter($c['images'], fn($im) => !($im['id'] === (string) ($in['image'] ?? '') && $im['src'] === 'upload')));
+            }
+            return $c;
+        });
+        respond(['ok' => (bool) $c]);
+
+    case 'article_build':
+        require_once __DIR__ . '/article_lib.php';
+        $c = read_campaign((string) (input()['id'] ?? ''));
+        if (!$c || ($c['kind'] ?? '') !== 'article') {
+            respond(['error' => 'Artikel tidak ditemukan.'], 404);
+        }
+        if (empty($c['facts'])) {
+            respond(['error' => 'Artikel belum selesai dibaca.'], 400);
+        }
+        if (!array_filter($c['images'] ?? [], fn($im) => $im['relevant'] !== false && empty($im['off']))) {
+            respond(['error' => 'Tidak ada gambar yang bisa dipakai. Unggah minimal satu gambar produk.'], 400);
+        }
+        foreach ($c['builds'] ?? [] as $b) {
+            if (($j = read_job($b['job'])) && in_array($j['status'], ['queued', 'converting'], true)) {
+                respond(['error' => 'Video sebelumnya masih dibuat. Tunggu selesai dulu.'], 400);
+            }
+        }
+        $jid = bin2hex(random_bytes(8));
+        write_job(['id' => $jid, 'kind' => 'article_build', 'campaign_id' => $c['id'], 'title' => $c['title'],
+            'status' => 'queued', 'stage' => 'Menunggu…', 'progress' => 0, 'created_at' => time(), 'updated_at' => time()]);
+        update_campaign($c['id'], function ($c) use ($jid) {
+            $c['builds'][] = ['job' => $jid, 'at' => time()];
+            return $c;
+        });
+        spawn_worker($jid);
+        respond(['ok' => true]);
+
+    case 'article_delete':
+        require_once __DIR__ . '/article_lib.php';
+        $c = read_campaign((string) (input()['id'] ?? ''));
+        if (!$c || ($c['kind'] ?? '') !== 'article') {
+            respond(['error' => 'Artikel tidak ditemukan.'], 404);
+        }
+        rrmdir(campaign_dir($c['id']));
+        // Thumbnail gambar artikel dihapus; thumbnail room (room_*.jpg) tetap dipakai proyek di Clip Studio
+        foreach (glob(CAMPAIGN_PUB . '/' . $c['id'] . '/img_*.jpg') ?: [] as $f) {
+            @unlink($f);
+        }
+        @unlink(campaign_path($c['id']));
+        @unlink(CAMPAIGN_DIR . "/{$c['id']}.lock");
+        respond(['ok' => true]);
+
     case 'campaign_list':
         require_once __DIR__ . '/campaign_lib.php';
         $list = [];
         foreach (glob(CAMPAIGN_DIR . '/*.json') ?: [] as $f) {
             $c = json_decode((string) file_get_contents($f), true);
-            if (!is_array($c) || empty($c['id']) || ($c['kind'] ?? '') === 'film') {
+            if (!is_array($c) || empty($c['id']) || in_array($c['kind'] ?? '', ['film', 'article'], true)) {
                 continue; // Clip film punya halaman sendiri (film.php)
             }
             $first = $c['files'] ? read_cfile($c['id'], $c['files'][0]) : null;

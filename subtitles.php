@@ -83,10 +83,20 @@ const SUB_HIGHLIGHT = '&H0000D4FF'; // kuning #FFD400 dalam format ASS (&HAABBGG
 function whisper_words(string $wav, string $lang, string $tmpDir, string $cancelFlag, string $prefix = ''): array
 {
     $out = "$tmpDir/words";
-    $cmd = $prefix . escapeshellarg(WHISPER_CLI) . ' -m ' . escapeshellarg(WHISPER_MODEL) . ' -f ' . escapeshellarg($wav)
-        . ' -l ' . escapeshellarg($lang ?: 'auto') . ' -t 4 -ml 1 -sow -oj -np -of ' . escapeshellarg($out);
-    // stdout whisper berisi transkrip lengkap; tidak perlu ditampung
-    [$code, $tail] = run($cmd, fn() => null, $cancelFlag, 600);
+    $base = $prefix . escapeshellarg(WHISPER_CLI) . ' -m ' . escapeshellarg(WHISPER_MODEL) . ' -f ' . escapeshellarg($wav)
+        . ' -l ' . escapeshellarg($lang ?: 'auto') . ' -t 4 -ml 1 -sow -np -of ' . escapeshellarg($out);
+    // Cap waktu bawaan Whisper rata-rata ±0,3 dtk TERLALU CEPAT (tiap kata dimulai tepat di akhir kata sebelumnya, jeda & tarikan napas
+    // ikut "dimakan"), jadi sorotan subtitle mendahului ucapan. DTW (penyelarasan token ke audio) jauh lebih presisi: diuji dengan
+    // rekaman yang waktu katanya diketahui, meleset rata-rata 50–75 ms (bawaan 300–370 ms). DTW butuh flash attention dimatikan.
+    $dtw = whisper_dtw_preset();
+    $code = 1;
+    $tail = [];
+    if ($dtw !== '') {
+        [$code, $tail] = run($base . ' -ojf -nfa -dtw ' . escapeshellarg($dtw), fn() => null, $cancelFlag, 900);
+    }
+    if ($code !== 0) {
+        [$code, $tail] = run($base . ' -oj', fn() => null, $cancelFlag, 600); // cadangan: cara lama
+    }
     $data = json_decode((string) @file_get_contents("$out.json"), true);
     if ($code !== 0 || !is_array($data)) {
         throw new RuntimeException('Whisper gagal: ' . error_from($tail));
@@ -98,8 +108,16 @@ function whisper_words(string $wav, string $lang, string $tmpDir, string $cancel
         if ($text === '' || preg_match('/^\[.*\]$|^\(.*\)$/u', $text)) {
             continue; // kosong atau tanda seperti [Musik]
         }
-        $words[] = [($seg['offsets']['from'] ?? 0) / 1000, ($seg['offsets']['to'] ?? 0) / 1000, $text];
+        $t = null; // waktu DTW token pertama kata ini
+        foreach ($seg['tokens'] ?? [] as $tok) {
+            if (!str_starts_with((string) ($tok['text'] ?? ''), '[_') && ($tok['t_dtw'] ?? -1) >= 0) {
+                $t = $tok['t_dtw'] / 100;
+                break;
+            }
+        }
+        $words[] = [($seg['offsets']['from'] ?? 0) / 1000, ($seg['offsets']['to'] ?? 0) / 1000, $text, $t];
     }
+    $words = whisper_apply_dtw($words, $wav);
     // Rapikan kata berdurasi nol (sering muncul setelah jeda): mulai = akhir kata sebelumnya
     $n = count($words);
     for ($i = 0; $i < $n; $i++) {
@@ -109,6 +127,186 @@ function whisper_words(string $wav, string $lang, string $tmpDir, string $cancel
         }
     }
     return whisper_drop_hallucinations($words);
+}
+
+/** Preset DTW whisper.cpp sesuai model yang dipakai; '' = model tidak dikenal (pakai cap waktu bawaan). */
+function whisper_dtw_preset(): string
+{
+    $b = strtolower(basename(WHISPER_MODEL));
+    foreach (['large-v3-turbo' => 'large.v3.turbo', 'large-v3' => 'large.v3', 'large-v2' => 'large.v2', 'large-v1' => 'large.v1',
+        'medium.en' => 'medium.en', 'medium' => 'medium', 'small.en' => 'small.en', 'small' => 'small', 'base.en' => 'base.en', 'base' => 'base',
+        'tiny.en' => 'tiny.en', 'tiny' => 'tiny'] as $k => $v) {
+        if (str_contains($b, "ggml-$k")) {
+            return $v;
+        }
+    }
+    return '';
+}
+
+/** Energi audio (dB) per 10 ms dari WAV PCM 16-bit mono (dibaca bertahap, hemat memori). */
+function wav_energy_db(string $wav): array
+{
+    $fh = @fopen($wav, 'rb');
+    if (!$fh) {
+        return [];
+    }
+    $head = fread($fh, 12);
+    $rate = 16000;
+    $data = false;
+    while (!feof($fh) && strlen($head) === 12) {
+        $ch = fread($fh, 8);
+        if (strlen($ch) < 8) {
+            break;
+        }
+        ['id' => $id, 'n' => $n] = unpack('a4id/Vn', $ch);
+        if ($id === 'fmt ') {
+            $fmt = unpack('vfmt/vch/Vrate', fread($fh, 8));
+            $rate = (int) $fmt['rate'] ?: 16000;
+            if ($fmt['ch'] != 1) {
+                fclose($fh);
+                return [];
+            }
+            fseek($fh, $n - 8, SEEK_CUR);
+        } elseif ($id === 'data') {
+            $data = true;
+            break;
+        } else {
+            fseek($fh, $n + ($n & 1), SEEK_CUR);
+        }
+    }
+    if (!$data) {
+        fclose($fh);
+        return [];
+    }
+    $hop = (int) round($rate / 100);
+    $db = [];
+    while (($buf = fread($fh, $hop * 2 * 1000)) !== '' && $buf !== false) {
+        $s = unpack('s*', $buf);
+        $cnt = count($s);
+        for ($i = 1; $i + $hop - 1 <= $cnt; $i += $hop) {
+            $sum = 0;
+            for ($k = 0; $k < $hop; $k++) {
+                $v = $s[$i + $k];
+                $sum += $v * $v;
+            }
+            $db[] = 20 * log10(sqrt($sum / $hop) / 32768 + 1e-9);
+        }
+    }
+    fclose($fh);
+    return $db;
+}
+
+/**
+ * Waktu DTW selalu sedikit terlambat dari awal kata (±0,15–0,3 dtk, beda per suara). Besarnya dikalibrasi per audio:
+ * kata yang dimulai setelah jeda punya titik awal suara yang jelas dari energi audio → median selisihnya = koreksi untuk semua kata.
+ */
+function whisper_dtw_lag(array $starts, array $db): float
+{
+    if (count($db) < 100 || !$starts) {
+        return 0.22;
+    }
+    $s = $db;
+    sort($s);
+    $floor = $s[(int) (count($s) * 0.1)];
+    $peak = $s[(int) (count($s) * 0.95)];
+    if ($peak - $floor < 12) {
+        return 0.22; // dinamika terlalu kecil (musik / bising): pakai nilai umum
+    }
+    $th = $floor + ($peak - $floor) * 0.25;
+    $lags = [];
+    $low = 0;
+    foreach ($db as $i => $v) {
+        if ($v < $th) {
+            $low++;
+            continue;
+        }
+        if ($low >= 15) { // ≥150 ms hening lalu suara mulai
+            $o = $i / 100;
+            $best = null;
+            foreach ($starts as $t) {
+                $d = $t - $o;
+                if ($d >= -0.1 && $d <= 0.7 && ($best === null || $d < $best)) {
+                    $best = $d;
+                }
+            }
+            if ($best !== null) {
+                $lags[] = $best;
+            }
+        }
+        $low = 0;
+    }
+    if (count($lags) < 3) {
+        return 0.22;
+    }
+    sort($lags);
+    return max(0.08, min(0.4, $lags[intdiv(count($lags), 2)]));
+}
+
+/** Pakai waktu DTW (dikoreksi) sebagai awal kata; akhir kata ikut bergeser, urutan dijaga. Masukan [from, to, teks, dtw|null]. */
+function whisper_apply_dtw(array $words, string $wav): array
+{
+    $starts = array_values(array_filter(array_column($words, 3), fn($t) => $t !== null));
+    if (count($starts) < max(1, count($words) * 0.6)) {
+        return array_map(fn($w) => [$w[0], $w[1], $w[2]], $words); // DTW tidak tersedia: cap waktu bawaan
+    }
+    $db = wav_energy_db($wav);
+    $lag = whisper_dtw_lag($starts, $db);
+    $shift = [];
+    foreach ($words as $w) {
+        if ($w[3] !== null) {
+            $shift[] = max(0, $w[3] - $lag) - $w[0];
+        }
+    }
+    sort($shift);
+    $mid = $shift[intdiv(count($shift), 2)]; // geseran khas (untuk kata tanpa DTW & akhir kata)
+    $out = [];
+    $n = count($words);
+    foreach ($words as $i => $w) {
+        $s = $w[3] !== null ? max(0, $w[3] - $lag) : $w[0] + $mid;
+        if ($out) {
+            $s = max($s, $out[count($out) - 1][0] + 0.04);
+        }
+        $out[] = [round($s, 3), $w[1] + $mid, $w[2]];
+    }
+    // Kata setelah jeda: awalnya dipasang tepat di titik suara mulai (setelah ≥100 ms hening), kalau titik itu ada sedikit sebelum
+    // perkiraan DTW dan sesudah kata sebelumnya mulai — kata pertama setelah jeda paling terasa kalau sorotannya meleset
+    if (count($db) >= 100) {
+        $sorted = $db;
+        sort($sorted);
+        $floor = $sorted[(int) (count($sorted) * 0.1)];
+        $peak = $sorted[(int) (count($sorted) * 0.95)];
+        if ($peak - $floor >= 12) {
+            $th = $floor + ($peak - $floor) * 0.25;
+            $onsets = [];
+            $low = 0;
+            foreach ($db as $i => $v) {
+                if ($v < $th) {
+                    $low++;
+                } else {
+                    if ($low >= 10) {
+                        $onsets[] = $i / 100;
+                    }
+                    $low = 0;
+                }
+            }
+            $k = 0;
+            foreach ($out as $i => $w) {
+                while ($k < count($onsets) && $onsets[$k] < $w[0] - 0.3) {
+                    $k++;
+                }
+                $o = $onsets[$k] ?? null;
+                if ($o !== null && $o <= $w[0] && $o > ($out[$i - 1][0] ?? -1) + 0.08) {
+                    $out[$i][0] = round($o, 3);
+                }
+            }
+        }
+    }
+    // Akhir kata: ikut geseran, minimal 80 ms, tidak melewati awal kata berikutnya
+    for ($i = 0; $i < $n; $i++) {
+        $next = $out[$i + 1][0] ?? INF;
+        $out[$i][1] = round(min($next, max($out[$i][0] + 0.08, $out[$i][1])), 3);
+    }
+    return $out;
 }
 
 /**

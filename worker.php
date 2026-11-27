@@ -290,11 +290,12 @@ if (in_array($job['kind'] ?? '', ['mproj_media', 'mproj_render'], true)) {
 }
 
 // Campaign dari footage lokal: analisa adegan tiap bahan & rakit susunan clip
-if (in_array($job['kind'] ?? '', ['campaign_file', 'campaign_build', 'campaign_plan', 'film_build'], true)) {
+if (in_array($job['kind'] ?? '', ['campaign_file', 'campaign_build', 'campaign_plan', 'film_build', 'article_fetch', 'article_build'], true)) {
     require_once __DIR__ . '/editor_lib.php';
     require_once __DIR__ . '/source.php';
     require_once __DIR__ . '/campaign_lib.php';
     require_once __DIR__ . '/film_lib.php';
+    require_once __DIR__ . '/article_lib.php';
     try {
         rrmdir($tmpDir);
         mkdir($tmpDir, 0777, true);
@@ -302,6 +303,8 @@ if (in_array($job['kind'] ?? '', ['campaign_file', 'campaign_build', 'campaign_p
             run_campaign_file($id, $job, $tmpDir, $cancelFlag);
         } elseif ($job['kind'] === 'campaign_plan') {
             run_campaign_plan($id, $job, $tmpDir, $cancelFlag);
+        } elseif ($job['kind'] === 'article_fetch') {
+            run_article_fetch($id, $job, $tmpDir, $cancelFlag);
         } else {
             // Merakit = encode berat: antre bersama render clip
             $lock = fopen(STORAGE_DIR . '/render.lock', 'c');
@@ -314,7 +317,11 @@ if (in_array($job['kind'] ?? '', ['campaign_file', 'campaign_build', 'campaign_p
                 sleep(1);
             }
             try {
-                $job['kind'] === 'film_build' ? run_film_build($id, $job, $tmpDir, $cancelFlag) : run_campaign_build($id, $job, $tmpDir, $cancelFlag);
+                match ($job['kind']) {
+                    'film_build' => run_film_build($id, $job, $tmpDir, $cancelFlag),
+                    'article_build' => run_article_build($id, $job, $tmpDir, $cancelFlag),
+                    default => run_campaign_build($id, $job, $tmpDir, $cancelFlag),
+                };
             } finally {
                 flock($lock, LOCK_UN);
                 fclose($lock);
