@@ -217,7 +217,7 @@ $('list').addEventListener('click', async e => {
   try {
     if (el.dataset.retry) { fd.append('scale', el.dataset.retry); await call('retry', fd); load(); }
     else if (el.hasAttribute('data-del')) {
-      if (!confirm('Hapus gambar ini beserta hasil upscale-nya?')) return;
+      if (!await bcConfirm({ title: 'Hapus gambar ini?', text: 'Gambar asli beserta hasil upscale-nya dihapus.' })) return;
       await call('delete', fd); items = items.filter(x => x.id !== id); paint();
     } else openCmp(id);
   } catch (err) { toast(err.message); }

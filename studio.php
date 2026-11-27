@@ -810,7 +810,7 @@ $('app').addEventListener('click', async e => {
     if (b.dataset.a === 'finish') {
       const done = b.dataset.done === '1';
       const left = project.items.filter(it => !it.uploaded).length;
-      if (done && left && !confirm(`Masih ada ${left} clip yang belum diupload. Tetap selesaikan room ini?`)) return;
+      if (done && left && !await bcConfirm({ title: 'Selesaikan room ini?', text: `Masih ada ${left} clip yang belum diupload.`, ok: 'Tetap selesaikan', danger: false })) return;
       b.disabled = true;
       await api('room_finish', { id: project.id, done });
       toast(done ? 'Room diselesaikan · dipindah ke bagian Room selesai di beranda' : 'Room aktif lagi');
@@ -959,7 +959,7 @@ $('hist-modal').addEventListener('click', async e => {
     return renderHistory();
   }
   if (b.dataset.h === 'del') {
-    if (!confirm('Hapus render ini? File-nya ikut dihapus dari folder downloads.')) return;
+    if (!await bcConfirm({ title: 'Hapus render ini?', text: 'File-nya ikut dihapus dari folder downloads.' })) return;
     b.disabled = true;
     try {
       renders[iid] = (await api('render_delete', { id: project.id, iid, job: r.id })).renders;

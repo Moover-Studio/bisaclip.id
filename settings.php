@@ -183,7 +183,7 @@ if (TAB === 'keys') {
     const b = e.target.closest('[data-save],[data-del]'), el = b?.closest('.key');
     if (!b || b.disabled) return;
     const inp = el.querySelector('input'), del = 'del' in b.dataset;
-    if (del ? !confirm('Hapus API key ini?') : !inp.value.trim()) return inp.focus();
+    if (del ? !await bcConfirm({ title: 'Hapus API key ini?', text: 'Fitur AI yang memakai key ini berhenti sampai key baru diisi.' }) : !inp.value.trim()) return inp.focus();
     const label = b.textContent;
     b.disabled = true;
     b.innerHTML = '<span class="spin"></span>';
@@ -270,9 +270,9 @@ if (TAB === 'storage') {
     if (!b || busy) return;
     const slim = b.dataset.act === 'slim';
     const sel = (S.rooms || []).filter(r => picked.has(r.id));
-    if (!confirm(slim
-      ? `Hapus video sumber original di ${sel.length} room (±${fmtSize(sel.reduce((a, r) => a + r.save, 0))})?\n\nBagian di sekitar tiap clip tetap disimpan, jadi clip masih bisa diedit & dirender. Room yang clipnya sedang diproses dilewati.`
-      : `Hapus ${S.groups.old.count} render lama (${fmtSize(S.groups.old.bytes)})?\n\nRender terbaru tiap clip tetap aman.`)) return;
+    if (!await bcConfirm(slim
+      ? { title: `Hapus video sumber original di ${sel.length} room?`, text: `Menghemat ±${fmtSize(sel.reduce((a, r) => a + r.save, 0))}. Bagian di sekitar tiap clip tetap disimpan, jadi clip masih bisa diedit & dirender. Room yang clipnya sedang diproses dilewati.` }
+      : { title: `Hapus ${S.groups.old.count} render lama?`, text: `Menghemat ${fmtSize(S.groups.old.bytes)}. Render terbaru tiap clip tetap aman.` })) return;
     busy = b.dataset.act;
     paintStorage(S);
     try {

@@ -859,3 +859,17 @@ function run_campaign_build(string $id, array $job, string $tmpDir, string $canc
         'source_label' => $an['source_label']]);
     update_job($id, ['status' => 'done', 'stage' => 'Selesai', 'progress' => 100, 'analysis_id' => $aid, 'duration' => $info['duration']]);
 }
+
+// Masih ada job (baca artikel / buat video) yang antre atau berjalan untuk campaign ini?
+function campaign_busy(array $c): bool
+{
+    $ids = array_filter([$c['fetch_job'] ?? '', ...array_column($c['builds'] ?? [], 'job')]);
+    foreach ($ids as $jid) {
+        $j = read_job((string) $jid);
+        if ($j && in_array($j['status'] ?? '', ['queued', 'converting', 'downloading', 'analyzing'], true)
+            && time() - (int) ($j['updated_at'] ?? $j['created_at'] ?? 0) < 1800) { // job macet >30 menit tidak menghalangi hapus
+            return true;
+        }
+    }
+    return false;
+}

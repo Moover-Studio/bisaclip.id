@@ -406,11 +406,17 @@ async function listView() {
   $('app').innerHTML = `<header class="topbar">${back}<a class="brand" href="index.php"><img src="assets/logo-96.png" alt=""><span><b>Bisa</b>Clip</span></a></header>
     <div class="card head"><div class="head-row"><h1>Edit manual</h1>
       <button class="btn primary" id="new">${hi('add')} Project baru</button></div></div>
-    ${d.projects.length ? `<div class="plist">${d.projects.map(p => `<a class="card pcard" href="project.php?id=${p.id}">
-        <div class="th" style="${p.thumb ? `background-image:url('${esc(p.thumb)}')` : ''}">${p.thumb ? '' : hi('video')}</div>
+    ${d.projects.length ? `<div class="plist">${d.projects.map(p => `<a class="card pcard has-del" href="project.php?id=${p.id}" data-pname="${esc(p.name)}">
+        ${cardDelBtn(p.id, 'Hapus project')}<div class="th" style="${p.thumb ? `background-image:url('${esc(p.thumb)}')` : ''}">${p.thumb ? '' : hi('video')}</div>
         <div class="bd"><b>${esc(p.name)}</b><small>${p.ratio} · ${p.clips} potongan · ${fmtT(p.duration)}${p.renders ? ` · ${p.renders} render` : ''}</small></div></a>`).join('')}</div>`
       : `<div class="card" style="margin-top:16px"><div class="nil">${hi('folder')}<b>Belum ada project</b></div></div>`}`;
   $('new').onclick = openNewProject;
+  onCardDelete($('app').querySelector('.plist') || document.createElement('div'), async (id, card) => {
+    if (!await bcConfirm({ title: `Hapus "${card.dataset.pname}"?`, text: 'Footage, timeline, dan editan project ini dihapus permanen. Hasil render yang sudah ada tetap di folder downloads.' })) return;
+    card.style.opacity = '.5';
+    try { await api('mproj_delete', { id }); toast('Project dihapus'); listView(); }
+    catch (e) { card.style.opacity = ''; toast(e.message); }
+  });
 }
 
 /* ==================== Editor manual ==================== */
@@ -1656,7 +1662,7 @@ function bindEditor() {
     }
     if (d) {
       const m = media(d.dataset.mdel);
-      if (!confirm(`Hapus "${m.name}"? Potongan dari media ini di timeline ikut dihapus.`)) return;
+      if (!await bcConfirm({ title: `Hapus "${m.name}"?`, text: 'Potongan dari media ini di timeline ikut dihapus.' })) return;
       P = { ...P, ...(await api('mproj_media_delete', { id: PID, mid: m.mid })).project, timeline: P.timeline.filter(c => c.mid !== m.mid), overlays: P.overlays, music: P.music,
         pips: P.pips.filter(q => q.mid !== m.mid), tracks: P.tracks };
       if (P.timeline[0]) P.timeline[0].tin = null;
@@ -1683,8 +1689,8 @@ function bindEditor() {
     if (e.target.closest('#ps-empty')) return $('ps-add').click();
     const ps = e.target.closest('[data-ps]'), p = ps && presets.find(x => x.id === ps.dataset.ps);
     if (p && e.target.closest('[data-ps-del]')) {
-      if (!confirm(`Hapus preset "${p.name}"?`)) return;
-      api('mproj_preset_delete', { id: p.id }).then(d => { presets = d.presets; renderPresets(); }).catch(err => toast(err.message));
+      bcConfirm({ title: `Hapus preset "${p.name}"?` }).then(ok => ok && api('mproj_preset_delete', { id: p.id }).then(d => { presets = d.presets; renderPresets(); }))
+        .catch(err => toast(err.message));
     } else if (p && e.target.closest('[data-ps-use]')) applyPreset(p);
   });
   document.querySelector('.lp').addEventListener('change', e => {
@@ -2005,7 +2011,7 @@ function bindEditor() {
     else if (b.dataset.act === 'aplay' && it) playAnim(it, 'in');
     else if (b.dataset.act === 'tall' && it?.tin) { P.timeline.forEach((c, i) => { if (i) c.tin = { ...it.tin }; }); save(); renderTimeline(); draw(); toast('Dipasang di semua sambungan'); }
     else if (b.dataset.rdel) {
-      if (!confirm('Hapus hasil render ini? File-nya ikut dihapus dari folder downloads.')) return;
+      if (!await bcConfirm({ title: 'Hapus hasil render ini?', text: 'File-nya ikut dihapus dari folder downloads.' })) return;
       P.renders = (await api('mproj_render_delete', { id: PID, job: b.dataset.rdel })).project.renders;
       renderProps();
     }

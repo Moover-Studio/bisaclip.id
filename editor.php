@@ -3578,14 +3578,14 @@ $('music-list').addEventListener('click', async e => {
   if (e.target.closest('[data-mu-add]')) return addMusic(lib);
   try {
     if (e.target.closest('[data-mu-ren]')) {
-      const name = prompt('Nama musik', lib.name);
+      const name = await bcPrompt({ title: 'Ganti nama musik', value: lib.name, placeholder: 'Nama musik' });
       if (name === null || !name.trim() || name.trim() === lib.name) return;
       musicLib = (await api('music_rename', { file: lib.file, name: name.trim() })).music;
       // Nama di timeline clip ini ikut diperbarui
       E?.music.forEach(m => { if (m.file === lib.file) m.name = name.trim(); });
       if (E) { changed(); renderTimeline(); renderProps(); }
     } else if (e.target.closest('[data-mu-del]')) {
-      if (!confirm(`Hapus "${lib.name}" dari library musik? Clip yang sudah memakainya tetap aman.`)) return;
+      if (!await bcConfirm({ title: `Hapus "${lib.name}"?`, text: 'Musik ini dihapus dari library. Clip yang sudah memakainya tetap aman.' })) return;
       if (muPrev.file === lib.file) stopMusicPreview();
       musicLib = (await api('music_delete', { file: lib.file })).music;
     } else return toggleMusicPreview(lib.file);
@@ -5327,7 +5327,7 @@ $('sfx-list').addEventListener('click', async e => {
   if (e.target.closest('[data-sfx-add]')) return addSfx(lib);
   if (e.target.closest('[data-sfx-dl]')) return downloadSfx(lib);
   if (e.target.closest('[data-sfx-del]')) {
-    if (!confirm(`Hapus "${lib.name}" dari library? SFX ini di timeline clip lain ikut tidak terpakai.`)) return;
+    if (!await bcConfirm({ title: `Hapus "${lib.name}"?`, text: 'SFX ini dihapus dari library dan di timeline clip lain ikut tidak terpakai.' })) return;
     try { sfxLib = (await api('sfx_delete', { file: lib.file })).sfx; renderSfxLib(); } catch (err) { toast(err.message); }
   }
 });
@@ -7341,7 +7341,7 @@ function applyTime(key, v) {
 /* ---------- Simpan & render ---------- */
 
 async function resetEdit() {
-  if (!confirm('Buang semua editan clip ini dan kembali ke hasil AI?')) return;
+  if (!await bcConfirm({ title: 'Buang semua editan?', text: 'Semua editan clip ini dibuang dan clip kembali ke hasil AI.', ok: 'Buang editan' })) return;
   try {
     await api('edit_reset', { id: PID, iid: IID });
     setDirty(false);
@@ -7659,16 +7659,16 @@ $('preset-list').addEventListener('click', async e => {
   try {
     if (e.target.closest('[data-ps-use]')) return openStyle(p);
     if (e.target.closest('[data-ps-over]')) {
-      if (!confirm(`Timpa preset "${p.name}" dengan style clip ini?`)) return;
+      if (!await bcConfirm({ title: `Timpa preset "${p.name}"?`, text: 'Isi preset diganti dengan style clip ini.', ok: 'Timpa preset', danger: false })) return;
       await flushGfx();
       presets = (await api('preset_save', { id: p.id, edit: presetSnapshot() })).presets;
       toast(`Preset "${p.name}" diperbarui`);
     } else if (e.target.closest('[data-ps-ren]')) {
-      const name = prompt('Nama preset', p.name);
+      const name = await bcPrompt({ title: 'Ganti nama preset', value: p.name, placeholder: 'Nama preset' });
       if (!name || !name.trim() || name.trim() === p.name) return;
       presets = (await api('preset_rename', { id: p.id, name: name.trim() })).presets;
     } else if (e.target.closest('[data-ps-del]')) {
-      if (!confirm(`Hapus preset "${p.name}"?`)) return;
+      if (!await bcConfirm({ title: `Hapus preset "${p.name}"?`, text: 'Clip yang sudah memakai style ini tidak berubah.' })) return;
       presets = (await api('preset_delete', { id: p.id })).presets;
     } else return;
     renderPresets();
@@ -7927,7 +7927,7 @@ async function switchClip(iid) {
         await api('edit_save', { id: PID, iid: IID, edit: payload() });
         markEdited();
       } catch (err) {
-        if (!confirm(`Perubahan clip ini gagal disimpan (${err.message}). Tetap pindah clip?`)) return;
+        if (!await bcConfirm({ title: 'Perubahan gagal disimpan', text: `${err.message}\n\nKalau tetap pindah, perubahan di clip ini hilang.`, ok: 'Tetap pindah', cancel: 'Tetap di sini' })) return;
       }
       setDirty(false);
     }

@@ -161,7 +161,8 @@ $id = preg_match('/^[a-f0-9]{16}$/', (string) ($_GET['id'] ?? '')) ? $_GET['id']
     <div class="tt"><div class="eyebrow">Clip film</div>
       <input class="title-in" id="title" maxlength="100" aria-label="Nama clip film">
       <div class="sub">Footage utama jadi suara, footage clip jadi visual, footage hook jadi pembuka.</div></div>
-    <span class="ready" id="ready"><i></i><span>Memuat…</span></span>
+    <div style="display:flex;align-items:center;gap:8px"><span class="ready" id="ready"><i></i><span>Memuat…</span></span>
+      <button class="btn sm ghost danger" id="del" title="Hapus clip film" aria-label="Hapus clip film"><?= icon('trash') ?></button></div>
   </div>
 
   <div class="grid">
@@ -257,12 +258,21 @@ if (!FID) {
   $('new').onclick = async () => {
     try { const d = await api('film_create', {}); location.href = 'film.php?id=' + d.id; } catch (e) { toast(e.message); }
   };
-  api('film_list').then(d => {
-    $('films').innerHTML = d.films.length ? `<div class="films">${d.films.map(f => `<a class="film-card" href="film.php?id=${f.id}">
-      ${f.thumb ? `<img src="${esc(f.thumb)}" alt="" loading="lazy">` : '<span class="ph"></span>'}
+  let films = [];
+  const paintFilms = () => {
+    $('films').innerHTML = films.length ? `<div class="films">${films.map(f => `<a class="film-card has-del" href="film.php?id=${f.id}">
+      ${cardDelBtn(f.id, 'Hapus clip film')}${f.thumb ? `<img src="${esc(f.thumb)}" alt="" loading="lazy">` : '<span class="ph"></span>'}
       <div class="b"><b>${esc(f.title)}</b><small>${f.clips} footage clip · ${f.builds ? 'dibuat ' + f.builds + 'x' : 'belum dibuat'} · ${fmtW(f.updated_at)}</small></div></a>`).join('')}</div>`
       : '<div class="card none" style="padding:48px 16px"><b style="display:block;color:var(--text);margin-bottom:4px">Belum ada clip film</b>Klik "Clip film baru" untuk mulai.</div>';
-  }).catch(e => toast(e.message));
+  };
+  api('film_list').then(d => { films = d.films; paintFilms(); }).catch(e => toast(e.message));
+  onCardDelete($('films'), async (id, card) => {
+    const f = films.find(x => x.id === id);
+    if (!f || !await bcConfirm({ title: `Hapus "${f.title}"?`, text: 'Semua footage yang diunggah ke clip film ini ikut dihapus permanen. Video yang sudah dibuat tetap ada di Clip Studio.' })) return;
+    card.style.opacity = '.5';
+    try { await api('film_delete', { id }); films = films.filter(x => x.id !== id); paintFilms(); toast('Clip film dihapus'); }
+    catch (e) { card.style.opacity = ''; toast(e.message); }
+  });
 } else {
   const CHUNK = 8 * 1024 * 1024;
   const BUSY = ['uploading', 'queued', 'analyzing'];
@@ -419,7 +429,7 @@ if (!FID) {
     const del = e.target.closest('[data-del]'), retry = e.target.closest('[data-retry]');
     try {
       if (del) {
-        if (!confirm('Hapus footage ini?')) return;
+        if (!await bcConfirm({ title: 'Hapus footage ini?', text: 'File footage dihapus dari clip film ini.' })) return;
         await api('campaign_file_delete', { id: FID, fid: del.dataset.del });
         load();
       } else if (retry) {
@@ -428,6 +438,12 @@ if (!FID) {
       }
     } catch (err) { toast(err.message); }
   });
+
+  $('del').onclick = async () => {
+    if (!await bcConfirm({ title: 'Hapus clip film ini?', text: 'Semua footage yang diunggah ikut dihapus permanen. Video yang sudah dibuat tetap ada di Clip Studio.' })) return;
+    $('del').disabled = true;
+    try { await api('film_delete', { id: FID }); location.href = 'film.php'; } catch (e) { $('del').disabled = false; toast(e.message); }
+  };
 
   $('build').onclick = async () => {
     $('build').disabled = true;

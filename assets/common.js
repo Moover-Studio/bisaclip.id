@@ -150,7 +150,7 @@ function bindJobActions(container, onChange) {
       if (job === 'cancel') await api('cancel', { id });
       if (job === 'retry') await api('retry', { id });
       if (job === 'delete') {
-        if (done && !confirm('Hapus file ini dari disk?')) return;
+        if (done && !await bcConfirm({ title: 'Hapus file ini?', text: 'File hasil ini dihapus dari disk.' })) return;
         await api('delete', { id, delete_file: !!done });
       }
       onChange();
@@ -295,4 +295,65 @@ function openNewProject() {
   m.hidden = false;
   requestAnimationFrame(() => m.classList.add('show'));
   setTimeout(() => m.querySelector('#np-name').focus(), 60);
+}
+
+/* ---------- Dialog konfirmasi & input bergaya BisaClip (pengganti confirm() / prompt() bawaan browser) ----------
+   await bcConfirm({ title, text, ok, danger })  → true / false
+   await bcPrompt({ title, text, value, placeholder, ok }) → string / null (batal) */
+function bcDialog({ title = 'Yakin?', text = '', ok = 'Lanjut', cancel = 'Batal', danger = false, input = null }) {
+  return new Promise(resolve => {
+    const m = document.createElement('div');
+    m.className = 'np-modal bc-dlg';
+    m.innerHTML = `<form class="np-card" role="${danger ? 'alertdialog' : 'dialog'}" aria-modal="true" aria-labelledby="bc-t" autocomplete="off">
+      <div class="bc-top">${danger ? `<span class="bc-ico">${ic('trash')}</span>` : ''}
+        <div class="bc-txt"><h3 id="bc-t">${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}</div></div>
+      ${input ? `<input class="input bc-in" maxlength="${input.max || 100}" placeholder="${esc(input.placeholder || '')}" value="${esc(input.value || '')}">` : ''}
+      <div class="np-foot bc-foot"><button type="button" class="btn ghost" data-bc="no">${esc(cancel)}</button>
+        <button type="submit" class="btn ${danger ? 'del' : 'primary'}">${danger ? ic('trash') + ' ' : ''}${esc(ok)}</button></div>
+    </form>`;
+    const prev = document.activeElement;
+    const inp = m.querySelector('.bc-in');
+    let done = false;
+    const close = val => {
+      if (done) return;
+      done = true;
+      window.removeEventListener('keydown', onKey, true);
+      m.classList.remove('show');
+      setTimeout(() => m.remove(), 200);
+      prev?.focus?.({ preventScroll: true });
+      resolve(val);
+    };
+    // Selama dialog terbuka, tombol keyboard tidak diteruskan ke halaman (shortcut editor, Esc modal di belakangnya).
+    // Aksi bawaan (mengetik, Enter, Tab) tetap jalan karena hanya propagasinya yang dihentikan.
+    const onKey = e => {
+      e.stopImmediatePropagation();
+      if (e.key === 'Escape') { e.preventDefault(); close(input ? null : false); }
+    };
+    window.addEventListener('keydown', onKey, true);
+    m.addEventListener('click', e => { if (e.target === m || e.target.closest('[data-bc="no"]')) close(input ? null : false); });
+    m.querySelector('form').addEventListener('submit', e => {
+      e.preventDefault();
+      if (!input) return close(true);
+      const v = inp.value.trim();
+      if (!v) return inp.focus();
+      close(v);
+    });
+    document.body.appendChild(m);
+    requestAnimationFrame(() => m.classList.add('show'));
+    setTimeout(() => { if (inp) { inp.focus(); inp.select(); } else m.querySelector(danger ? '[data-bc="no"]' : '[type=submit]').focus(); }, 40);
+  });
+}
+const bcConfirm = o => bcDialog({ ok: 'Hapus', danger: true, ...o });
+const bcPrompt = o => bcDialog({ ok: 'Simpan', ...o, input: { value: o.value, placeholder: o.placeholder, max: o.max } });
+
+/* Tombol hapus di pojok kartu daftar. Kartunya <a>, jadi klik tombol tidak boleh ikut membuka kartu. */
+const cardDelBtn = (id, label = 'Hapus') => `<button type="button" class="card-del" data-card-del="${esc(id)}" title="${esc(label)}" aria-label="${esc(label)}">${ic('trash')}</button>`;
+function onCardDelete(container, fn) {
+  container.addEventListener('click', e => {
+    const b = e.target.closest('[data-card-del]');
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    fn(b.dataset.cardDel, b.closest('.has-del'), b);
+  });
 }

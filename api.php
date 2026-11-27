@@ -1073,6 +1073,26 @@ switch ($action) {
         if ($accountId !== '' && !find_account($accountId)) {
             respond(['error' => 'Akun tidak ditemukan. Pilih akun lain.'], 400);
         }
+        // Mode timestamp: user menentukan sendiri potongan clip (detik), AI hanya menulis judul/hook/caption
+        $manual = [];
+        foreach (array_slice((array) ($in['manual_clips'] ?? []), 0, 21) as $i => $m) {
+            $ms = round((float) ($m['start'] ?? -1), 2);
+            $me = round((float) ($m['end'] ?? -1), 2);
+            $no = 'Clip ' . ($i + 1);
+            if ($ms < 0 || $me <= $ms) {
+                respond(['error' => "$no: waktu akhir harus setelah waktu mulai."], 400);
+            }
+            if ($me - $ms < 3 || $me - $ms > 180) {
+                respond(['error' => "$no: durasi harus 3 detik sampai 3 menit."], 400);
+            }
+            $manual[] = ['start' => $ms, 'end' => $me, 'note' => mb_substr(trim((string) ($m['note'] ?? '')), 0, 200)];
+        }
+        if (count($manual) > 20) {
+            respond(['error' => 'Maksimal 20 clip per video.'], 400);
+        }
+        if ($manual) {
+            [$clipMin, $clipMax, $maxClips, $concepts, $brand] = [CLIP_MIN_SEC, CLIP_MAX_SEC, count($manual), [], null];
+        }
         if ($clipMin < 10 || $clipMax > 180 || $clipMax - $clipMin < 10) {
             respond(['error' => 'Rentang durasi clip tidak valid.'], 400);
         }
@@ -1080,6 +1100,7 @@ switch ($action) {
         write_job([
             'id' => $id,
             'kind' => 'analyze',
+            'manual_clips' => $manual, // kosong = AI mencari momen sendiri
             'url' => $url,
             'clip_min' => $clipMin,
             'clip_max' => $clipMax,
@@ -2990,13 +3011,22 @@ switch ($action) {
         if (!$c || ($c['kind'] ?? '') !== 'film') {
             respond(['error' => 'Clip film tidak ditemukan.'], 404);
         }
+        if (campaign_busy($c)) {
+            respond(['error' => 'Video sedang dibuat. Tunggu selesai dulu sebelum menghapus.'], 409);
+        }
         foreach ($c['files'] as $fid) {
             if ($f = read_cfile($c['id'], $fid)) {
                 campaign_remove_file($c['id'], $f);
             }
         }
         rrmdir(campaign_dir($c['id']));
-        rrmdir(CAMPAIGN_PUB . '/' . $c['id']);
+        // Thumbnail room (room_*.jpg) tetap dipakai proyek hasil clip film di Clip Studio
+        foreach (glob(CAMPAIGN_PUB . '/' . $c['id'] . '/*') ?: [] as $f) {
+            if (!str_starts_with(basename($f), 'room_')) {
+                is_dir($f) ? rrmdir($f) : @unlink($f);
+            }
+        }
+        @rmdir(CAMPAIGN_PUB . '/' . $c['id']);
         @unlink(campaign_path($c['id']));
         @unlink(CAMPAIGN_DIR . "/{$c['id']}.lock");
         respond(['ok' => true]);
@@ -3194,6 +3224,9 @@ switch ($action) {
         $c = read_campaign((string) (input()['id'] ?? ''));
         if (!$c || ($c['kind'] ?? '') !== 'article') {
             respond(['error' => 'Artikel tidak ditemukan.'], 404);
+        }
+        if (campaign_busy($c)) {
+            respond(['error' => 'Artikel sedang dibaca / video sedang dibuat. Tunggu selesai dulu sebelum menghapus.'], 409);
         }
         rrmdir(campaign_dir($c['id']));
         // Thumbnail gambar artikel dihapus; thumbnail room (room_*.jpg) tetap dipakai proyek di Clip Studio

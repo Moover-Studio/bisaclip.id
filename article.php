@@ -242,12 +242,21 @@ if (!AID) {
     try { const d = await api('article_create', { url: $('url').value.trim() }); location.href = 'article.php?id=' + d.id; }
     catch (err) { toast(err.message); $('new').disabled = false; }
   };
-  api('article_list').then(d => {
-    $('arts').innerHTML = d.articles.length ? `<div class="arts">${d.articles.map(a => `<a class="art-card" href="article.php?id=${a.id}">
-      ${a.thumb ? `<img src="${esc(a.thumb)}" alt="" loading="lazy">` : '<span class="ph"></span>'}
+  let arts = [];
+  const paintArts = () => {
+    $('arts').innerHTML = arts.length ? `<div class="arts">${arts.map(a => `<a class="art-card has-del" href="article.php?id=${a.id}">
+      ${cardDelBtn(a.id, 'Hapus artikel')}${a.thumb ? `<img src="${esc(a.thumb)}" alt="" loading="lazy">` : '<span class="ph"></span>'}
       <div class="b"><b>${esc(a.title)}</b><small>${esc(a.site)} · ${a.videos ? a.videos + ' video' : RUN.includes(a.status) ? 'sedang dibaca' : 'belum ada video'} · ${fmtW(a.updated_at)}</small></div></a>`).join('')}</div>`
       : '<div class="card none" style="padding:48px 16px"><b style="display:block;color:var(--text);margin-bottom:4px">Belum ada artikel</b>Tempel link artikel di atas untuk mulai.</div>';
-  }).catch(e => toast(e.message));
+  };
+  api('article_list').then(d => { arts = d.articles; paintArts(); }).catch(e => toast(e.message));
+  onCardDelete($('arts'), async (id, card) => {
+    const a = arts.find(x => x.id === id);
+    if (!a || !await bcConfirm({ title: `Hapus "${a.title}"?`, text: 'Fact sheet & gambarnya dihapus permanen. Video yang sudah dibuat tetap ada di Clip Studio.' })) return;
+    card.style.opacity = '.5';
+    try { await api('article_delete', { id }); arts = arts.filter(x => x.id !== id); paintArts(); toast('Artikel dihapus'); }
+    catch (e) { card.style.opacity = ''; toast(e.message); }
+  });
 } else {
   let S = null, D = null, timer = 0, saveT = 0, uploading = 0;
 
@@ -358,11 +367,12 @@ if (!AID) {
   $('note').oninput = () => { S.note = $('note').value; save(600); };
   $('title').onchange = () => api('article_update', { id: AID, title: $('title').value }).then(load).catch(e => toast(e.message));
   $('del').onclick = async () => {
-    if (!confirm('Hapus artikel ini? Fact sheet & gambarnya dihapus. Video yang sudah dibuat tetap ada di Clip Studio.')) return;
-    try { await api('article_delete', { id: AID }); location.href = 'article.php'; } catch (e) { toast(e.message); }
+    if (!await bcConfirm({ title: 'Hapus artikel ini?', text: 'Fact sheet & gambarnya dihapus permanen. Video yang sudah dibuat tetap ada di Clip Studio.' })) return;
+    $('del').disabled = true;
+    try { await api('article_delete', { id: AID }); location.href = 'article.php'; } catch (e) { $('del').disabled = false; toast(e.message); }
   };
   $('refetch').onclick = async () => {
-    if (!confirm('Baca ulang artikel? Fact sheet & gambar artikel diambil lagi (gambar unggahanmu tetap).')) return;
+    if (!await bcConfirm({ title: 'Baca ulang artikel?', text: 'Fact sheet & gambar artikel diambil lagi. Gambar unggahanmu tetap ada.', ok: 'Baca ulang', danger: false })) return;
     try { await api('article_refetch', { id: AID }); load(); } catch (e) { toast(e.message); }
   };
 
@@ -394,7 +404,7 @@ if (!AID) {
     try {
       if (del) {
         e.stopPropagation();
-        if (!confirm('Hapus gambar ini?')) return;
+        if (!await bcConfirm({ title: 'Hapus gambar ini?', text: 'Gambar unggahan ini tidak dipakai lagi di video berikutnya.' })) return;
         await api('article_image_delete', { id: AID, image: del.dataset.imdel });
         return load();
       }
