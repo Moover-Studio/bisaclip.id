@@ -348,7 +348,7 @@ if (in_array($job['kind'] ?? '', ['campaign_file', 'campaign_build', 'campaign_p
 }
 
 // Job analisa AI dan potong clip ditangani file terpisah
-if (in_array($job['kind'] ?? '', ['analyze', 'analyze_more', 'source'], true) || in_array($job['mode'] ?? '', ['clip', 'prepare'], true)) {
+if (in_array($job['kind'] ?? '', ['analyze', 'analyze_more', 'source'], true) || in_array($job['mode'] ?? '', ['clip', 'prepare', 'resub'], true)) {
     require_once __DIR__ . '/analyzer.php';
     require_once __DIR__ . '/clip.php';
     require_once __DIR__ . '/source.php';
@@ -359,6 +359,17 @@ if (in_array($job['kind'] ?? '', ['analyze', 'analyze_more', 'source'], true) ||
             run_analysis($id, $job, $tmpDir, $cancelFlag);
         } elseif (($job['kind'] ?? '') === 'source') {
             run_source_download($id, $job, $tmpDir, $cancelFlag);
+        } elseif (($job['mode'] ?? '') === 'resub') {
+            // Buat ulang subtitle satu clip (ringan: hanya Whisper), memakai jalur persiapan editor
+            $lock = acquire_prepare_slot($id, $cancelFlag);
+            try {
+                resub_edit($id, $job, $cancelFlag);
+                update_job($id, ['status' => 'done', 'stage' => 'Selesai', 'progress' => 100]);
+            } finally {
+                flock($lock, LOCK_UN);
+                fclose($lock);
+                @unlink(JOBS_DIR . "/$id.slot");
+            }
         } elseif (($job['mode'] ?? '') === 'prepare') {
             // Persiapan editor punya jalur sendiri (2 slot), terpisah dari antrean render
             $lock = acquire_prepare_slot($id, $cancelFlag);

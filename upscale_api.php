@@ -1,31 +1,20 @@
 <?php
-// API halaman Upscale gambar (upscale.php): unggah gambar, proses AI 2x / 4x di latar belakang (tools/upscale_image.py),
-// pantau status, unduh / hapus hasil. Tiap gambar disimpan di storage/upscale/<id>/ (in.<ext>, out.<ext>, meta.json, status.json).
-require __DIR__ . '/config.php';
+// API halaman Upscale (upscale.php): gambar & video. Gambar diproses tools/upscale_image.py (AI 2x / 4x per tile),
+// video diproses tools/media_job.php (AI super-resolution per frame kalau tersedia, selain itu penskalaan tajam).
+// Penyimpanan & unggahan bersama alat Compress: media_tool_lib.php.
+require __DIR__ . '/media_tool_lib.php';
 require_local();
 ensure_dirs();
 setup_env();
 
-define('UPSCALE_DIR', STORAGE_DIR . '/upscale');
-const UPSCALE_MAX_MB = 30;
-const UPSCALE_MAX_SIDE = 8192;  // sisi terpanjang hasil
-const UPSCALE_MAX_MP = 60;      // megapiksel input maksimal
-
-function up_respond(array $data, int $code = 200): void
-{
-    http_response_code($code);
-    header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-    exit;
-}
-
-function up_dir(string $id): string
-{
-    if (!preg_match('/^[a-f0-9]{12}$/', $id) || !is_dir(UPSCALE_DIR . "/$id")) {
-        up_respond(['error' => 'Gambar tidak ditemukan.'], 404);
-    }
-    return UPSCALE_DIR . "/$id";
-}
+const UPSCALE_TOOL = 'upscale';
+define('UPSCALE_DIR', mt_base(UPSCALE_TOOL));
+const UPSCALE_MAX_MB = 30;           // gambar
+const UPSCALE_MAX_SIDE = 8192;       // sisi terpanjang hasil gambar
+const UPSCALE_MAX_MP = 60;           // megapiksel input gambar maksimal
+const UPSCALE_VIDEO_MAX = 500 * 1024 * 1024;
+const UPSCALE_VIDEO_DUR = 600;       // detik
+const UPSCALE_VIDEO_SIDE = 3840;     // hasil video maks. 4K
 
 /** Perintah super-resolution + ukuran tile maksimal: Mac = tools/superres (Apple, maks. 1920x1080 sekali proses), lainnya Real-ESRGAN. */
 function up_superres(): array
@@ -38,29 +27,16 @@ function up_superres(): array
         ? [[PYTHON, APP_DIR . '/tools/superres.py'], 512, 512] : [[], 512, 512];
 }
 
-/** Satu item untuk daftar: meta + status (proses yang mati tanpa kabar dianggap gagal). */
-function up_item(string $id): ?array
-{
-    $dir = UPSCALE_DIR . "/$id";
-    $meta = json_decode((string) @file_get_contents("$dir/meta.json"), true);
-    if (!is_array($meta)) {
-        return null;
-    }
-    $st = json_decode((string) @file_get_contents("$dir/status.json"), true) ?: ['state' => 'queued', 'progress' => 0, 'msg' => 'Menunggu…'];
-    $fresh = max((float) ($st['t'] ?? 0), (float) ($meta['created'] ?? 0));
-    if (in_array($st['state'], ['queued', 'running'], true) && time() - $fresh > 180) {
-        $st = ['state' => 'error', 'msg' => 'Proses berhenti tanpa kabar. Coba lagi.'] + $st;
-    }
-    return $meta + ['id' => $id, 'state' => $st['state'], 'progress' => (float) ($st['progress'] ?? 0), 'msg' => (string) ($st['msg'] ?? ''),
-        'ai' => !empty($st['ai']), 'ow' => (int) ($st['ow'] ?? 0), 'oh' => (int) ($st['oh'] ?? 0), 'size' => (int) ($st['size'] ?? 0)];
-}
-
 function up_start(string $id): void
 {
     $dir = UPSCALE_DIR . "/$id";
-    $meta = json_decode((string) file_get_contents("$dir/meta.json"), true);
+    $meta = mt_meta($dir);
+    @unlink("$dir/out." . ($meta['out_ext'] ?? $meta['ext']));
+    if (($meta['type'] ?? 'image') === 'video') {
+        mt_spawn(UPSCALE_TOOL, $id);
+        return;
+    }
     [$sr, $tw, $th] = up_superres();
-    @unlink("$dir/out.{$meta['ext']}");
     file_put_contents("$dir/status.json", json_encode(['state' => 'queued', 'progress' => 0, 'msg' => 'Menunggu antrean…', 't' => time()]));
     $args = array_map('escapeshellarg', [PYTHON, APP_DIR . '/tools/upscale_image.py', "$dir/in.{$meta['ext']}", "$dir/out.{$meta['ext']}",
         (string) $meta['scale'], "$dir/status.json", json_encode($sr, JSON_UNESCAPED_SLASHES), (string) $tw, (string) $th, (string) UPSCALE_MAX_SIDE]);
@@ -70,90 +46,67 @@ function up_start(string $id): void
 $action = (string) ($_GET['action'] ?? '');
 switch ($action) {
     case 'upload':
-        $f = $_FILES['file'] ?? null;
-        if (!$f || $f['error'] !== UPLOAD_ERR_OK) {
-            $big = $f && in_array($f['error'], [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true);
-            up_respond(['error' => $big ? 'Ukuran gambar terlalu besar.' : 'Gambar gagal diunggah.'], 400);
-        }
-        if ($f['size'] > UPSCALE_MAX_MB * 1024 * 1024) {
-            up_respond(['error' => 'Ukuran gambar maksimal ' . UPSCALE_MAX_MB . ' MB.'], 400);
-        }
-        $info = @getimagesize($f['tmp_name']);
-        $ext = [IMAGETYPE_PNG => 'png', IMAGETYPE_JPEG => 'jpg', IMAGETYPE_WEBP => 'webp'][$info[2] ?? 0] ?? null;
-        if (!$ext) {
-            up_respond(['error' => 'Format gambar harus JPG, PNG, atau WEBP.'], 400);
-        }
-        [$w, $h] = [(int) $info[0], (int) $info[1]];
-        if ($w * $h > UPSCALE_MAX_MP * 1e6) {
-            up_respond(['error' => 'Gambar terlalu besar (maks. ' . UPSCALE_MAX_MP . ' megapiksel).'], 400);
-        }
+        $rx = mt_receive(UPSCALE_TOOL, UPSCALE_VIDEO_MAX);
         $scale = (int) ($_POST['scale'] ?? 2) === 4 ? 4 : 2;
-        if (max($w, $h) >= UPSCALE_MAX_SIDE) {
-            up_respond(['error' => 'Gambar sudah sangat besar (' . $w . '×' . $h . '), tidak perlu di-upscale.'], 400);
+        $info = @getimagesize($rx['path']);
+        $ext = MT_IMAGE_EXT[$info[2] ?? 0] ?? null;
+        if ($ext) {
+            if ($rx['size'] > UPSCALE_MAX_MB * 1024 * 1024) {
+                mt_respond(['error' => 'Ukuran gambar maksimal ' . UPSCALE_MAX_MB . ' MB.'], 400);
+            }
+            [$w, $h] = [(int) $info[0], (int) $info[1]];
+            if ($w * $h > UPSCALE_MAX_MP * 1e6) {
+                mt_respond(['error' => 'Gambar terlalu besar (maks. ' . UPSCALE_MAX_MP . ' megapiksel).'], 400);
+            }
+            if (max($w, $h) >= UPSCALE_MAX_SIDE) {
+                mt_respond(['error' => "Gambar sudah sangat besar ({$w}×{$h}), tidak perlu di-upscale."], 400);
+            }
+            $id = mt_create(UPSCALE_TOOL, $rx, 'image', $ext, ['scale' => $scale, 'w' => $w, 'h' => $h]);
+        } else {
+            $v = mt_probe_video($rx['path']);
+            if (!$v) {
+                if (!$rx['uploaded']) { @unlink($rx['path']); }
+                mt_respond(['error' => 'Format harus gambar (JPG, PNG, WEBP) atau video yang bisa dibaca.'], 400);
+            }
+            [$w, $h, $dur, $fps] = $v;
+            if ($dur > UPSCALE_VIDEO_DUR) {
+                if (!$rx['uploaded']) { @unlink($rx['path']); }
+                mt_respond(['error' => 'Durasi video maksimal ' . (UPSCALE_VIDEO_DUR / 60) . ' menit.'], 400);
+            }
+            if (max($w, $h) >= UPSCALE_VIDEO_SIDE) {
+                if (!$rx['uploaded']) { @unlink($rx['path']); }
+                mt_respond(['error' => "Video sudah 4K ({$w}×{$h}), tidak perlu di-upscale."], 400);
+            }
+            $ext = strtolower(pathinfo($rx['name'], PATHINFO_EXTENSION));
+            $id = mt_create(UPSCALE_TOOL, $rx, 'video', in_array($ext, MT_VIDEO_EXT, true) ? $ext : 'mp4',
+                ['scale' => $scale, 'w' => $w, 'h' => $h, 'dur' => $dur, 'fps' => $fps, 'out_ext' => 'mp4']);
         }
-        $id = bin2hex(random_bytes(6));
-        $dir = UPSCALE_DIR . "/$id";
-        @mkdir($dir, 0777, true);
-        @chmod(UPSCALE_DIR, 0777);
-        @chmod($dir, 0777);
-        if (!move_uploaded_file($f['tmp_name'], "$dir/in.$ext")) {
-            up_respond(['error' => 'Gambar gagal disimpan.'], 500);
-        }
-        @chmod("$dir/in.$ext", 0666);
-        $name = trim(preg_replace('/[^\pL\pN ._-]+/u', '', pathinfo((string) $f['name'], PATHINFO_FILENAME))) ?: 'gambar';
-        file_put_contents("$dir/meta.json", json_encode(['name' => mb_substr($name, 0, 80), 'ext' => $ext, 'scale' => $scale,
-            'w' => $w, 'h' => $h, 'bytes' => (int) $f['size'], 'created' => time()], JSON_UNESCAPED_UNICODE));
         up_start($id);
-        up_respond(['item' => up_item($id)]);
+        mt_respond(['item' => mt_item(UPSCALE_TOOL, $id)]);
 
     case 'list':
-        $items = [];
-        foreach (glob(UPSCALE_DIR . '/*', GLOB_ONLYDIR) ?: [] as $d) {
-            if ($it = up_item(basename($d))) {
-                $items[] = $it;
-            }
-        }
-        usort($items, fn($a, $b) => $b['created'] <=> $a['created']);
-        up_respond(['items' => $items, 'ai' => (bool) up_superres()[0]]);
+        mt_respond(['items' => mt_list(UPSCALE_TOOL), 'ai' => (bool) up_superres()[0]]);
 
     case 'retry':
         $id = (string) ($_POST['id'] ?? '');
-        $dir = up_dir($id);
-        $meta = json_decode((string) file_get_contents("$dir/meta.json"), true);
+        $dir = mt_dir(UPSCALE_TOOL, $id);
+        $meta = mt_meta($dir);
         if (in_array($_POST['scale'] ?? '', ['2', '4'], true)) {
             $meta['scale'] = (int) $_POST['scale'];
-            file_put_contents("$dir/meta.json", json_encode($meta, JSON_UNESCAPED_UNICODE));
+            mt_write_meta($dir, $meta);
         }
         up_start($id);
-        up_respond(['item' => up_item($id)]);
+        mt_respond(['item' => mt_item(UPSCALE_TOOL, $id)]);
 
     case 'delete':
-        $dir = up_dir((string) ($_POST['id'] ?? ''));
-        foreach (glob("$dir/*") ?: [] as $f) {
-            @unlink($f);
-        }
-        @rmdir($dir);
-        up_respond(['ok' => true]);
+        mt_delete(UPSCALE_TOOL, (string) ($_POST['id'] ?? ''));
+        mt_respond(['ok' => true]);
 
     case 'file':
-        // which=in (gambar asli, juga untuk thumbnail) | out (hasil); dl=1 = unduh dengan nama yang rapi
+        // which=in (asli, juga thumbnail gambar) | out (hasil) | thumb (thumbnail video); dl=1 = unduh dengan nama rapi
         $id = (string) ($_GET['id'] ?? '');
-        $dir = up_dir($id);
-        $meta = json_decode((string) file_get_contents("$dir/meta.json"), true);
-        $out = ($_GET['which'] ?? '') === 'out';
-        $path = "$dir/" . ($out ? 'out' : 'in') . ".{$meta['ext']}";
-        if (!is_file($path)) {
-            up_respond(['error' => 'File belum tersedia.'], 404);
-        }
-        $mime = ['png' => 'image/png', 'jpg' => 'image/jpeg', 'webp' => 'image/webp'][$meta['ext']] ?? 'application/octet-stream';
-        header("Content-Type: $mime");
-        header('Content-Length: ' . filesize($path));
-        header('Cache-Control: private, max-age=3600');
-        if (!empty($_GET['dl'])) {
-            $fn = $meta['name'] . ($out ? "-upscale-{$meta['scale']}x" : '') . ".{$meta['ext']}";
-            header('Content-Disposition: attachment; filename="' . addcslashes(preg_replace('/[^\x20-\x7E]/', '_', $fn), '"\\') . '"; filename*=UTF-8\'\'' . rawurlencode($fn));
-        }
-        readfile($path);
-        exit;
+        $meta = mt_meta(mt_dir(UPSCALE_TOOL, $id));
+        $which = in_array($_GET['which'] ?? '', ['out', 'thumb'], true) ? $_GET['which'] : 'in';
+        mt_serve(UPSCALE_TOOL, $id, $which, !empty($_GET['dl']), "-upscale-{$meta['scale']}x");
 }
-up_respond(['error' => 'Aksi tidak dikenal.'], 400);
+mt_respond(['error' => 'Aksi tidak dikenal.'], 400);

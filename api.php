@@ -824,7 +824,16 @@ function save_image_upload(): array
  */
 function save_video_upload(): array
 {
-    $f = $_FILES['file'];
+    return save_video_file($_FILES['file']['tmp_name'], true);
+}
+
+/** Video footage maksimal 250 MB; diunggah per potongan (media_video_chunk) supaya tidak terbentur batas upload PHP. */
+const VIDEO_UPLOAD_MAX = 250 * 1024 * 1024;
+
+/** Simpan file video (unggahan biasa atau hasil gabungan potongan) ke folder overlay + thumbnail. */
+function save_video_file(string $tmp, bool $uploaded): array
+{
+    $f = ['tmp_name' => $tmp];
     $ext = ['video/mp4' => 'mp4', 'video/quicktime' => 'mov', 'video/webm' => 'webm', 'video/x-m4v' => 'm4v']
         [(string) @mime_content_type($f['tmp_name'])] ?? null;
     if (!$ext) {
@@ -847,8 +856,11 @@ function save_video_upload(): array
     }
     $sha = sha1_file($f['tmp_name']);
     $dest = OVERLAY_DIR . "/$sha.$ext";
-    if (!is_file($dest) && !move_uploaded_file($f['tmp_name'], $dest)) {
+    if (!is_file($dest) && !($uploaded ? move_uploaded_file($f['tmp_name'], $dest) : rename($f['tmp_name'], $dest))) {
         respond(['error' => 'Video gagal disimpan.'], 500);
+    }
+    if (!$uploaded) {
+        @unlink($f['tmp_name']); // file sama sudah ada (unggah ulang): sisa gabungan potongan dibuang
     }
     @chmod($dest, 0666);
     $thumb = OVERLAY_DIR . "/$sha.thumb.jpg";
@@ -1930,6 +1942,43 @@ switch ($action) {
         write_project($project);
         respond(['ok' => true, 'job_id' => $item['job_id']]);
 
+    case 'edit_resub':
+        // Buat ulang subtitle clip yang sedang dibuka (transkrip ulang audio clip), tanpa clip ulang / render ulang
+        $in = input();
+        [$project, $key] = project_item_or_fail($in);
+        $item = $project['items'][$key];
+        $edit = read_edit($project['id'], $item['iid']);
+        if (!$edit || !empty($edit['pending'])) {
+            respond(['error' => 'Editor clip ini masih disiapkan. Tunggu sampai selesai.'], 409);
+        }
+        $prev = !empty($item['resub_job']) ? read_job($item['resub_job']) : null;
+        if ($prev && in_array($prev['status'], ['queued', 'converting'], true)) {
+            respond(['job' => $prev]); // masih berjalan: lanjutkan memantau job yang sama
+        }
+        $jid = bin2hex(random_bytes(8));
+        write_job([
+            'id' => $jid, 'mode' => 'resub', 'mode_label' => 'Buat ulang subtitle', 'priority' => true,
+            'project_id' => $project['id'], 'item_id' => $item['iid'], 'analysis_id' => $project['analysis_id'],
+            'language' => analysis_language($project['analysis_id']), 'title' => $item['title'],
+            'status' => 'queued', 'stage' => 'Menunggu…', 'progress' => 0, 'created_at' => time(), 'updated_at' => time(),
+        ]);
+        spawn_worker($jid);
+        $project['items'][$key]['resub_job'] = $jid;
+        write_project($project);
+        respond(['job' => read_job($jid)]);
+
+    case 'edit_resub_status':
+        $jid = (string) ($_GET['job'] ?? '');
+        $j = valid_job_id($jid) ? read_job($jid) : null;
+        if (!$j || ($j['mode'] ?? '') !== 'resub') {
+            respond(['error' => 'Proses tidak ditemukan.'], 404);
+        }
+        $out = ['job' => array_intersect_key($j, array_flip(['id', 'status', 'stage', 'progress', 'error', 'line_count']))];
+        if ($j['status'] === 'done' && ($e = read_edit($j['project_id'], $j['item_id']))) {
+            $out['lines'] = $e['lines'];
+        }
+        respond($out);
+
     case 'edit_track':
         // Hitung ulang data shot/wajah (resep lama belum punya data split screen)
         [$project, $key] = project_item_or_fail(input());
@@ -2088,6 +2137,63 @@ switch ($action) {
             'w' => $w, 'h' => $h, 'added' => time()] + ($isVideo ? ['kind' => 'video', 'dur' => $dur, 'thumb' => preg_replace('/\.\w+$/', '.thumb.jpg', $name)] : ['kind' => 'image']));
         write_media_library($pid, $lib);
         respond(['media' => $lib]);
+
+    case 'media_video_chunk':
+        // Video footage / panel Split mix diunggah per potongan (maks. VIDEO_UPLOAD_MAX). id proyek = masuk pustaka Media.
+        $idx = (int) ($_POST['idx'] ?? 0);
+        $total = max(1, (int) ($_POST['total'] ?? 1));
+        $size = (int) ($_POST['size'] ?? 0);
+        $chunk = $_FILES['chunk'] ?? null;
+        if (!$chunk || ($chunk['error'] ?? 1) !== UPLOAD_ERR_OK) {
+            respond(['error' => 'Potongan file gagal diterima.'], 400);
+        }
+        if ($size > VIDEO_UPLOAD_MAX) {
+            respond(['error' => 'Ukuran video maksimal ' . (VIDEO_UPLOAD_MAX >> 20) . ' MB.'], 400);
+        }
+        $dir = TMP_DIR . '/uploads';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0777, true);
+            @chmod($dir, 0777);
+        }
+        if ($idx === 0) {
+            // Sisa unggahan lama yang terputus (>1 hari) dibersihkan
+            foreach (glob("$dir/*.part") ?: [] as $old) {
+                if (filemtime($old) < time() - 86400) {
+                    @unlink($old);
+                }
+            }
+            $uid = bin2hex(random_bytes(8));
+        } else {
+            $uid = (string) ($_POST['uid'] ?? '');
+            if (!valid_job_id($uid) || !is_file("$dir/$uid.part")) {
+                respond(['error' => 'Unggahan tidak dikenal. Coba unggah ulang.'], 400);
+            }
+        }
+        $part = "$dir/$uid.part";
+        file_put_contents($part, file_get_contents($chunk['tmp_name']), ($idx === 0 ? 0 : FILE_APPEND) | LOCK_EX);
+        clearstatcache(true, $part);
+        if (filesize($part) > VIDEO_UPLOAD_MAX) {
+            @unlink($part);
+            respond(['error' => 'Ukuran video maksimal ' . (VIDEO_UPLOAD_MAX >> 20) . ' MB.'], 400);
+        }
+        if ($idx < $total - 1) {
+            respond(['uid' => $uid, 'ok' => true]);
+        }
+        $name = mb_substr(basename((string) ($_POST['name'] ?? 'video')), 0, 80);
+        [$file, $w, $h, $dur] = save_video_file($part, false);
+        $out = ['file' => $file, 'kind' => 'video', 'name' => $name, 'w' => $w, 'h' => $h, 'dur' => $dur, 'done' => true];
+        $pid = (string) ($_POST['id'] ?? '');
+        if ($pid !== '') {
+            if (!valid_job_id($pid) || !read_project($pid)) {
+                respond(['error' => 'Proyek tidak ditemukan.'], 404);
+            }
+            $lib = array_values(array_filter(read_media_library($pid), fn($m) => $m['file'] !== $file));
+            array_unshift($lib, ['file' => $file, 'name' => $name, 'w' => $w, 'h' => $h, 'added' => time(), 'kind' => 'video', 'dur' => $dur,
+                'thumb' => preg_replace('/\.\w+$/', '.thumb.jpg', $file)]);
+            write_media_library($pid, $lib);
+            $out['media'] = $lib;
+        }
+        respond($out);
 
     case 'media_delete':
         // Hapus dari pustaka saja; file tetap ada karena bisa masih dipakai clip lain

@@ -1493,6 +1493,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
     <a class="back" href="studio.php?id=<?= htmlspecialchars($pid) ?>" title="Kembali ke Studio" aria-label="Kembali ke Studio"><?= icon('arrow-left') ?></a>
     <a class="brand" href="index.php"><img src="assets/logo-96.png" alt=""><span><b>Bisa</b>Clip</span></a>
     <div class="title"><span id="t-status">Memuat…</span></div>
+    <button class="btn" id="btn-resub" disabled title="Transkrip ulang audio clip ini & buat subtitle baru (mis. subtitle hilang di awal clip), tanpa clip ulang"><?= icon('caption') ?> <span>Ulang subtitle</span></button>
     <button class="btn" id="btn-style" disabled title="Salin style clip ini (subtitle, hook, filter, dll.) ke clip lain"><?= icon('copy') ?> Terapkan style</button>
     <button class="btn" id="btn-save" disabled><?= icon('save') ?> Simpan</button>
     <button class="btn primary" id="btn-render" disabled><?= icon('film') ?> Render clip</button>
@@ -2568,6 +2569,7 @@ async function pollPending(seq) {
     draw();
   }
   if (!E.pending) toast('Subtitle & deteksi wajah siap');
+  if (!resubBusy) $('btn-resub').disabled = !!E.pending;
   showPending(d);
 }
 
@@ -2793,6 +2795,7 @@ function setDirty(v) {
   $('btn-save').disabled = !v;
   $('btn-render').disabled = !E;
   $('btn-style').disabled = !E;
+  if (!resubBusy) $('btn-resub').disabled = !E || !!E.pending;
 }
 const changed = () => { setDirty(true); noteHistory(); };
 
@@ -3413,13 +3416,46 @@ function renderMediaLib() {
     : `<div class="media-empty" id="media-empty">${ic('image')}<span><b>Belum ada media</b><br>Klik <b>+</b> di atas atau seret gambar / video ke sini.</span></div>`;
 }
 
+// Video diunggah per potongan 8 MB (batas upload PHP tidak berlaku), maksimal VIDEO_MAX; gambar sekali kirim
+const VIDEO_MAX = <?= 250 * 1024 * 1024 ?>, VIDEO_CHUNK = 8 * 1024 * 1024;
+const isVideoFile = f => /^video\//.test(f.type);
+const tooBig = f => isVideoFile(f) ? f.size > VIDEO_MAX : f.size > Math.min(UPLOAD_MAX, 20 * 1048576);
+const maxLabel = f => `${Math.round((isVideoFile(f) ? VIDEO_MAX : Math.min(UPLOAD_MAX, 20 * 1048576)) / 1048576)} MB`;
+async function uploadVideoChunked(f, pid, onPct) {
+  const total = Math.max(1, Math.ceil(f.size / VIDEO_CHUNK));
+  let uid = '', d = null;
+  for (let i = 0; i < total; i++) {
+    const fd = new FormData();
+    fd.append('idx', i); fd.append('total', total); fd.append('size', f.size); fd.append('name', f.name);
+    if (uid) fd.append('uid', uid);
+    if (pid) fd.append('id', pid);
+    fd.append('chunk', f.slice(i * VIDEO_CHUNK, (i + 1) * VIDEO_CHUNK), 'chunk');
+    const res = await fetch('api.php?action=media_video_chunk', { method: 'POST', body: fd });
+    d = await res.json().catch(() => ({ error: 'Respons server tidak valid.' }));
+    if (!res.ok || d.error) throw new Error(d.error || 'Video gagal diunggah.');
+    uid = d.uid || uid;
+    onPct?.(Math.round((i + 1) / total * 100));
+  }
+  return d;
+}
+
 async function uploadMedia(files) {
   files = [...files].filter(f => /^(image\/(png|jpeg|webp)|video\/(mp4|quicktime|webm|x-m4v))$/.test(f.type));
   if (!files.length) return toast('Format media harus PNG, JPG, WEBP, MP4, MOV, atau WEBM.');
-  const big = files.find(f => f.size > UPLOAD_MAX);
-  if (big) return toast(`${big.name} terlalu besar (maksimal ${Math.round(UPLOAD_MAX / 1048576)} MB).`);
+  const big = files.find(tooBig);
+  if (big) return toast(`${big.name} terlalu besar (maksimal ${maxLabel(big)}).`);
   for (const [n, f] of files.entries()) {
-    toast(`Mengunggah ${files.length > 1 ? `${n + 1}/${files.length}: ` : ''}${f.name}…`);
+    const head = `Mengunggah ${files.length > 1 ? `${n + 1}/${files.length}: ` : ''}${f.name}`;
+    toast(head + '…');
+    if (isVideoFile(f)) {
+      try {
+        let last = -1;
+        const d = await uploadVideoChunked(f, PID, p => { if (p >= 100 || p - last >= 10) { last = p; toast(p >= 100 ? `${head} · memproses…` : `${head} · ${p}%`); } });
+        mediaLib = d.media;
+        renderMediaLib();
+      } catch (err) { toast(`${f.name}: ${err.message}`); return; }
+      continue;
+    }
     try {
       const fd = new FormData();
       fd.append('file', f);
@@ -4608,24 +4644,92 @@ function setFoot(i, at) {
   draw();
 }
 
-// Footage dipaskan utuh di tengah layar 9:16, sisa layar diisi versi blur-nya (sama dengan hasil render)
+// Footage digambar sesuai layout-nya sendiri (sama dengan footage_fit() di clip.php)
 function drawFootage() {
   const f = E.footage[fp.i];
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, cv.width, cv.height);
-  if (f && !isHidden('video')) fitBlur(ctx, footEl(f), cv.width, cv.height);
+  if (f && !isHidden('video')) paintFoot(ctx, f, footEl(f), cv.width, cv.height);
 }
 
-// Footage dipaskan utuh di tengah layar 9:16, sisa layar diisi versi blur-nya (sama dengan hasil render)
-function fitBlur(g, el, CW, CH) {
+/* ---------- Layout footage tambahan: diatur per footage seperti layout clip utama ----------
+   lay = { ratio: 'fit' (utuh, rasio asli) | 'full' | '1:1' | '4:5' | '3:4' | '4:3' | '16:9', bg: 'blur' | 'solid', radius: px desain,
+           fx, fy: posisi potongan 0–1 (0.5 = tengah) }. Tanpa lay = utuh + background blur (perilaku lama). */
+const FOOT_RATIOS = [['fit', 'Utuh', 0], ...FRAME_RATIOS];
+const footLay = f => {
+  const l = f?.lay || {};
+  return { ratio: FOOT_RATIOS.some(r => r[0] === l.ratio) ? l.ratio : 'fit', bg: l.bg === 'solid' ? 'solid' : 'blur',
+    radius: Math.max(0, Math.min(120, +l.radius || 0)), fx: l.fx ?? 0.5, fy: l.fy ?? 0.5 };
+};
+// Kotak footage di kanvas CW×CH (w, h = ukuran asli media)
+function footBox(L, w, h, CW, CH) {
+  if (L.ratio === 'full') return { x: 0, y: 0, w: CW, h: CH };
+  let bw, bh;
+  if (L.ratio === 'fit') { const s = Math.min(CW / w, CH / h); bw = w * s; bh = h * s; }
+  else { const a = FRAME_RATIOS.find(r => r[0] === L.ratio)[2]; bw = CW; bh = CW / a; if (bh > CH) { bh = CH; bw = CH * a; } }
+  return { x: (CW - bw) / 2, y: (CH - bh) / 2, w: bw, h: bh };
+}
+function paintFoot(g, f, el, CW, CH) {
   const w = el.videoWidth ?? el.naturalWidth, h = el.videoHeight ?? el.naturalHeight;
   if (!w || !h || (el.tagName === 'VIDEO' && el.readyState < 2)) return;
-  const sc = Math.max(CW / w, CH / h), sf = Math.min(CW / w, CH / h);
-  g.filter = 'blur(16px)';
-  g.drawImage(el, (CW - w * sc) / 2, (CH - h * sc) / 2, w * sc, h * sc);
-  g.filter = 'none';
-  g.drawImage(el, (CW - w * sf) / 2, (CH - h * sf) / 2, w * sf, h * sf);
+  const L = footLay(f), B = footBox(L, w, h, CW, CH), r = L.radius * CW / 1080;
+  const covers = B.w >= CW - 0.5 && B.h >= CH - 0.5;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, CW, CH);
+  if ((!covers || r > 0) && L.bg === 'blur') {
+    const sc = Math.max(CW / w, CH / h);
+    g.filter = 'blur(16px)';
+    g.drawImage(el, (CW - w * sc) / 2, (CH - h * sc) / 2, w * sc, h * sc);
+    g.filter = 'none';
+  }
+  // Media memenuhi kotak (dipotong), posisi potongan mengikuti fx / fy
+  const sc = Math.max(B.w / w, B.h / h), dw = w * sc, dh = h * sc;
+  g.save();
+  g.beginPath();
+  g.roundRect(B.x, B.y, B.w, B.h, Math.min(r, B.w / 2, B.h / 2));
+  g.clip();
+  g.drawImage(el, B.x - (dw - B.w) * L.fx, B.y - (dh - B.h) * L.fy, dw, dh);
+  g.restore();
 }
+// Footage terpotong (bukan utuh): slider posisi potongan ditampilkan
+const footCropped = f => {
+  const L = footLay(f), el = footEl(f), w = el.videoWidth || el.naturalWidth, h = el.videoHeight || el.naturalHeight;
+  if (L.ratio === 'fit' || !w || !h) return { x: false, y: false };
+  const B = footBox(L, w, h, 1080, 1920), sc = Math.max(B.w / w, B.h / h);
+  return { x: w * sc - B.w > 1, y: h * sc - B.h > 1 };
+};
+function setFootLay(i, patch) {
+  const f = E.footage[i];
+  if (!f) return;
+  f.lay = { ...footLay(f), ...patch };
+  changed(); renderProps(); draw();
+}
+function footLayHtml(i) {
+  const f = E.footage[i], L = footLay(f), c = footCropped(f);
+  if (!f.lay) f.lay = L; // slider menulis ke footage.i.lay.*
+  return `<div class="p-sec">
+      <h3><span>Layout footage</span> <button class="back-link" data-p="back">← Kembali</button></h3>
+      <div class="ratios lay">${FOOT_RATIOS.map(([k, n, a]) => {
+        const shape = k === 'fit' ? '<i style="width:18px;height:12px;outline:1px dashed currentColor;outline-offset:3px"></i>'
+          : `<i style="width:${Math.round(Math.min(18, 32 * a))}px;height:${Math.round(Math.min(32, 18 / a))}px"></i>`;
+        return `<button class="ratio ${L.ratio === k ? 'on' : ''}" data-foot-ratio="${k}" title="${k === 'fit' ? 'Media tampil utuh dengan rasio aslinya' : 'Media dipotong memenuhi bingkai ' + n}"><span class="shape">${shape}</span>${n}</button>`;
+      }).join('')}</div>
+      <div class="p-row"><label>Sudut</label><input type="range" min="0" max="120" step="2" data-k="footage.${i}.lay.radius" value="${L.radius}"><span class="val">${L.radius}px</span></div>
+      ${c.x ? `<div class="p-row"><label title="Geser potongan ke kiri / kanan">Geser ↔</label><input type="range" min="0" max="1" step="0.01" data-k="footage.${i}.lay.fx" value="${L.fx}"><span class="val">${Math.round(L.fx * 100)}%</span></div>` : ''}
+      ${c.y ? `<div class="p-row"><label title="Geser potongan ke atas / bawah">Geser ↕</label><input type="range" min="0" max="1" step="0.01" data-k="footage.${i}.lay.fy" value="${L.fy}"><span class="val">${Math.round(L.fy * 100)}%</span></div>` : ''}
+    </div>
+    <div class="p-sec">
+      <h3><span>Background<span class="tip" data-tip="Isi layar di luar footage. Solid = hitam, Blur = footage yang sama diperbesar & diblur.">?</span></span></h3>
+      <div class="bgs">${[['solid', 'Solid'], ['blur', 'Blur']].map(([k, n]) =>
+        `<button type="button" class="bgopt ${L.bg === k ? 'on' : ''}" data-foot-bg="${k}" ${L.ratio === 'full' && !L.radius ? 'disabled' : ''}><span class="sw-${k}"></span>${n}</button>`).join('')}</div>
+      ${L.ratio === 'full' && !L.radius ? '<p class="muted small" style="margin:8px 0 0">Layout Full memenuhi layar, background tidak terlihat.</p>' : ''}
+      <div class="p-actions">
+        <button class="btn sm" style="grid-column:1 / -1" data-p="foot-lay-main" title="Pakai rasio, background, & sudut yang sama dengan clip utama">${ic('copy')} Samakan dengan clip</button>
+        ${E.footage.filter(x => !x.intro).length > 1 ? `<button class="btn sm" style="grid-column:1 / -1" data-p="foot-lay-all" title="Pasang layout ini ke semua footage tambahan">${ic('layers')} Pakai ke semua footage</button>` : ''}
+      </div>
+    </div>`;
+}
+
 
 /* ---------- Transisi di sambungan footage / clip ---------- */
 // Urutan putar: footage awal, 'main' (clip), footage akhir. Transisi disimpan per item tujuan (id footage / 'main')
@@ -4663,12 +4767,12 @@ function staticFrame(it, which) {
   } else if (it.kind === 'image') {
     const im = footEl(it);
     if (!im.naturalWidth) return null;
-    key = 'img:' + it.file;
-    make = async c => fitBlur(c.getContext('2d'), im, c.width, c.height);
+    key = 'img:' + it.file + ':' + JSON.stringify(footLay(it));
+    make = async c => paintFoot(c.getContext('2d'), it, im, c.width, c.height);
   } else {
     const time = which === 'first' ? 0.02 : Math.max(0, it.dur - 0.05);
-    key = `vid:${it.file}:${time}`;
-    make = c => grabFrame(footUrl(it), time, v => fitBlur(c.getContext('2d'), v, c.width, c.height));
+    key = `vid:${it.file}:${time}:${JSON.stringify(footLay(it))}`;
+    make = c => grabFrame(footUrl(it), time, v => paintFoot(c.getContext('2d'), it, v, c.width, c.height));
   }
   const hit = trFrames.get(key);
   if (hit) return hit.ready ? hit.c : null;
@@ -6276,11 +6380,19 @@ function mix3PanelHtml() {
 let mixBusy = false;
 async function uploadMix(f, i = 0) {
   if (!/^(image\/(png|jpeg|webp)|video\/(mp4|quicktime|webm|x-m4v))$/.test(f.type)) return toast('Format media harus PNG, JPG, WEBP, MP4, MOV, atau WEBM.');
-  if (f.size > UPLOAD_MAX) return toast(`${f.name} terlalu besar (maksimal ${Math.round(UPLOAD_MAX / 1048576)} MB).`);
+  if (tooBig(f)) return toast(`${f.name} terlalu besar (maksimal ${maxLabel(f)}).`);
   if (mixBusy) return;
   mixBusy = true;
   toast(`Mengunggah ${f.name}…`);
   try {
+    if (isVideoFile(f)) {
+      let last = -1;
+      const d = await uploadVideoChunked(f, '', p => { if (p >= 100 || p - last >= 10) { last = p; toast(p >= 100 ? `Mengunggah ${f.name} · memproses…` : `Mengunggah ${f.name} · ${p}%`); } });
+      setMix({ file: d.file, kind: 'video', name: d.name }, i);
+      toast('Media panel diganti');
+      mixBusy = false;
+      return;
+    }
     const fd = new FormData();
     fd.append('file', f);
     const res = await fetch('api.php?action=mix_upload', { method: 'POST', body: fd });
@@ -6535,6 +6647,17 @@ function renderPropsBody() {
   }
   if (sel.type === 'footage' && E.footage[sel.i]) {
     const f = E.footage[sel.i], pre = f.pos === 'pre';
+    if (!f.intro) {
+      // Footage tambahan: langsung ke layout, background, & volume (durasi untuk gambar). Hapus lewat tombol Delete / timeline.
+      P.innerHTML = `<div class="card p-card">${footLayHtml(sel.i)}
+        <div class="p-sec">
+          ${f.kind === 'video' ? `<h3><span>Volume</span></h3>
+          <div class="p-row"><label>Suara footage</label><input type="range" min="0" max="100" step="1" data-k="footage.${sel.i}.vol" value="${f.vol ?? 100}"><span class="val">${f.vol ?? 100}%</span></div>`
+          : `<h3><span>Durasi</span></h3>
+          <div class="p-row"><label>Tampil</label><input type="range" min="0.5" max="15" step="0.5" data-k="footage.${sel.i}.dur" value="${Math.min(15, f.dur)}"><span class="val">${f.dur.toFixed(1)}s</span></div>`}
+        </div></div>`;
+      return;
+    }
     P.innerHTML = `<div class="card p-card">
       <div class="p-sec">
         <h3><span>Footage</span> <button class="back-link" data-p="back">← Kembali</button></h3>
@@ -6837,6 +6960,8 @@ function bindProps() {
       else if (/^transitions\./.test(k)) { val.textContent = (+e.target.value).toFixed(2) + 's'; renderTimeline(); }
       else if (val && /^sfx\.\d+\.vol$/.test(k)) val.textContent = e.target.value + '%';
       else if (k === 'opening.dur') { val.textContent = (+e.target.value).toFixed(1) + 's'; renderTimeline(); draw(); }
+      else if (/^footage\.\d+\.lay\.radius$/.test(k)) val.textContent = e.target.value + 'px';
+      else if (/^footage\.\d+\.lay\.f[xy]$/.test(k)) val.textContent = Math.round(e.target.value * 100) + '%';
       else if (/^footage\.\d+\.dur$/.test(k)) { val.textContent = (+e.target.value).toFixed(1) + 's'; renderTimeline(); updateTime(); }
       else if (val && /^effects\.\d+\.intensity$/.test(k)) val.textContent = e.target.value + '%';
       else if (val && /^media\.\d+\.opacity$/.test(k)) val.textContent = e.target.value + '%';
@@ -6947,6 +7072,8 @@ function bindProps() {
     if (b.dataset.mix3Pos) { E.frame.mix3.pos = b.dataset.mix3Pos; mixSel = -1; changed(); renderProps(); draw(); return; }
     if (b.dataset.mixFit !== undefined && mixAt(+b.dataset.mixFit)) { Object.assign(mixAt(+b.dataset.mixFit), { s: 1, cx: 0.5, cy: 0.5 }); changed(); renderProps(); draw(); return; }
     if (b.dataset.fbg) { E.frame.bg = b.dataset.fbg; changed(); renderProps(); draw(); return; }
+    if (b.dataset.footRatio && sel.type === 'footage') return setFootLay(sel.i, { ratio: b.dataset.footRatio, fx: 0.5, fy: 0.5 });
+    if (b.dataset.footBg && sel.type === 'footage') return setFootLay(sel.i, { bg: b.dataset.footBg });
     if (b.dataset.fdark) { E.frame.dark.side = b.dataset.fdark; changed(); renderProps(); draw(); return; }
     if (b.dataset.p === 'kin-rebuild') { changed(); return ensureKinetic(true).then(() => toast('Teks kinetik disusun ulang')); }
     if (b.dataset.anim) {
@@ -7029,6 +7156,19 @@ function bindProps() {
       return;
     }
     if (b.dataset.p === 'foot-remove') return removeFootage(sel.i);
+    if (b.dataset.p === 'foot-lay-main') {
+      // Layout khusus clip (split game / split mix / split 3) tidak berlaku untuk footage: jadi Full
+      const r = FRAME_RATIOS.some(x => x[0] === E.frame.ratio) ? E.frame.ratio : 'full';
+      setFootLay(sel.i, { ratio: r, bg: E.frame.bg === 'solid' ? 'solid' : 'blur', radius: +E.frame.radius || 0, fx: 0.5, fy: 0.5 });
+      return toast('Layout footage disamakan dengan clip');
+    }
+    if (b.dataset.p === 'foot-lay-all') {
+      const L = footLay(E.footage[sel.i]);
+      E.footage.forEach(f => { if (!f.intro) f.lay = { ...L, fx: 0.5, fy: 0.5 }; });
+      E.footage[sel.i].lay = { ...L };
+      changed(); renderProps(); draw();
+      return toast('Layout dipasang ke semua footage');
+    }
     if (b.dataset.p === 'intro-open') return openIntro();
     if (b.dataset.p === 'tr-sfx') { const j = junctions().find(x => x.id === sel.id); if (j) addPaperSfx(j); return; }
     if (b.dataset.p === 'tr-sfx-swap') {
@@ -7711,6 +7851,44 @@ $('btn-save').onclick = async () => {
     markEdited();
     toast('Perubahan disimpan');
   } catch (err) { toast(err.message); $('btn-save').disabled = false; }
+};
+
+/* ---------- Ulang subtitle: transkrip ulang audio clip yang sedang dibuka (job resub), baris subtitle diganti ---------- */
+var resubBusy = false; // var: setDirty() bisa dipanggil sebelum baris ini dijalankan
+function resubLabel(text) { $('btn-resub').querySelector('span').textContent = text; }
+$('btn-resub').onclick = async () => {
+  if (!E || resubBusy) return;
+  if (E.pending) return toast('Editor clip ini masih disiapkan. Tunggu sampai selesai.');
+  if (!await bcConfirm({ title: 'Buat ulang subtitle?', ok: 'Buat ulang', danger: false,
+    text: 'Audio clip ini ditranskrip ulang dan semua baris subtitle diganti hasil baru. Teks subtitle yang sudah kamu edit manual akan hilang; gaya subtitle tetap.' })) return;
+  const iid = IID;
+  resubBusy = true;
+  $('btn-resub').disabled = true;
+  resubLabel('Menyimpan…');
+  try {
+    // Simpan dulu editan lain supaya tidak hilang saat subtitle baru dipasang
+    if (dirty) { await flushGfx(); await api('edit_save', { id: PID, iid, edit: payload() }); setDirty(false); }
+    let { job } = await api('edit_resub', { id: PID, iid });
+    while (['queued', 'converting'].includes(job.status)) {
+      resubLabel(`${job.stage && job.status === 'converting' ? 'Subtitle' : 'Menunggu'} ${Math.round(job.progress || 0)}%`);
+      await new Promise(r => setTimeout(r, 1500));
+      const d = await api('edit_resub_status', null, `&job=${job.id}`);
+      job = d.job;
+      if (job.status === 'done') {
+        if (IID !== iid || !E) { toast('Subtitle clip sebelumnya selesai dibuat ulang'); break; }
+        E.lines = d.lines || [];
+        resetHistory(); // subtitle baru sudah tersimpan di server; undo tidak mengembalikan subtitle lama
+        if (sel.type === 'line' || sel.type === 'lines') select({ type: 'clip' });
+        renderTimeline(); renderProps(); draw();
+        if (E.caption === 'kinetic') toast(`Subtitle dibuat ulang (${E.lines.length} baris). Klik "Susun ulang dari subtitle" untuk teks kinetik.`);
+        else toast(`Subtitle dibuat ulang · ${E.lines.length} baris`);
+      }
+    }
+    if (job.status === 'error') toast('Gagal membuat ulang subtitle: ' + (job.error || 'tidak diketahui'));
+  } catch (err) { toast(err.message); }
+  resubBusy = false;
+  resubLabel('Ulang subtitle');
+  $('btn-resub').disabled = !E || !!E.pending;
 };
 
 // Tombol Render: pilih clip ini / semua clip, dan (kalau relevan) dengan / tanpa musik

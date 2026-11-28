@@ -357,3 +357,22 @@ function onCardDelete(container, fn) {
     fn(b.dataset.cardDel, b.closest('.has-del'), b);
   });
 }
+
+/* Unggah video per potongan 8 MB ke url (field: chunk, idx, total, size, name, uid + fields tambahan).
+   Batas upload PHP tidak berlaku; server menggabungkan potongan (lihat mt_receive di media_tool_lib.php). */
+async function uploadChunked(url, file, fields = {}, onPct) {
+  const CH = 8 * 1024 * 1024, total = Math.max(1, Math.ceil(file.size / CH));
+  let uid = '', d = null;
+  for (let i = 0; i < total; i++) {
+    const fd = new FormData();
+    Object.entries({ ...fields, idx: i, total, size: file.size, name: file.name }).forEach(([k, v]) => fd.append(k, v));
+    if (uid) fd.append('uid', uid);
+    fd.append('chunk', file.slice(i * CH, (i + 1) * CH), 'chunk');
+    const res = await fetch(url, { method: 'POST', body: fd });
+    d = await res.json().catch(() => ({ error: 'Respons server tidak valid.' }));
+    if (!res.ok || d.error) throw new Error(d.error || 'Unggah gagal.');
+    uid = d.uid || uid;
+    onPct?.((i + 1) / total * 100);
+  }
+  return d;
+}

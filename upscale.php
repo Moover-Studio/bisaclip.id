@@ -1,6 +1,6 @@
 <?php
-// Upscale gambar: perbesar foto 2x / 4x dengan AI super-resolution (Apple di Mac, Real-ESRGAN di Windows/Linux).
-// API: upscale_api.php, proses: tools/upscale_image.py.
+// Upscale gambar & video: perbesar 2x / 4x dengan AI super-resolution (Apple di Mac, Real-ESRGAN di Windows/Linux untuk gambar).
+// API: upscale_api.php, proses: tools/upscale_image.py (gambar) & tools/media_job.php (video).
 require __DIR__ . '/config.php';
 require_local();
 ensure_dirs();
@@ -13,7 +13,7 @@ ensure_dirs();
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0a0b0d">
 <link rel="icon" type="image/png" href="assets/favicon-32.png">
-<title>Upscale gambar · BisaClip</title>
+<title>Upscale · BisaClip</title>
 <link rel="stylesheet" href="assets/app.css?v=<?= filemtime(__DIR__ . '/assets/app.css') ?>">
 <style>
   .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 4px; }
@@ -36,6 +36,13 @@ ensure_dirs();
   .drop .i { width: 28px; height: 28px; color: var(--accent-fg); }
   .drop b { color: var(--text); font-size: 15px; }
   .drop small { font-size: 12px; }
+  .vnote { display: flex; gap: 8px; align-items: flex-start; margin: 12px 0 0 !important; font-size: 12.5px !important; line-height: 1.5; }
+  .vnote .i { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--accent-fg); }
+  .item .vbadge { position: absolute; left: 4px; bottom: 4px; padding: 1px 5px; border-radius: 5px; background: rgba(0, 0, 0, .7); color: #fff; font-size: 10.5px; font-weight: 600; }
+  .item .thw { position: relative; width: 64px; height: 64px; }
+  .player-wrap { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .85); }
+  .player-wrap[hidden] { display: none; }
+  .player-wrap video { display: block; max-width: min(1100px, 100%); max-height: calc(100vh - 110px); border-radius: 12px; background: #000; }
   .warn { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: rgba(242, 153, 74, .12); color: #f5b97a; font-size: 12.5px; }
   .list { display: grid; gap: 10px; margin-top: 14px; }
   .item { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 12px 10px 10px;
@@ -88,30 +95,36 @@ ensure_dirs();
 
   <div class="card head">
     <div class="eyebrow"><span class="grad-text">Tool</span></div>
-    <h1>Upscale gambar</h1>
-    <p>Perbesar foto 2x atau 4x dengan AI supaya tetap tajam, misalnya untuk thumbnail, poster, atau foto yang dipasang di clip.</p>
+    <h1>Upscale gambar & video</h1>
+    <p>Perbesar foto atau video 2x / 4x supaya tetap tajam, misalnya untuk thumbnail, poster, atau footage beresolusi rendah yang dipasang di clip.</p>
   </div>
 
   <section class="card sec">
-    <h2>Unggah gambar</h2>
-    <p>JPG, PNG, atau WEBP, maks. 30 MB per gambar. Bisa pilih banyak sekaligus, diproses satu per satu.</p>
+    <h2>Unggah gambar atau video</h2>
+    <p>Gambar JPG / PNG / WEBP maks. 30 MB. Video MP4 / MOV / WEBM maks. 500 MB & 10 menit. Bisa pilih banyak sekaligus, diproses satu per satu.</p>
     <div class="scale" role="radiogroup" aria-label="Skala upscale">
       <button type="button" data-scale="2" role="radio"><b>2x</b><small>Lebih cepat</small></button>
       <button type="button" data-scale="4" role="radio"><b>4x</b><small>Paling besar</small></button>
     </div>
     <label class="drop" id="drop">
       <?= icon('upload') ?>
-      <b>Klik atau tarik gambar ke sini</b>
-      <small>Hasil maks. 8192 px di sisi terpanjang</small>
-      <input type="file" id="file" accept="image/jpeg,image/png,image/webp" multiple hidden>
+      <b>Klik atau tarik gambar / video ke sini</b>
+      <small>Hasil gambar maks. 8192 px, video maks. 4K (3840 px)</small>
+      <input type="file" id="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,video/x-m4v,.mkv,.avi" multiple hidden>
     </label>
     <div class="warn" id="noai" hidden>AI upscale tidak tersedia di komputer ini, gambar diperbesar dengan cara biasa (Lanczos + dipertajam).</div>
+    <p class="vnote"><?= icon('sparkles') ?> Video kecil (sisi terpanjang ≤ 960 px) diperbesar dengan AI per frame<?= IS_MAC ? '' : ' (khusus Mac)' ?>. Video yang lebih besar diperbesar dengan penskalaan tajam (Lanczos + dipertajam).</p>
   </section>
 
   <section class="card sec">
     <h2>Hasil</h2>
     <div class="list" id="list"><div class="empty"><span class="spin"></span></div></div>
   </section>
+</div>
+
+<div class="player-wrap" id="player" hidden>
+  <div class="cmp-box"><video id="player-v" controls playsinline></video>
+    <div class="cmp-bar"><span id="player-t"></span><button class="btn sm" type="button" id="player-close"><?= icon('x') ?> Tutup</button></div></div>
 </div>
 
 <div class="cmp-wrap" id="cmp" hidden>
@@ -146,21 +159,27 @@ async function call(action, body) {
   return d;
 }
 
+const isVid = it => it.type === 'video';
+const even = v => Math.max(2, Math.round(v / 2) * 2);
 function row(it) {
-  const tw = it.w * it.scale, th = it.h * it.scale, cap = Math.max(tw, th) > 8192 ? 8192 / Math.max(tw, th) : 1;
-  const ow = it.ow || Math.floor(it.w * cap) * it.scale, oh = it.oh || Math.floor(it.h * cap) * it.scale;
+  const vid = isVid(it), lim = vid ? 3840 : 8192;
+  const tw = it.w * it.scale, th = it.h * it.scale, cap = Math.max(tw, th) > lim ? lim / Math.max(tw, th) : 1;
+  const ow = it.ow || (vid ? even(tw * cap) : Math.floor(it.w * cap) * it.scale), oh = it.oh || (vid ? even(th * cap) : Math.floor(it.h * cap) * it.scale);
   const busy = it.state === 'queued' || it.state === 'running';
   const st = it.state === 'done'
     ? `<div class="st ok">${ic('check')} Selesai <span class="sep">· ${kb(it.size)}</span> <span class="${it.ai ? 'pill-ai' : 'pill-lz'}">${it.ai ? 'AI' : 'Biasa'}</span></div>`
     : it.state === 'error' ? `<div class="st err">${esc(it.msg || 'Gagal')}</div>`
     : `<div class="st"><span class="bar"><i style="width:${it.state === 'queued' ? 0 : it.progress}%"></i></span>${esc(it.msg)}${it.state === 'running' ? ` ${Math.round(it.progress)}%` : ''}</div>`;
+  const thumb = !it.w ? '<span class="th"></span>' : vid
+    ? `<span class="thw"><img class="th" src="${fileUrl(it.id, 'thumb')}" alt="" loading="lazy" ${it.state === 'done' ? 'data-play' : ''}><span class="vbadge">${fmtDur(it.dur || 0)}</span></span>`
+    : `<img class="th" src="${fileUrl(it.id, 'in')}" alt="" loading="lazy" ${it.state === 'done' ? 'data-cmp' : ''}>`;
   return `<div class="item" data-id="${it.id}">
-    <img class="th" src="${fileUrl(it.id, 'in')}" alt="" loading="lazy" ${it.state === 'done' ? 'data-cmp' : ''}>
+    ${thumb}
     <div><div class="n" title="${esc(it.name)}">${esc(it.name)}</div>
-      <div class="dim">${it.w}×${it.h} → <b>${ow}×${oh}</b> · ${it.scale}x</div>${st}</div>
+      <div class="dim">${it.w ? `${it.w}×${it.h} → <b>${ow}×${oh}</b> · ${it.scale}x${vid ? ' · video' : ''}` : 'Mengunggah…'}</div>${st}</div>
     <div class="acts">
       ${it.state === 'done' ? `<a class="btn sm primary" href="${fileUrl(it.id, 'out', '&dl=1')}">${ic('download')} Unduh</a>
-        <button class="btn sm" type="button" data-cmp>${ic('eye')} Bandingkan</button>` : ''}
+        ${vid ? `<button class="btn sm" type="button" data-play>${ic('play')} Putar</button>` : `<button class="btn sm" type="button" data-cmp>${ic('eye')} Bandingkan</button>`}` : ''}
       ${it.state === 'error' ? `<button class="btn sm" type="button" data-retry="${it.scale}">${ic('refresh')} Coba lagi</button>` : ''}
       ${it.state === 'done' ? `<button class="btn sm ghost" type="button" data-retry="${it.scale === 2 ? 4 : 2}" title="Proses ulang dengan skala ${it.scale === 2 ? 4 : 2}x">${ic('refresh')} <span class="lbl">Jadikan </span>${it.scale === 2 ? 4 : 2}x</button>` : ''}
       <span class="grow"></span>
@@ -171,7 +190,7 @@ function row(it) {
 
 function paint() {
   $('list').innerHTML = items.length ? items.map(row).join('')
-    : '<div class="empty"><b>Belum ada gambar</b>Gambar yang kamu upscale akan muncul di sini.</div>';
+    : '<div class="empty"><b>Belum ada file</b>Gambar & video yang kamu upscale akan muncul di sini.</div>';
 }
 
 async function load() {
@@ -185,15 +204,25 @@ async function load() {
   if (items.some(x => x.state === 'queued' || x.state === 'running')) timer = setTimeout(load, 1500);
 }
 
+const VIDEO_RE = /^video\//, VIDEO_EXT = /\.(mp4|mov|m4v|webm|mkv|avi)$/i;
+const isVideoFile = f => VIDEO_RE.test(f.type) || VIDEO_EXT.test(f.name);
 async function upload(files) {
   for (const f of files) {
-    const fd = new FormData();
-    fd.append('file', f);
-    fd.append('scale', scale);
-    const tmp = { id: 'up' + Math.random().toString(16).slice(2, 8), name: f.name.replace(/\.[^.]+$/, ''), w: 0, h: 0, scale, state: 'queued', progress: 0, msg: 'Mengunggah…' };
+    const vid = isVideoFile(f);
+    if (vid && f.size > 500 * 1048576) { toast(`${f.name}: ukuran video maksimal 500 MB.`); continue; }
+    const tmp = { id: 'up' + Math.random().toString(16).slice(2, 8), name: f.name.replace(/\.[^.]+$/, ''), w: 0, h: 0, scale, state: 'running', progress: 0, msg: 'Mengunggah…' };
     items.unshift(tmp); paint();
     try {
-      const d = await call('upload', fd);
+      let d;
+      if (vid) {
+        // Video diunggah per potongan (batas upload PHP tidak berlaku)
+        d = await uploadChunked(`${API}?action=upload`, f, { scale }, p => { tmp.progress = p; tmp.msg = 'Mengunggah…'; paint(); });
+      } else {
+        const fd = new FormData();
+        fd.append('file', f);
+        fd.append('scale', scale);
+        d = await call('upload', fd);
+      }
       items[items.indexOf(tmp)] = d.item;
     } catch (e) {
       items.splice(items.indexOf(tmp), 1);
@@ -208,18 +237,19 @@ $('file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; 
 const drop = $('drop');
 ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
-drop.addEventListener('drop', e => { const f = [...e.dataTransfer.files].filter(x => /^image\/(jpeg|png|webp)$/.test(x.type)); if (f.length) upload(f); else toast('Format gambar harus JPG, PNG, atau WEBP.'); });
+drop.addEventListener('drop', e => { const f = [...e.dataTransfer.files].filter(x => /^image\/(jpeg|png|webp)$/.test(x.type) || isVideoFile(x)); if (f.length) upload(f); else toast('Format harus gambar (JPG, PNG, WEBP) atau video (MP4, MOV, WEBM).'); });
 
 $('list').addEventListener('click', async e => {
-  const el = e.target.closest('[data-retry],[data-del],[data-cmp]'), id = e.target.closest('.item')?.dataset.id;
+  const el = e.target.closest('[data-retry],[data-del],[data-cmp],[data-play]'), id = e.target.closest('.item')?.dataset.id;
   if (!el || !id || id.startsWith('up')) return;
   const fd = new FormData(); fd.append('id', id);
   try {
     if (el.dataset.retry) { fd.append('scale', el.dataset.retry); await call('retry', fd); load(); }
     else if (el.hasAttribute('data-del')) {
-      if (!await bcConfirm({ title: 'Hapus gambar ini?', text: 'Gambar asli beserta hasil upscale-nya dihapus.' })) return;
+      if (!await bcConfirm({ title: 'Hapus file ini?', text: 'File asli beserta hasil upscale-nya dihapus.' })) return;
       await call('delete', fd); items = items.filter(x => x.id !== id); paint();
-    } else openCmp(id);
+    } else if (el.hasAttribute('data-play')) openPlayer(id);
+    else openCmp(id);
   } catch (err) { toast(err.message); }
 });
 
@@ -240,6 +270,18 @@ const cut = e => { const r = view.getBoundingClientRect(); setCut((e.clientX - r
 view.addEventListener('pointerdown', e => { view.setPointerCapture(e.pointerId); cut(e); });
 view.addEventListener('pointermove', e => { if (e.buttons) cut(e); });
 $('cmp-close').onclick = () => { $('cmp').hidden = true; };
+/* Putar hasil video */
+function openPlayer(id) {
+  const it = items.find(x => x.id === id);
+  $('player-v').src = fileUrl(id, 'out');
+  $('player-t').textContent = it ? `${it.name} · ${it.ow}×${it.oh}` : '';
+  $('player').hidden = false;
+  $('player-v').play().catch(() => {});
+}
+const closePlayer = () => { $('player-v').pause(); $('player-v').removeAttribute('src'); $('player-v').load(); $('player').hidden = true; };
+$('player-close').onclick = closePlayer;
+$('player').addEventListener('click', e => { if (e.target === $('player')) closePlayer(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('player').hidden) closePlayer(); });
 $('cmp').addEventListener('click', e => { if (e.target === $('cmp')) $('cmp').hidden = true; });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('cmp').hidden = true; });
 

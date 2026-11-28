@@ -674,6 +674,9 @@ function prepare_edit(string $jobId, array $job, string $cancelFlag): array
     if (is_file($wav)) {
         try {
             $words = whisper_words($wav, (string) ($job['language'] ?? ''), $tmpDir, $cancelFlag, $nice);
+            // Bagian ucapan yang terlewat Whisper (sering di detik awal clip) ditranskrip ulang terpisah
+            $words = whisper_fill_gaps(array_map(fn($w) => [$w[0], $w[1], $w[2]], $words), $wav, (string) ($job['language'] ?? ''), $tmpDir, $cancelFlag, $nice,
+                max(0, (float) $job['start'] - $padStart - 1), (float) $job['end'] - $padStart + 1);
         } catch (Cancelled $e) {
             throw $e;
         } catch (Throwable $e) {
@@ -726,6 +729,134 @@ function prepare_edit(string $jobId, array $job, string $cancelFlag): array
     $track = json_decode((string) @file_get_contents($trackOut), true);
     [$segments, $shots, $cam] = track_to_edit($track, $padStart, precise_cuts($proxy));
     return merge_prepared($pid, $iid, ['segments' => $segments, 'shots' => $shots, 'cam' => $cam, 'precise' => TRACK_VERSION], false);
+}
+
+/**
+ * Whisper kadang melewatkan sebagian ucapan (sering di detik-detik awal clip, atau setelah musik / tawa), jadi subtitle baru
+ * muncul di pertengahan. Celah tanpa kata di rentang [from, to] (detik relatif WAV) yang ternyata berisi suara ditranskrip ulang
+ * sendiri-sendiri, lalu katanya disisipkan. Masukan & keluaran: [[mulai, akhir, teks], …] relatif WAV, urut waktu.
+ */
+function whisper_fill_gaps(array $words, string $wav, string $lang, string $tmpDir, string $cancelFlag, string $nice, float $from, float $to): array
+{
+    $db = wav_energy_db($wav);
+    if (count($db) < 100) {
+        return $words;
+    }
+    $sorted = $db;
+    sort($sorted);
+    $floor = $sorted[(int) (count($sorted) * 0.1)];
+    $peak = $sorted[(int) (count($sorted) * 0.95)];
+    $th = $floor + max(6, ($peak - $floor) * 0.35);
+    $voiced = function (float $a, float $b) use ($db, $th): float {
+        [$i0, $i1] = [max(0, (int) ($a * 100)), min(count($db), (int) ($b * 100))];
+        if ($i1 <= $i0) {
+            return 0;
+        }
+        $n = 0;
+        for ($i = $i0; $i < $i1; $i++) {
+            $n += $db[$i] >= $th ? 1 : 0;
+        }
+        return $n / ($i1 - $i0);
+    };
+    // Celah: awal rentang → kata pertama, antar kata, kata terakhir → akhir rentang
+    $inside = array_values(array_filter($words, fn($w) => $w[1] > $from && $w[0] < $to));
+    $edges = [$from, ...array_merge(...array_map(fn($w) => [$w[0], $w[1]], $inside)), $to];
+    $gaps = [];
+    for ($k = 0; $k + 1 < count($edges); $k += 2) {
+        [$a, $b] = [$edges[$k], $edges[$k + 1]];
+        $min = $k === 0 || $k + 2 === count($edges) ? 1.0 : 2.0; // celah di ujung clip lebih dicurigai
+        if ($b - $a >= $min && $voiced($a, $b) >= 0.2) {
+            $gaps[] = [$a, $b];
+        }
+    }
+    $dur = count($db) / 100;
+    foreach (array_slice($gaps, 0, 12) as $g => [$a, $b]) {
+        // Sedikit konteks di kiri-kanan supaya Whisper tidak memotong kata di batas celah (minimal 2 detik audio)
+        $s = max(0, $a - 0.6);
+        $e = min($dur, max($b + 0.6, $s + 2));
+        $dir = "$tmpDir/gap$g";
+        @mkdir($dir, 0777, true);
+        $part = "$dir/gap.wav";
+        run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $s) . ' -t ' . sprintf('%.3f', $e - $s)
+            . ' -i ' . escapeshellarg($wav) . ' -c:a pcm_s16le ' . escapeshellarg($part), fn() => null, $cancelFlag, 60);
+        try {
+            $found = is_file($part) ? whisper_words($part, $lang, $dir, $cancelFlag, $nice) : [];
+        } catch (Cancelled $ex) {
+            throw $ex;
+        } catch (Throwable $ex) {
+            $found = [];
+        }
+        foreach ($found as $w) {
+            $w = [$w[0] + $s, $w[1] + $s, $w[2]];
+            // Hanya kata yang memang jatuh di celah & tidak menumpuk dengan kata yang sudah ada
+            if ($w[0] >= $a - 0.15 && $w[0] < $b && !array_filter($words, fn($m) => $w[0] < $m[1] - 0.05 && $w[1] > $m[0] + 0.05)) {
+                $words[] = $w;
+            }
+        }
+    }
+    usort($words, fn($x, $y) => $x[0] <=> $y[0]);
+    return $words;
+}
+
+/**
+ * Buat ulang subtitle satu clip dari audio proxy editor (tanpa memotong / merender ulang clip). Gaya subtitle tetap,
+ * baris & kata diganti hasil transkrip baru (dengan perbaikan celah yang terlewat Whisper).
+ */
+function resub_edit(string $jobId, array $job, string $cancelFlag): void
+{
+    [$pid, $iid] = [$job['project_id'], $job['item_id']];
+    $edit = read_edit($pid, $iid);
+    $proxy = APP_DIR . '/' . proxy_rel($pid, $iid);
+    if (!$edit || !is_file($proxy)) {
+        throw new RuntimeException('Data editor clip ini tidak ditemukan. Buka clip di editor dulu.');
+    }
+    $tmpDir = TMP_DIR . "/$jobId";
+    @mkdir($tmpDir, 0777, true);
+    $p0 = (float) $edit['pad'][0];
+    $lang = (string) ($job['language'] ?? '');
+    update_job($jobId, ['status' => 'converting', 'stage' => 'Membaca audio clip…', 'progress' => 10]);
+    $wav = "$tmpDir/audio.wav";
+    run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($proxy)
+        . ' -vn -ac 1 -ar 16000 -c:a pcm_s16le ' . escapeshellarg($wav), fn() => null, $cancelFlag, 120);
+    if (!is_file($wav)) {
+        throw new RuntimeException('Audio clip tidak bisa dibaca.');
+    }
+    update_job($jobId, ['stage' => 'Transkrip ulang subtitle (Whisper)…', 'progress' => 30]);
+    $words = whisper_words($wav, $lang, $tmpDir, $cancelFlag);
+    // Perbaiki bagian yang terlewat di seluruh rentang timeline clip (trim + sedikit ruang di kiri-kanan)
+    update_job($jobId, ['stage' => 'Memeriksa bagian yang terlewat…', 'progress' => 70]);
+    $from = max(0, (float) $edit['trim'][0] - $p0 - 1);
+    $to = (float) $edit['trim'][1] - $p0 + 1;
+    $words = whisper_fill_gaps(array_map(fn($w) => [$w[0], $w[1], $w[2]], $words), $wav, $lang, $tmpDir, $cancelFlag, '', $from, $to);
+    // Clip film: dialog dari track suara footage clip ikut jadi subtitle (sama dengan prepare_edit)
+    foreach ($edit['music'] ?? [] as $m) {
+        if (($m['role'] ?? '') !== 'ambience' || !music_file_ok($m['file'] ?? null)) {
+            continue;
+        }
+        $awav = "$tmpDir/ambience.wav";
+        run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $p0) . ' -t ' . sprintf('%.3f', (float) $edit['pad'][1] - $p0)
+            . ' -i ' . escapeshellarg(MUSIC_DIR . '/' . $m['file']) . ' -vn -ac 1 -ar 16000 -c:a pcm_s16le ' . escapeshellarg($awav), fn() => null, $cancelFlag, 120);
+        try {
+            $extra = is_file($awav) ? whisper_words($awav, $lang, "$tmpDir", $cancelFlag) : [];
+        } catch (Cancelled $ex) {
+            throw $ex;
+        } catch (Throwable $ex) {
+            $extra = [];
+        }
+        $extra = array_values(array_filter($extra, fn($w) => !array_filter($words, fn($x) => $w[0] < $x[1] + 0.3 && $w[1] > $x[0] - 0.3)));
+        $words = array_merge($words, $extra);
+        usort($words, fn($a, $b) => $a[0] <=> $b[0]);
+        break;
+    }
+    if (!$words) {
+        throw new RuntimeException('Tidak ada ucapan yang terdeteksi di clip ini.');
+    }
+    // Resep terbaru dibaca lagi supaya editan lain yang tersimpan selama proses tidak tertimpa; hanya baris subtitle yang diganti
+    $edit = read_edit($pid, $iid) ?? $edit;
+    $edit['lines'] = words_to_lines($words, $p0);
+    $edit['updated_at'] = time();
+    write_edit($pid, $iid, $edit);
+    update_job($jobId, ['line_count' => count($edit['lines'])]);
 }
 
 /**
@@ -1484,7 +1615,8 @@ function sanitize_edit(array $in, array $current): array
             'pos' => ($f['pos'] ?? '') === 'pre' ? 'pre' : 'post',
             'dur' => round($num($f['dur'] ?? 5, 0.5, $isVideo ? 600 : 60), 3),
             'vol' => (int) $num($f['vol'] ?? 100, 0, 200), // volume suara footage video (100 = asli, 0 = senyap)
-        ] + (($f['role'] ?? '') === 'hook' ? ['role' => 'hook'] : []) // footage hook dari Clip film: headline AI menempel di sini
+        ] + (is_array($f['lay'] ?? null) ? ['lay' => foot_lay_sanitize($f['lay'], $num)] : []) // layout footage (lihat footage_fit() di clip.php)
+ + (($f['role'] ?? '') === 'hook' ? ['role' => 'hook'] : []) // footage hook dari Clip film: headline AI menempel di sini
           + (!$isVideo && is_array($f['intro'] ?? null) ? intro_sanitize($f, $num, $p0, $p1) : []);
     }
     // Sound effect (track SFX): menempel ke clip utama (ref 'main', at = detik video asli) atau ke footage (ref = id, at = detik di footage)
@@ -1581,6 +1713,19 @@ function intro_sanitize(array $f, callable $num, float $p0, float $p1): array
             'style' => isset(TTS_STYLES[$in['style'] ?? '']) ? $in['style'] : 'auto',   // gaya baca suara AI
             'script' => mb_substr(trim((string) ($in['script'] ?? '')), 0, 300),       // naskah suara buatan user (kosong = dirapikan AI)
         ],
+    ];
+}
+
+/** Layout footage tambahan: rasio bingkai (fit = utuh), background di luar bingkai, sudut, & posisi potongan. */
+function foot_lay_sanitize(array $l, callable $num): array
+{
+    $ratio = (string) ($l['ratio'] ?? 'fit');
+    return [
+        'ratio' => $ratio === 'fit' || isset(FRAME_RATIOS[$ratio]) ? $ratio : 'fit',
+        'bg' => ($l['bg'] ?? '') === 'solid' ? 'solid' : 'blur',
+        'radius' => (int) $num($l['radius'] ?? 0, 0, 120),
+        'fx' => round($num($l['fx'] ?? 0.5, 0, 1), 3),
+        'fy' => round($num($l['fy'] ?? 0.5, 0, 1), 3),
     ];
 }
 

@@ -619,6 +619,75 @@ function leak_geq(float $d): string
     return 'geq=' . implode(':', $ch);
 }
 
+/**
+ * Filter layout footage tambahan (sama dengan paintFoot() di editor.php). Rantai filter dari satu input, keluaran W×H tanpa label.
+ * lay: ratio fit (utuh, rasio asli) | full | 1:1 | 4:5 | 3:4 | 4:3 | 16:9, bg blur | solid, radius (px desain 1080), fx / fy posisi potongan.
+ * Tanpa lay = utuh + background blur (perilaku lama).
+ */
+function footage_fit(int $n, array $lay, int $mw, int $mh, int $W, int $H): string
+{
+    $ratio = (string) ($lay['ratio'] ?? 'fit');
+    $bg = ($lay['bg'] ?? '') === 'solid' ? 'solid' : 'blur';
+    $r = (int) round(max(0, min(120, (int) ($lay['radius'] ?? 0))) * $W / 1080);
+    $fx = number_format(max(0, min(1, (float) ($lay['fx'] ?? 0.5))), 3, '.', '');
+    $fy = number_format(max(0, min(1, (float) ($lay['fy'] ?? 0.5))), 3, '.', '');
+    $even = fn(float $v) => max(2, (int) round($v / 2) * 2);
+    if ($ratio === 'full') {
+        [$bw, $bh] = [$W, $H];
+    } elseif ($ratio !== 'fit' && defined('FRAME_RATIOS') && isset(FRAME_RATIOS[$ratio])) {
+        $a = FRAME_RATIOS[$ratio];
+        [$bw, $bh] = $W / $a <= $H ? [$W, $even($W / $a)] : [$even($H * $a), $H];
+    } elseif ($mw > 0 && $mh > 0) {
+        $sc = min($W / $mw, $H / $mh);
+        [$bw, $bh] = [min($W, $even($mw * $sc)), min($H, $even($mh * $sc))];
+    } else {
+        // Ukuran media tidak terbaca: cara lama (utuh di tengah)
+        return "split[fa$n][fb$n];[fa$n]scale=$W:$H:force_original_aspect_ratio=increase,crop=$W:$H,"
+            . ($bg === 'blur' ? 'boxblur=40:2' : 'drawbox=c=black:t=fill') . "[bg$n];"
+            . "[fb$n]scale=$W:$H:force_original_aspect_ratio=decrease[fg$n];[bg$n][fg$n]overlay=(W-w)/2:(H-h)/2";
+    }
+    $x = (int) (($W - $bw) / 2);
+    $y = (int) (($H - $bh) / 2);
+    $fg = "scale=$bw:$bh:force_original_aspect_ratio=increase,crop=$bw:$bh:(iw-ow)*$fx:(ih-oh)*$fy,setsar=1";
+    if ($bw >= $W && $bh >= $H && $r === 0) {
+        return $fg; // memenuhi layar, background tidak terlihat
+    }
+    $back = "scale=$W:$H:force_original_aspect_ratio=increase,crop=$W:$H," . ($bg === 'blur' ? 'boxblur=40:2' : 'drawbox=c=black:t=fill');
+    if ($r === 0) {
+        return "split[fa$n][fb$n];[fa$n]{$back}[bg$n];[fb$n]{$fg}[fg$n];[bg$n][fg$n]overlay=$x:$y";
+    }
+    // Sudut membulat: masker hitam di luar kotak bersudut (solid), atau background blur dipotong masker yang sama (blur)
+    $mask = footage_mask($W, $H, $x, $y, $bw, $bh, min($r, intdiv(min($bw, $bh), 2)));
+    if ($mask === null) {
+        return "split[fa$n][fb$n];[fa$n]{$back}[bg$n];[fb$n]{$fg}[fg$n];[bg$n][fg$n]overlay=$x:$y";
+    }
+    return $bg === 'blur'
+        ? "split=3[fa$n][fb$n][fc$n];[fa$n]{$back}[bg$n];[fb$n]{$fg}[fg$n];[bg$n][fg$n]overlay={$x}:{$y}[fo$n];"
+            . "[fc$n]{$back},format=rgba[fbb$n];movie=$mask,format=rgba,alphaextract[fma$n];[fbb$n][fma$n]alphamerge[fbm$n];"
+            . "[fo$n][fbm$n]overlay=0:0:format=auto"
+        : "split[fa$n][fb$n];[fa$n]{$back}[bg$n];[fb$n]{$fg}[fg$n];[bg$n][fg$n]overlay={$x}:{$y}[fo$n];"
+            . "movie=$mask,format=rgba[fmk$n];[fo$n][fmk$n]overlay=0:0:format=auto";
+}
+
+/** Masker PNG W×H: hitam di luar kotak bersudut membulat, transparan di dalamnya (dibuat sekali per ukuran). */
+function footage_mask(int $W, int $H, int $x, int $y, int $w, int $h, int $r): ?string
+{
+    $dir = TMP_DIR . '/masks';
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0777, true);
+    }
+    $file = "$dir/foot_{$W}x{$H}_{$x}_{$y}_{$w}_{$h}_{$r}.png";
+    if (!is_file($file)) {
+        [$x1, $y1] = [$x + $w - 1, $y + $h - 1];
+        $d = "hypot(max(0,max($x+$r-X,X-($x1-$r))),max(0,max($y+$r-Y,Y-($y1-$r))))";
+        $a = "if(between(X,$x,$x1)*between(Y,$y,$y1),clip(($d-$r+0.5)*255,0,255),255)";
+        shell_exec(escapeshellarg(FFMPEG) . " -hide_banner -loglevel error -y -f lavfi -i color=c=black:s={$W}x{$H}:d=1 -frames:v 1 -vf "
+            . escapeshellarg("format=rgba,geq=r=0:g=0:b=0:a='$a'") . ' ' . escapeshellarg($file));
+        @chmod($file, 0666);
+    }
+    return is_file($file) ? $file : null;
+}
+
 function footage_concat(string $id, string $output, array $seq, array $encoders, string $cancelFlag, array $trans = [], array $tracks = [], ?array $opening = null, string $voiceDir = ''): void
 {
     $hideVideo = !empty($tracks['video']['hide']);
@@ -637,10 +706,12 @@ function footage_concat(string $id, string $output, array $seq, array $encoders,
         $info = $isImg ? null : ($isMain ? $main : probe($file));
         $d = round($isMain ? (float) $main['duration'] : min((float) $it['dur'], $isImg ? 60 : ((float) $info['duration'] ?: $it['dur'])), 3);
         $inputs .= ($isImg ? " -loop 1 -framerate $fps" : '') . " -t $d -i " . escapeshellarg($file);
-        $fits[$n] = $isMain ? "scale=$W:$H"
-            : "split[fa$n][fb$n];[fa$n]scale=$W:$H:force_original_aspect_ratio=increase,crop=$W:$H,boxblur=40:2[bg$n];"
-            . "[fb$n]scale=$W:$H:force_original_aspect_ratio=decrease[fg$n];[bg$n][fg$n]overlay=(W-w)/2:(H-h)/2"
-            . ($hideVideo && !$isMain ? ',drawbox=c=black:t=fill' : '');
+        if ($isMain) {
+            $fits[$n] = "scale=$W:$H";
+        } else {
+            [$mw, $mh] = $isImg ? (@getimagesize($file) ?: [0, 0]) : [(int) ($info['width'] ?? 0), (int) ($info['height'] ?? 0)];
+            $fits[$n] = footage_fit($n, (array) ($it['lay'] ?? []), (int) $mw, (int) $mh, $W, $H) . ($hideVideo ? ',drawbox=c=black:t=fill' : '');
+        }
         $lens[$n] = $d;
         $hasAudio[$n] = !$isImg && !$mute && !empty($info['acodec']);
     }

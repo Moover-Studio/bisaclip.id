@@ -344,7 +344,7 @@ ensure_dirs();
   .home-label { display: flex; align-items: center; gap: 10px; margin: 22px 2px 10px; font-size: 12px; font-weight: 600; letter-spacing: .06em;
     text-transform: uppercase; color: var(--muted); }
   .home-label::after { content: ""; flex: 1; height: 1px; background: var(--border); }
-  .tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; --ease: cubic-bezier(.22, 1, .36, 1); }
+  .tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; --ease: cubic-bezier(.22, 1, .36, 1); }
   .tool { display: flex; align-items: center; gap: 11px; min-width: 0; padding: 11px 12px; border: 1px solid rgba(255, 255, 255, .07); border-radius: 13px;
     background: var(--surface); color: var(--text); font: inherit; text-align: left; text-decoration: none; cursor: pointer;
     transition: border-color .4s var(--ease), background .4s var(--ease), transform .4s var(--ease); }
@@ -469,7 +469,9 @@ ensure_dirs();
     <button class="tool" type="button" data-open="download" data-site="youtube"><span class="ic"><?= icon('download') ?></span><span class="tx"><b>YouTube</b><small>Download video</small></span></button>
     <button class="tool" type="button" data-open="download" data-site="tiktok"><span class="ic"><?= icon('download') ?></span><span class="tx"><b>TikTok</b><small>Download video</small></span></button>
     <button class="tool" type="button" data-open="download" data-site="instagram"><span class="ic"><?= icon('download') ?></span><span class="tx"><b>Instagram</b><small>Download video</small></span></button>
-    <a class="tool" href="upscale.php"><span class="ic"><?= icon('maximize') ?></span><span class="tx"><b>Upscale</b><small>Gambar 2x / 4x</small></span></a>
+    <a class="tool" href="upscale.php"><span class="ic"><?= icon('maximize') ?></span><span class="tx"><b>Upscale</b><small>Gambar & video</small></span></a>
+    <a class="tool" href="compress.php"><span class="ic"><?= icon('minimize') ?></span><span class="tx"><b>Compress</b><small>Gambar & video</small></span></a>
+    <a class="tool" href="convert.php"><span class="ic"><?= icon('refresh') ?></span><span class="tx"><b>Convert</b><small>Ubah format gambar</small></span></a>
   </div>
   <a class="camp-cta" href="panduan.php"><span class="ic"><?= icon('book-open') ?></span>
     <span><b>Baru pakai BisaClip?</b><small>Lihat cara kerja, fitur, dan tips supaya clip kamu bagus</small></span>
