@@ -7,6 +7,7 @@ require __DIR__ . '/config.php';
 require_once __DIR__ . '/brandkit_lib.php';
 require_local();
 ensure_dirs();
+$canEdit = brandkit_can_edit();   // laptop developer utama; laptop tim hanya melihat
 $kitId = preg_match('/^[a-f0-9]{8}$/', (string) ($_GET['kit'] ?? '')) ? $_GET['kit'] : '';
 $fonts = [];
 foreach (SUB_FONT_LIST as $k => [$label, $cat]) {
@@ -177,24 +178,33 @@ foreach (SUB_FONT_LIST as $k => [$label, $cat]) {
     </div>
     <div class="acts">
       <button class="btn" id="imp"><?= icon('upload') ?> Impor kit</button>
+<?php if ($canEdit): ?>
       <button class="btn primary" id="new-kit"><?= icon('plus') ?> Buat brand kit</button>
+<?php endif ?>
     </div>
   </div>
   <div class="accs" id="accs"></div>
-  <div class="howto"><b>Pakai di laptop tim:</b> buka akunnya, klik <b>Ekspor</b>, kirim file .zip-nya ke tim, lalu tim klik <b>Impor kit</b> di halaman Brand kit mereka.
-    Akun yang sama akan diperbarui, yang belum ada ditambahkan. Brand kit juga ikut terbawa di file library (install/export-library.sh).</div>
+<?php if ($canEdit): ?>
+  <div class="howto"><b>Bagikan ke laptop tim:</b> jalankan <code>bash install/publish-brandkit.sh</code> lalu commit & push folder <code>brandkit/</code>; tim tinggal menjalankan <code>bash install/update-mac.sh</code>.
+    Atau buka akunnya, klik <b>Ekspor</b>, lalu tim klik <b>Impor kit</b>. Hanya laptop ini (developer utama) yang bisa membuat & mengubah brand kit.</div>
+<?php else: ?>
+  <div class="howto">Brand kit dikelola developer utama. Brand kit baru atau perubahan desain otomatis masuk saat kamu menjalankan <code>bash install/update-mac.sh</code>,
+    atau lewat <b>Impor kit</b> dari file yang dikirim developer.</div>
+<?php endif ?>
 <?php else: ?>
   <div class="card head">
     <div class="grow">
       <div class="eyebrow"><span class="grad-text">Brand kit</span></div>
       <h1 id="kit-name"></h1>
-      <p>Template & logo akun ini muncul di editor: panel <b>Grafik</b> (kategori <b id="kit-name2"></b>) dan panel <b>Media</b>.</p>
+      <p>Template & logo akun ini muncul di editor: panel <b>Grafik</b> (kategori <b id="kit-name2"></b>) dan panel <b>Media</b>.<?= $canEdit ? '' : ' Dikelola developer utama.' ?></p>
     </div>
+<?php if ($canEdit): ?>
     <div class="acts">
       <button class="btn" id="kit-ren"><?= icon('pencil') ?> Ganti nama</button>
       <button class="btn" id="kit-exp"><?= icon('download') ?> Ekspor</button>
       <button class="btn del" id="kit-del"><?= icon('trash') ?> Hapus</button>
     </div>
+<?php endif ?>
   </div>
 
   <section class="card sec">
@@ -244,6 +254,7 @@ foreach (SUB_FONT_LIST as $k => [$label, $cat]) {
 <script>
 const BK = 'brandkit_api.php';
 const KIT_ID = <?= json_encode($kitId) ?>;
+const CAN_EDIT = <?= json_encode($canEdit) ?>;   // false = laptop tim: daftar baca saja
 const WEIGHTS = { 400: 'Regular', 500: 'Medium', 600: 'Semi Bold', 700: 'Bold', 800: 'Extra Bold', 900: 'Black' };
 const DEMO = { text: 'Headline hook kamu di sini, *kata penting* bisa disorot', label: 'Judul Film' };
 async function bk(action, body, q = '') {
@@ -267,7 +278,8 @@ function paintAccounts() {
         <div class="tp" data-cov="${k.id}">${t.length ? '' : '<span class="nil">Belum ada design</span>'}</div>
         <div class="lg">${l.length ? `<img src="previews/overlays/${l[0].file}" alt="">` : '<span class="nil">Belum ada logo</span>'}</div></div>
       <div class="an">${esc(k.name)}</div><div class="am">${t.length} design headline · ${l.length} logo</div></a>`;
-  }).join('') + `<button class="card acc new" type="button" data-open-new>${ic('plus')}<b>Buat brand kit</b><span>Untuk akun baru</span></button>`;
+  }).join('') + (CAN_EDIT ? `<button class="card acc new" type="button" data-open-new>${ic('plus')}<b>Buat brand kit</b><span>Untuk akun baru</span></button>`
+    : KIT.kits.length ? '' : '<div class="card empty-acc"><b>Belum ada brand kit</b><br>Brand kit dari developer akan muncul di sini setelah update.</div>');
   KIT.kits.forEach(k => { const t = live('headline', k.id)[0]; if (t) preview(t, `[data-cov="${k.id}"]`, true); });
 }
 
@@ -279,13 +291,16 @@ function paint() {
   $('kit-name').textContent = $('kit-name2').textContent = k.name;
   document.title = `${k.name} · Brand kit · BisaClip`;
   const tpls = live('headline'), logos = live('logo');
-  $('tpls').innerHTML = tpls.map(K => `<div class="kc" data-edit="${K.id}" role="button" tabindex="0"><div class="th" data-prev="${K.id}"></div>
+  // Laptop tim: kartu tanpa tombol edit / hapus / tambah
+  const ed = id => CAN_EDIT ? ` data-edit="${id}" role="button" tabindex="0"` : ' style="cursor:default"';
+  const none = t => CAN_EDIT ? '' : `<div class="hint" style="margin:0">${t}</div>`;
+  $('tpls').innerHTML = (tpls.map(K => `<div class="kc"${ed(K.id)}><div class="th" data-prev="${K.id}"></div>
       <div class="nm">${esc(K.name)}</div><div class="sub">${K.slots.map(s => esc(s.name)).join(' + ')} · ${K.show === 'hook' ? 'detik awal' : 'sepanjang clip'}</div>
-      <button class="del" data-del="${K.id}" title="Hapus design">${ic('trash')}</button></div>`).join('')
-    + `<button class="kc add" data-new="headline">${ic('plus')}<b>Tambah design</b><small>PNG design headline dari tim</small></button>`;
-  $('logos').innerHTML = logos.map(L => `<div class="kc" data-edit="${L.id}" role="button" tabindex="0"><div class="th"><img src="previews/overlays/${L.file}" alt=""></div>
-      <div class="nm">${esc(L.name)}</div><button class="del" data-del="${L.id}" title="Hapus logo">${ic('trash')}</button></div>`).join('')
-    + `<button class="kc add" data-new="logo">${ic('plus')}<b>Tambah logo</b><small>PNG transparan, atau JPG berlatar polos</small></button>`;
+      ${CAN_EDIT ? `<button class="del" data-del="${K.id}" title="Hapus design">${ic('trash')}</button>` : ''}</div>`).join('') || none('Belum ada design headline.'))
+    + (CAN_EDIT ? `<button class="kc add" data-new="headline">${ic('plus')}<b>Tambah design</b><small>PNG design headline dari tim</small></button>` : '');
+  $('logos').innerHTML = (logos.map(L => `<div class="kc"${ed(L.id)}><div class="th"><img src="previews/overlays/${L.file}" alt=""></div>
+      <div class="nm">${esc(L.name)}</div>${CAN_EDIT ? `<button class="del" data-del="${L.id}" title="Hapus logo">${ic('trash')}</button>` : ''}</div>`).join('') || none('Belum ada logo.'))
+    + (CAN_EDIT ? `<button class="kc add" data-new="logo">${ic('plus')}<b>Tambah logo</b><small>PNG transparan, atau JPG berlatar polos</small></button>` : '');
   tpls.forEach(K => preview(K, `[data-prev="${K.id}"]`));
 }
 
@@ -685,7 +700,7 @@ $('ked-save').onclick = async () => {
 };
 
 /* ---------- Akun: ganti nama, ekspor, hapus; impor kit ---------- */
-if (KIT_ID) {
+if (KIT_ID && CAN_EDIT) {
   $('kit-ren').onclick = async () => {
     const name = await bcPrompt({ title: 'Ganti nama akun', value: kitOf(KIT_ID)?.name || '', max: 50 });
     if (name == null) return;
@@ -699,8 +714,8 @@ if (KIT_ID) {
     if (!await bcConfirm({ title: `Hapus brand kit "${kitOf(KIT_ID)?.name}"?`, text: 'Design & logo akun ini hilang dari editor. Grafik dan logo yang sudah terpasang di clip tetap ada.' })) return;
     try { await bk('kit_delete', { id: KIT_ID }); location.href = 'brandkit.php'; } catch (err) { toast(err.message); }
   };
-} else {
-  $('new-kit').onclick = openNew;
+} else if (!KIT_ID) {
+  if (CAN_EDIT) $('new-kit').onclick = openNew;
   $('imp').onclick = () => { $('imp-file').value = ''; $('imp-file').click(); };
   $('imp-file').addEventListener('change', async () => {
     const f = $('imp-file').files[0];
@@ -720,7 +735,7 @@ if (KIT_ID) {
 paint();
 // Dari modal Buat brand kit: design headline baru langsung dibuka untuk menandai kotak teksnya
 const editQ = new URLSearchParams(location.search).get('edit');
-if (KIT_ID && editQ) {
+if (KIT_ID && editQ && CAN_EDIT) {
   history.replaceState(null, '', '?kit=' + KIT_ID);
   const it = KIT.items.find(x => x.id === editQ);
   if (it) { openEditor(structuredClone(it)).then(() => toast('Geser kotak "Headline" ke area teks di design, lalu Simpan.')); }

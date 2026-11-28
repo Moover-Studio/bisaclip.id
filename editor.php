@@ -2254,7 +2254,7 @@ async function renderGfxList() {
   // Template brand kit (per akun) paling atas
   const cats = [...new Set([...shown.filter(([, g]) => g.kitCat).map(([, g]) => g.cat), ...shown.map(([, g]) => g.cat)])];
   $('gfx-grid').innerHTML = (shown.some(([, g]) => g.kit) ? ''
-    : `<div class="fx-sec">Brand kit</div><a class="kit-empty" href="brandkit.php" target="_blank">${ic('plus')}<span>Pasang template headline dari tim desain di <b>Brand kit</b></span></a>`)
+    : `<div class="fx-sec">Brand kit</div><a class="kit-empty" href="brandkit.php" target="_blank">${ic('plus')}<span>${KIT.can_edit ? 'Pasang template headline dari tim desain di <b>Brand kit</b>' : 'Belum ada brand kit. Template dari developer masuk setelah update.'}</span></a>`)
     + cats.map(c => `<div class="fx-sec">${esc(c)}</div>` + shown.filter(([, g]) => g.cat === c)
     .map(([k, g]) => `<button class="gfxt" data-gfx-add="${k}"><span class="gfx-prev" id="gp-${k}"></span><span>${esc(g.name)}</span></button>`).join('')).join('');
   for (const [k, g] of shown) {
@@ -3513,10 +3513,10 @@ function addMediaToTimeline(lib, at = null) {
 const KIT_LOGOS = (KIT.items || []).filter(it => it.kind === 'logo' && (KIT.kits || []).some(k => k.id === it.kit));
 function renderKitLogos() {
   $('kit-logos').innerHTML = KIT_LOGOS.length
-    ? (KIT.kits || []).filter(k => KIT_LOGOS.some(l => l.kit === k.id)).map((k, i) => `<div class="kl-h"><span>Logo · ${esc(k.name)}</span>${i ? '' : '<a href="brandkit.php" target="_blank">Kelola</a>'}</div>
+    ? (KIT.kits || []).filter(k => KIT_LOGOS.some(l => l.kit === k.id)).map((k, i) => `<div class="kl-h"><span>Logo · ${esc(k.name)}</span>${i ? '' : `<a href="brandkit.php" target="_blank">${KIT.can_edit ? 'Kelola' : 'Lihat'}</a>`}</div>
       <div class="kl-row">${KIT_LOGOS.filter(l => l.kit === k.id).map(l =>
       `<button class="kl" data-kit-logo="${l.id}" title="Pasang ${esc(l.name)}"><img src="previews/overlays/${l.file}" alt="" loading="lazy"><span>${esc(l.name)}</span></button>`).join('')}</div>`).join('')
-    : `<a class="kit-empty" href="brandkit.php" target="_blank">${ic('plus')}<span>Simpan logo tim di <b>Brand kit</b> supaya tinggal klik di sini</span></a>`;
+    : `<a class="kit-empty" href="brandkit.php" target="_blank">${ic('plus')}<span>${KIT.can_edit ? 'Simpan logo tim di <b>Brand kit</b> supaya tinggal klik di sini' : 'Logo brand kit dari developer akan muncul di sini.'}</span></a>`;
 }
 function addKitLogo(id) {
   const l = KIT_LOGOS.find(x => x.id === id);

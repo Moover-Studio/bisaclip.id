@@ -1108,7 +1108,7 @@ function renderLeft() {
   const cats = [...new Set([...shown.filter(([, g]) => g.kitCat).map(([, g]) => g.cat), ...shown.map(([, g]) => g.cat)])].filter(c => c !== 'Teks hook');
   $('g-gfx').innerHTML = cats.map(c => `<div class="sec">${esc(c)}</div><div class="gl${c === 'Banner judul' || c === 'Kartu kutipan' ? ' one' : ''}">`
     + shown.filter(([, t]) => t.cat === c).map(tile).join('') + '</div>').join('')
-    + (shown.some(([, t]) => t.kit) ? '' : '<div class="sec">Brand kit</div><a class="hint" href="brandkit.php" target="_blank" style="display:block;padding:0 4px">+ Pasang template headline dari tim desain di Brand kit</a>');
+    + (shown.some(([, t]) => t.kit) ? '' : '<div class="sec">Brand kit</div><a class="hint" href="brandkit.php" target="_blank" style="display:block;padding:0 4px">' + (KIT.can_edit ? '+ Pasang template headline dari tim desain di Brand kit' : 'Belum ada brand kit. Template dari developer masuk setelah update.') + '</a>');
   renderTrGrid();
   markGfxTiles();
   ensureGfxThumbs();

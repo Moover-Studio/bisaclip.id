@@ -36,6 +36,10 @@ function bk_kit_ids(array $kit): array
 }
 
 $action = (string) ($_GET['action'] ?? '');
+// Laptop tim hanya boleh melihat & menerima Brand kit (impor file dari developer), tidak membuat / mengubah / mengekspor
+if (!in_array($action, ['list', 'import'], true) && !brandkit_can_edit()) {
+    bk_respond(['error' => 'Brand kit hanya bisa diubah dari laptop developer utama.'], 403);
+}
 switch ($action) {
     case 'list':
         bk_respond(brandkit_public());

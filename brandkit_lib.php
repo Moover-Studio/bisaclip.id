@@ -11,6 +11,15 @@ require_once __DIR__ . '/editor_lib.php'; // OVERLAY_DIR
 ini_set('serialize_precision', '-1'); // angka pecahan ditulis pendek (0.05, bukan 0.05000000000000000277…)
 
 define('BRANDKIT_FILE', STORAGE_DIR . '/brandkit.json');
+// Hanya laptop developer utama (punya file penanda ini) yang boleh membuat / mengubah / mengekspor Brand kit.
+// Laptop tim: baca saja; Brand kit datang lewat install/update-mac.sh (folder brandkit/) atau Impor kit.
+// File ini ada di storage/ (tidak ikut git & file library), jadi tidak pernah terbawa ke laptop tim.
+define('BRANDKIT_OWNER_FILE', STORAGE_DIR . '/brandkit.owner');
+
+function brandkit_can_edit(): bool
+{
+    return is_file(BRANDKIT_OWNER_FILE);
+}
 
 function brandkit_read(): array
 {
@@ -117,7 +126,8 @@ function brandkit_public(): array
 {
     $kit = brandkit_read();
     $items = array_values(array_filter($kit['items'], fn($it) => is_file(OVERLAY_DIR . '/' . ($it['file'] ?? ''))));
-    return ['kits' => array_values(array_filter($kit['kits'], fn($k) => empty($k['deleted']))), 'kits_all' => $kit['kits'], 'items' => $items];
+    return ['kits' => array_values(array_filter($kit['kits'], fn($k) => empty($k['deleted']))), 'kits_all' => $kit['kits'], 'items' => $items,
+        'can_edit' => brandkit_can_edit()];
 }
 
 /** Script penyisip data kit untuk halaman yang memuat assets/gfx.js (harus sebelum gfx.js). */
