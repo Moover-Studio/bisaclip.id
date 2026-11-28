@@ -122,6 +122,7 @@ function brandkit_clean(array $in, array $kits): ?array
             'valign' => in_array($s['valign'] ?? '', ['top', 'middle', 'bottom'], true) ? $s['valign'] : 'middle',
             'upper' => !empty($s['upper']),
             'shadow' => !empty($s['shadow']),
+            'under' => !empty($s['under']),                                // digambar di belakang gambar design
             'sample' => mb_substr(trim((string) ($s['sample'] ?? '')), 0, 200),
         ];
     }
@@ -129,6 +130,26 @@ function brandkit_clean(array $in, array $kits): ?array
         return null;
     }
     $item['slots'] = $slots;
+    /*
+     * Template "frame" (layar penuh 9:16): kanvas = layar 1080x1920, jadi semua lapisan bebas diletakkan di mana saja:
+     * img = posisi gambar design (titik tengah x, y & lebar, pecahan layar), kotak teks dalam pecahan layar
+     * (size & pad dalam px layar 1080), logo = logo akun di atas template dengan posisi & ukurannya sendiri.
+     * Di editor clip, template frame menutupi layar penuh (place 0.5/0.5/1).
+     */
+    if (!empty($in['frame'])) {
+        $im = (array) ($in['img'] ?? []);
+        $lg = (array) ($in['logo'] ?? []);
+        $item['frame'] = true;
+        $item['place'] = ['x' => 0.5, 'y' => 0.5, 'w' => 1];
+        $item['img'] = ['x' => $num($im['x'] ?? null, -1, 2, 0.5), 'y' => $num($im['y'] ?? null, -1, 2, 0.5), 'w' => $num($im['w'] ?? null, 0.05, 3, 1)];
+        $item['logo'] = [
+            'on' => !empty($lg['on']),
+            'id' => preg_match('/^[a-f0-9]{10}$/', (string) ($lg['id'] ?? '')) ? $lg['id'] : '',
+            'x' => $num($lg['x'] ?? null, -0.5, 1.5, 0.16), 'y' => $num($lg['y'] ?? null, -0.5, 1.5, 0.08),
+            'w' => $num($lg['w'] ?? null, 0.02, 1, 0.24),
+            'opacity' => (int) $num($lg['opacity'] ?? 100, 0, 100, 100),
+        ];
+    }
     return $item;
 }
 

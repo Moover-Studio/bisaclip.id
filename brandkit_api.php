@@ -75,7 +75,24 @@ switch ($action) {
         // Logo kecil di atas template akun: aktif / posisi / ukuran
         $in = bk_input();
         $kit = brandkit_read();
-        $kit['kits'] = array_map(fn($k) => $k['id'] === ($in['id'] ?? '') ? brandkit_logo_opts($in, $k) + ['updated' => time()] + $k : $k, $kit['kits']);
+        $kid = (string) ($in['id'] ?? '');
+        $kit['kits'] = array_map(fn($k) => $k['id'] === $kid ? brandkit_logo_opts($in, $k) + ['updated' => time()] + $k : $k, $kit['kits']);
+        // Template frame menyimpan logonya sendiri: nyalakan / matikan di semua design akun ini sekaligus.
+        // Design yang belum punya posisi logo memakai posisi & ukuran dari pengaturan logo itu sendiri.
+        $on = !empty($in['logo_on']);
+        $logo = array_values(array_filter($kit['items'], fn($it) => ($it['kit'] ?? '') === $kid && ($it['kind'] ?? '') === 'logo'))[0] ?? null;
+        $kit['items'] = array_map(function ($it) use ($kid, $on, $logo) {
+            if (($it['kit'] ?? '') !== $kid || ($it['kind'] ?? '') !== 'headline' || empty($it['frame']) || !empty($it['deleted'])) {
+                return $it;
+            }
+            $lg = (array) ($it['logo'] ?? []);
+            if (empty($lg['id']) && $logo) {
+                $lg = ['id' => $logo['id'], 'x' => $logo['place']['x'], 'y' => $logo['place']['y'], 'w' => $logo['place']['w'], 'opacity' => $logo['opacity'] ?? 100];
+            }
+            $it['logo'] = ['on' => $on] + $lg;
+            $it['updated'] = time();
+            return $it;
+        }, $kit['items']);
         bk_save($kit);
         bk_respond(brandkit_public());
 

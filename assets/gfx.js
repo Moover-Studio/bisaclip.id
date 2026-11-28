@@ -357,19 +357,11 @@ function kitDrawSlot(g, box, o) {
   });
   g.restore();
 }
-// Kanvas template tim. Ukuran = ukuran tampil di video 1080 (skala > 1 tidak menambah detail karena video 1080 piksel).
-// K boleh diberikan langsung (pratinjau di halaman Brand kit); p = parameter grafik (text, label, c3, c5, hc, ts, ls, lh, tf, tw, ta)
-async function kitCanvas(p, scale = 1, K = GFX[p.type]?.kit) {
-  if (!K) return document.createElement('canvas');
-  const im = await kitImage(K.file);
-  const iw = K.iw || im.naturalWidth, ih = K.ih || im.naturalHeight;
-  const f = 1080 * (K.place?.w || 1) / iw * Math.min(scale, 1);
-  const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(iw * f)); c.height = Math.max(1, Math.round(ih * f));
-  const g = c.getContext('2d');
-  g.drawImage(im, 0, 0, c.width, c.height);
-  g.scale(f, f);
+// Kotak-kotak teks template. box(s) = kotak dalam koordinat kanvas (sebelum padding), pad dalam satuan yang sama.
+// only: 'under' = hanya kotak di belakang design, 'over' = hanya yang di depan, null = semua
+async function kitSlots(g, K, p, box, only) {
   for (const s of K.slots || []) {
+    if (only && (only === 'under') !== !!s.under) continue;
     const main = s.src === 'text';
     let text = String((main ? p.text : p.label) ?? '').trim();
     if (!text) continue;
@@ -377,13 +369,55 @@ async function kitCanvas(p, scale = 1, K = GFX[p.type]?.kit) {
     const font = await kitFont(main && p.tf ? p.tf : s.font, main && p.tw ? p.tw : s.weight);
     const k = Math.max(0.4, Math.min(2, ((main ? p.ts : p.ls) ?? 100) / 100));
     // Padding kiri-kanan: teks dibungkus & diratakan di dalam kotak dikurangi jarak tepi (maks. 45% lebar per sisi)
-    const pad = Math.min(s.pad || 0, s.w * iw * 0.45);
-    kitDrawSlot(g, { x: s.x * iw + pad, y: s.y * ih, w: s.w * iw - pad * 2, h: s.h * ih }, {
+    const b = box(s), pad = Math.min(s.pad || 0, b.w * 0.45);
+    kitDrawSlot(g, { x: b.x + pad, y: b.y, w: b.w - pad * 2, h: b.h }, {
       text, font, size: s.size * k, lh: s.lh * (main ? Math.max(0.7, Math.min(1.6, (p.lh ?? 100) / 100)) : 1),
       color: (main ? p.c3 : p.c5) || s.color, hi: p.hc || s.hc || '#FFD43B',
       align: (main && p.ta) || s.align, valign: s.valign, shadow: s.shadow,
     });
   }
+}
+// Logo akun untuk template frame: logo yang dipilih (K.logo.id), atau logo pertama akun kalau yang dipilih sudah dihapus
+function kitLogoItem(K) {
+  const logos = (KIT.items || []).filter(it => it.kind === 'logo' && it.kit === K.kit && !it.deleted);
+  return logos.find(it => it.id === K.logo?.id) || logos[0] || null;
+}
+// Kanvas template tim. Ukuran = ukuran tampil di video 1080 (skala > 1 tidak menambah detail karena video 1080 piksel).
+// K boleh diberikan langsung (pratinjau di halaman Brand kit); p = parameter grafik (text, label, c3, c5, hc, ts, ls, lh, tf, tw, ta)
+// Template frame (K.frame): kanvas = layar penuh 1080x1920; gambar design, kotak teks & logo masing-masing bebas posisinya.
+async function kitCanvas(p, scale = 1, K = GFX[p.type]?.kit) {
+  if (!K) return document.createElement('canvas');
+  const im = await kitImage(K.file);
+  const iw = K.iw || im.naturalWidth, ih = K.ih || im.naturalHeight;
+  const c = document.createElement('canvas');
+  if (K.frame) {
+    const f = Math.min(scale, 1), I = K.img || { x: 0.5, y: 0.5, w: 1 };
+    c.width = Math.round(1080 * f); c.height = Math.round(1920 * f);
+    const g = c.getContext('2d');
+    g.scale(f, f);
+    const box = s => ({ x: s.x * 1080, y: s.y * 1920, w: s.w * 1080, h: s.h * 1920 });
+    await kitSlots(g, K, p, box, 'under');
+    const w = I.w * 1080, h = w * ih / iw;
+    g.drawImage(im, I.x * 1080 - w / 2, I.y * 1920 - h / 2, w, h);
+    const L = !p.thumb && K.logo?.on && kitLogoItem(K);   // gambar kecil pilihan template: tanpa logo
+    if (L) {
+      try {
+        const li = await kitImage(L.file), lw = K.logo.w * 1080, lh = lw * li.naturalHeight / li.naturalWidth;
+        g.globalAlpha = (K.logo.opacity ?? 100) / 100;
+        g.drawImage(li, K.logo.x * 1080 - lw / 2, K.logo.y * 1920 - lh / 2, lw, lh);
+        g.globalAlpha = 1;
+      } catch {}
+    }
+    await kitSlots(g, K, p, box, 'over');
+    return p.thumb ? kitCrop(c) : c;
+  }
+  // Template lama: kanvas = gambar design, kotak teks dalam koordinat gambar
+  const f = 1080 * (K.place?.w || 1) / iw * Math.min(scale, 1);
+  c.width = Math.max(1, Math.round(iw * f)); c.height = Math.max(1, Math.round(ih * f));
+  const g = c.getContext('2d');
+  g.drawImage(im, 0, 0, c.width, c.height);
+  g.scale(f, f);
+  await kitSlots(g, K, p, s => ({ x: s.x * iw, y: s.y * ih, w: s.w * iw, h: s.h * ih }), null);
   if (!p.thumb) await kitTopLogo(g, K, iw, ih);   // gambar kecil pilihan template: tanpa logo supaya desainnya terbaca
   return p.thumb ? kitCrop(c) : c;
 }
