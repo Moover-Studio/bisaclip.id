@@ -4,6 +4,7 @@ require_local();
 ensure_dirs();
 require_once __DIR__ . '/subtitles.php';
 require_once __DIR__ . '/editor_lib.php'; // EFFECT_PRESETS
+require_once __DIR__ . '/brandkit_lib.php';
 $fonts = [];
 foreach (SUB_FONT_LIST as $k => [$label, $cat]) {
     $fonts[] = ['k' => $k, 'label' => $label, 'cat' => $cat, 'family' => sub_font_family($k), 'w' => sub_font_weights($k), 'wf' => 'ClipW ' . $label];
@@ -164,6 +165,21 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   /* Template grafik: contoh tampil di atas "frame video" gelap */
   .p-hint { margin-top: 6px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
   .p-hint b { color: var(--text-2); }
+  /* Brand kit: logo (panel Media) & ajakan memasang template tim (panel Grafik) */
+  .kit-logos { flex: none; padding: 0 12px 4px; }
+  .kit-logos .kl-h { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; font-weight: 600; color: var(--muted); margin: 2px 0 6px; }
+  .kit-logos .kl-h a { color: var(--accent-fg); text-decoration: none; font-weight: 600; }
+  .kit-logos .kl-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .kit-logos .kl { position: relative; aspect-ratio: 1; padding: 6px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer;
+    background: repeating-conic-gradient(#2a2d33 0 25%, #1f2227 0 50%) 50% / 14px 14px; display: grid; place-items: center; }
+  .kit-logos .kl:hover { border-color: var(--accent); }
+  .kit-logos .kl img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .kit-logos .kl span { position: absolute; left: 4px; right: 4px; bottom: 3px; font-size: 10px; text-align: center; color: #fff; text-shadow: 0 1px 3px #000;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kit-empty { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border: 1px dashed var(--border-strong); border-radius: 12px;
+    font-size: 12px; color: var(--muted); text-decoration: none; line-height: 1.4; }
+  .kit-empty:hover { border-color: var(--accent); color: var(--text); }
+  .kit-empty .i { flex: none; width: 16px; height: 16px; }
   .gfx-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; gap: 10px; padding: 6px 12px 12px; align-content: start; overflow-y: auto; }
   .gfxt { display: flex; flex-direction: column; gap: 7px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2);
     color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; transition: border-color .15s, background .15s; }
@@ -1517,6 +1533,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
         <div class="lp-title lp-title-row"><span>Media</span>
           <button class="media-plus" id="media-add" title="Unggah media" aria-label="Unggah media"><?= icon('plus') ?></button>
           <input type="file" id="media-input" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,video/x-m4v" multiple hidden></div>
+        <div class="kit-logos" id="kit-logos"></div>
         <div class="media-grid" id="media-grid"></div>
       </div>
       <div class="lp-pane" id="lp-music" hidden>
@@ -1636,6 +1653,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
 <video id="vid" preload="auto" playsinline hidden></video>
 
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
+<?= brandkit_script() ?>
 <script src="assets/gfx.js?v=<?= filemtime(__DIR__ . '/assets/gfx.js') ?>"></script>
 <script>
 const PID = <?= json_encode($pid) ?>;
@@ -2130,14 +2148,15 @@ const clipHookText = () => String(E.hook?.text || '').trim() || String(project?.
 const mainGfx = () => E.media.find(m => m.gfx && !m.ref);
 // Posisi, ukuran & waktu bawaan per jenis template: hook di detik-detik awal, lainnya sepanjang clip
 function gfxGeom(m, type) {
-  const [t0, t1] = E.trim, pre = GFX[type], hook = /^hook/.test(type);
-  Object.assign(m, { x: 0.5, y: pre.full ? 0.85 : hook ? 0.17 : 0.3, w: pre.full ? 1 : hook ? 0.87 : 0.84 });
+  const [t0, t1] = E.trim, pre = GFX[type], hook = /^hook/.test(type) || pre.kit?.show === 'hook';
+  if (pre.kit) Object.assign(m, { ...pre.kit.place });   // template tim: posisi & ukuran dari Brand kit
+  else Object.assign(m, { x: 0.5, y: pre.full ? 0.85 : hook ? 0.17 : 0.3, w: pre.full ? 1 : hook ? 0.87 : 0.84 });
   m.s = round3(t0);
   m.e = round3(hook ? Math.min(t1, t0 + Math.min(E.hook?.duration || 3.5, Math.max(0.5, t1 - t0 - 0.1))) : t1);
 }
 // Ganti template: teks & font dipertahankan; warna & label mengikuti template baru; posisi/waktu ikut jenis template kalau jenisnya berubah
 function setGfxType(m, type) {
-  const pre = GFX[type], g = m.gfx, sameCat = GFX[g.type]?.cat === pre.cat;
+  const pre = GFX[type], g = m.gfx, sameCat = GFX[g.type]?.cat === pre.cat && !pre.kit && !GFX[g.type]?.kit;
   Object.assign(g, { type, c1: pre.c1, c2: pre.c2, c3: pre.c3, label: pre.noLabel ? '' : (sameCat && g.label) || pre.label });
   if (pre.c4) Object.assign(g, { c4: pre.c4, c5: pre.c5 }); else { delete g.c4; delete g.c5; }
   delete g.hc;
@@ -2231,11 +2250,15 @@ async function runGfxSync(look, srcTrim) {
 }
 
 async function renderGfxList() {
-  const cats = [...new Set(Object.values(GFX).map(g => g.cat))];
-  $('gfx-grid').innerHTML = cats.map(c => `<div class="fx-sec">${esc(c)}</div>` + Object.entries(GFX).filter(([, g]) => g.cat === c)
+  const shown = Object.entries(GFX).filter(([, g]) => !g.hidden);
+  // Template brand kit (per akun) paling atas
+  const cats = [...new Set([...shown.filter(([, g]) => g.kitCat).map(([, g]) => g.cat), ...shown.map(([, g]) => g.cat)])];
+  $('gfx-grid').innerHTML = (shown.some(([, g]) => g.kit) ? ''
+    : `<div class="fx-sec">Brand kit</div><a class="kit-empty" href="brandkit.php" target="_blank">${ic('plus')}<span>Pasang template headline dari tim desain di <b>Brand kit</b></span></a>`)
+    + cats.map(c => `<div class="fx-sec">${esc(c)}</div>` + shown.filter(([, g]) => g.cat === c)
     .map(([k, g]) => `<button class="gfxt" data-gfx-add="${k}"><span class="gfx-prev" id="gp-${k}"></span><span>${esc(g.name)}</span></button>`).join('')).join('');
-  for (const [k, g] of Object.entries(GFX)) {
-    const c = await gfxCanvas({ type: k, ...g }, 0.6);
+  for (const [k, g] of shown) {
+    const c = await gfxCanvas({ type: k, ...g, thumb: true }, 0.6);
     $('gp-' + k)?.appendChild(c);
   }
 }
@@ -2248,7 +2271,7 @@ const gfxThumbs = {};
 async function ensureGfxThumbs() {
   for (const [k, t] of Object.entries(GFX)) {
     if (gfxThumbs[k]) continue;
-    gfxThumbs[k] = (await gfxCanvas({ type: k, ...t, text: t.cat === 'Teks hook' ? 'Teks hook kamu di sini' : t.text }, 0.4)).toDataURL('image/png');
+    gfxThumbs[k] = (await gfxCanvas({ type: k, ...t, thumb: true, text: t.cat === 'Teks hook' ? 'Teks hook kamu di sini' : t.text }, 0.4)).toDataURL('image/png');
     document.querySelectorAll(`[data-gthumb="${k}"]`).forEach(el => { el.innerHTML = `<img src="${gfxThumbs[k]}" alt="">`; });
   }
 }
@@ -2257,18 +2280,19 @@ ensureGfxThumbs();
 function gfxPanelHtml(m) {
   const g = m.gfx, pre = GFX[g.type] || GFX.clipnews;
   // Warna label kosong (grafik lama) = ikut warna kartu / judul
-  const cv = k => g[k] || (k === 'hc' ? gfxHi(g) : k === 'c4' ? g.c1 : k === 'c5' ? g.c3 : '#FFFFFF');
+  const cv = k => g[k] || (k === 'hc' ? (pre.kit ? pre.kit.slots.find(x => x.src === 'text')?.hc || '#FFD43B' : gfxHi(g)) : k === 'c4' ? g.c1 : k === 'c5' ? g.c3 : '#FFFFFF');
   const col = (k, n) => `<div class="ts-c"><label>${n}</label><div class="ts-f hex"><label class="sw" style="--c:${cv(k)}"><input type="color" data-gfxc="${k}" value="${cv(k).toLowerCase()}"></label>
     <input data-gfxh="${k}" value="${cv(k).slice(1)}" maxlength="7" spellcheck="false" aria-label="Kode warna"><span class="u">Hex</span></div></div>`;
   return `<div class="card p-card"><div class="p-sec">
     <h3><span>Grafik · ${esc(pre.name)}</span> <button class="back-link" data-p="back">← Kembali</button></h3>
     <div class="p-field" style="margin-top:0"><div class="p-label"><label>Template</label></div>
-      ${[pre.cat, ...new Set(Object.values(GFX).map(t => t.cat))].filter((c, i, a) => a.indexOf(c) === i).map(cat => `<div class="gpk-cat">${esc(cat)}</div>
-      <div class="gfx-pick">${Object.entries(GFX).filter(([, t]) => t.cat === cat).map(([k, t]) => `<button type="button" class="gpk${k === g.type ? ' on' : ''}" data-gfx-type="${k}" title="${esc(t.name)}">
+      ${[pre.cat, ...new Set(Object.values(GFX).filter(t => !t.hidden).map(t => t.cat))].filter((c, i, a) => a.indexOf(c) === i).map(cat => `<div class="gpk-cat">${esc(cat)}</div>
+      <div class="gfx-pick">${Object.entries(GFX).filter(([k, t]) => t.cat === cat && (!t.hidden || k === g.type)).map(([k, t]) => `<button type="button" class="gpk${k === g.type ? ' on' : ''}" data-gfx-type="${k}" title="${esc(t.name)}">
         <span class="gpk-img" data-gthumb="${k}">${gfxThumbs[k] ? `<img src="${gfxThumbs[k]}" alt="">` : ''}</span><span class="gpk-nm">${esc(t.name)}</span></button>`).join('')}</div>`).join('')}</div>
-    ${pre.noLabel ? '' : `<div class="p-field"><div class="p-label"><label>Label</label><span class="cnt">${g.label.length}/40</span></div><input class="input p-input" data-gfx="label" value="${esc(g.label)}" maxlength="40" spellcheck="false"></div>
-      <div class="p-row"><label>Ukuran label</label><input type="range" min="60" max="200" step="5" data-gfx="ls" value="${g.ls ?? 100}"><span class="val">${g.ls ?? 100}%</span></div>`}
-    <div class="p-field"><div class="p-label"><label>${pre.noLabel ? 'Teks hook' : 'Judul'}</label><span class="cnt">${g.text.length}/200</span></div><textarea class="input p-input" data-gfx="text" rows="3" maxlength="200" spellcheck="false">${esc(g.text)}</textarea>
+    ${pre.hidden ? '<div class="p-hint" style="margin:0 0 10px">Template ini sudah dihapus dari Brand kit, tapi masih bisa diedit di clip ini.</div>' : ''}
+    ${pre.noLabel ? '' : `<div class="p-field"><div class="p-label"><label>${esc(pre.kit ? pre.labelName : 'Label')}</label><span class="cnt">${(g.label || '').length}/40</span></div><input class="input p-input" data-gfx="label" value="${esc(g.label || '')}" maxlength="40" spellcheck="false"></div>
+      <div class="p-row"><label>Ukuran ${pre.kit ? esc(pre.labelName.toLowerCase()) : 'label'}</label><input type="range" min="60" max="200" step="5" data-gfx="ls" value="${g.ls ?? 100}"><span class="val">${g.ls ?? 100}%</span></div>`}
+    <div class="p-field"><div class="p-label"><label>${pre.kit ? esc(pre.textName) : pre.noLabel ? 'Teks hook' : 'Judul'}</label><span class="cnt">${g.text.length}/200</span></div><textarea class="input p-input" data-gfx="text" rows="3" maxlength="200" spellcheck="false">${esc(g.text)}</textarea>
       <div class="p-hint">Apit kata dengan <b>*tanda bintang*</b> untuk warna berbeda, mis. <b>Ternyata *ini* penyebabnya</b>.${pre.rich ? ' Label = baris sumber di bawah.' : ''}</div></div>
     <div class="p-field"><div class="p-label"><label>Font teks</label></div>
       <button type="button" class="ts-f fpk-btn${fpkOpen === 'gfx' ? ' on' : ''}" data-fpk="gfx" aria-expanded="${fpkOpen === 'gfx'}" style='font-family:${g.tf ? fontFamily(g.tf) : '"Clip Montserrat", sans-serif'}'>
@@ -2282,7 +2306,8 @@ function gfxPanelHtml(m) {
     </div>
     <div class="p-row"><label>Ukuran teks</label><input type="range" min="60" max="160" step="5" data-gfx="ts" value="${g.ts ?? 100}"><span class="val">${g.ts ?? 100}%</span></div>
     <div class="p-row"><label>Jarak baris</label><input type="range" min="70" max="160" step="5" data-gfx="lh" value="${g.lh ?? 100}"><span class="val">${g.lh ?? 100}%</span></div>
-    <div class="ts-stack" style="margin-top:16px">${pre.cn[0] ? col('c1', pre.cn[0]) : ''}${col('c2', pre.cn[1])}${col('c3', pre.cn[2])}${col('hc', 'Warna sorotan')}${pre.cn[3] && !pre.noLabel ? col('c4', pre.cn[3]) + col('c5', pre.cn[4]) : ''}</div>
+    <div class="ts-stack" style="margin-top:16px">${pre.kit ? col('c3', 'Warna ' + pre.textName.toLowerCase()) + col('hc', 'Warna sorotan') + (pre.noLabel ? '' : col('c5', 'Warna ' + pre.labelName.toLowerCase()))
+      : `${pre.cn[0] ? col('c1', pre.cn[0]) : ''}${col('c2', pre.cn[1])}${col('c3', pre.cn[2])}${col('hc', 'Warna sorotan')}${pre.cn[3] && !pre.noLabel ? col('c4', pre.cn[3]) + col('c5', pre.cn[4]) : ''}`}</div>
     ${m.ref ? refNoteHtml : `<div class="p-row" style="margin-top:16px"><label>Mulai</label>${stepper('ms', m.s)}</div>
     <div class="p-row"><label>Selesai</label>${stepper('me', m.e)}</div>`}
     <div class="p-row"><label>Ukuran</label><input type="range" min="0.3" max="1" step="0.01" data-k="media.${sel.i}.w" value="${m.w}"><span class="val">${Math.round(m.w * 100)}%</span></div>
@@ -3483,6 +3508,29 @@ function addMediaToTimeline(lib, at = null) {
   changed();
   select({ type: 'media', i: E.media.length - 1 });
 }
+
+/* ---------- Logo dari Brand kit: sekali klik terpasang di posisi & ukuran bawaannya, sepanjang clip ---------- */
+const KIT_LOGOS = (KIT.items || []).filter(it => it.kind === 'logo' && (KIT.kits || []).some(k => k.id === it.kit));
+function renderKitLogos() {
+  $('kit-logos').innerHTML = KIT_LOGOS.length
+    ? (KIT.kits || []).filter(k => KIT_LOGOS.some(l => l.kit === k.id)).map((k, i) => `<div class="kl-h"><span>Logo · ${esc(k.name)}</span>${i ? '' : '<a href="brandkit.php" target="_blank">Kelola</a>'}</div>
+      <div class="kl-row">${KIT_LOGOS.filter(l => l.kit === k.id).map(l =>
+      `<button class="kl" data-kit-logo="${l.id}" title="Pasang ${esc(l.name)}"><img src="previews/overlays/${l.file}" alt="" loading="lazy"><span>${esc(l.name)}</span></button>`).join('')}</div>`).join('')
+    : `<a class="kit-empty" href="brandkit.php" target="_blank">${ic('plus')}<span>Simpan logo tim di <b>Brand kit</b> supaya tinggal klik di sini</span></a>`;
+}
+function addKitLogo(id) {
+  const l = KIT_LOGOS.find(x => x.id === id);
+  if (!l || !E || !$('cv')) return toast('Tunggu editor selesai dimuat.');
+  if (isLocked('media')) return toast('Track Media sedang dikunci.');
+  const [t0, t1] = E.trim;
+  E.media.push({ id: Math.random().toString(36).slice(2, 10), file: l.file, name: l.name, s: round3(t0), e: round3(t1),
+    x: l.place.x, y: l.place.y, w: l.place.w, opacity: l.opacity ?? 100 });
+  pause();
+  changed();
+  select({ type: 'media', i: E.media.length - 1 });
+}
+renderKitLogos();
+$('kit-logos').addEventListener('click', e => { const b = e.target.closest('[data-kit-logo]'); if (b) addKitLogo(b.dataset.kitLogo); });
 
 /* ---------- Musik: library bersama (semua proyek) & track musik di timeline ---------- */
 let musicLib = [], musicQ = '';

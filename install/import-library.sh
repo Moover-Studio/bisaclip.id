@@ -49,7 +49,7 @@ for d in previews storage; do
   [[ -d "$TMP/$d" ]] || continue
   rsync -a --ignore-existing \
     --exclude 'music.json' --exclude 'sfx.json' --exclude 'presets.json' --exclude 'brands.json' \
-    --exclude 'mproj_presets.json' --exclude 'settings.json' \
+    --exclude 'mproj_presets.json' --exclude 'settings.json' --exclude 'brandkit.json' \
     "$TMP/$d/" "$APP_DIR/$d/" 2>/dev/null || warn "Sebagian file di $d/ tidak bisa disalin (izin folder). Coba: sudo chmod -R a+rwX $d"
 done
 

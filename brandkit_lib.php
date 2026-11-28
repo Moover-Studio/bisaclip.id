@@ -1,0 +1,127 @@
+<?php
+// Brand kit: aset desain tim per akun (room), mis. akun "Sinema Update" berisi template headline hook + logo.
+// Data: storage/brandkit.json = { kits: [{id, name, updated}], items: [...] }; tiap item punya 'kit' = id akunnya.
+// Gambar = file overlay biasa (previews/overlays/<sha1>.<ext>).
+// Template headline = gambar desain + maks. 2 kotak teks (src 'text' = headline / hook clip, 'label' = teks tambahan, mis. judul film).
+// Di editor template muncul sebagai template grafik bertipe kit_<id>, dikelompokkan per akun (lihat assets/gfx.js).
+
+require_once __DIR__ . '/subtitles.php';  // SUB_FONT_LIST
+require_once __DIR__ . '/editor_lib.php'; // OVERLAY_DIR
+
+ini_set('serialize_precision', '-1'); // angka pecahan ditulis pendek (0.05, bukan 0.05000000000000000277…)
+
+define('BRANDKIT_FILE', STORAGE_DIR . '/brandkit.json');
+
+function brandkit_read(): array
+{
+    $d = json_decode((string) @file_get_contents(BRANDKIT_FILE), true);
+    $kit = ['kits' => array_values((array) ($d['kits'] ?? [])), 'items' => array_values((array) ($d['items'] ?? []))];
+    // Data lama (sebelum ada akun): semua item masuk satu akun, dinamai dari template / logo pertama
+    $orphans = array_filter($kit['items'], fn($it) => empty($it['kit']));
+    if ($orphans) {
+        $id = bin2hex(random_bytes(4));
+        $first = array_values(array_filter($orphans, fn($it) => empty($it['deleted'])))[0] ?? reset($orphans);
+        $kit['kits'][] = ['id' => $id, 'name' => $first['name'] ?? 'Akun 1', 'updated' => time()];
+        $kit['items'] = array_map(fn($it) => empty($it['kit']) ? ['kit' => $id] + $it : $it, $kit['items']);
+        try {
+            brandkit_write($kit);
+        } catch (Throwable) {
+        }
+    }
+    return $kit;
+}
+
+function brandkit_write(array $kit): void
+{
+    $tmp = BRANDKIT_FILE . '.tmp' . getmypid();
+    file_put_contents($tmp, json_encode(['kits' => array_values($kit['kits']), 'items' => array_values($kit['items'])],
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    @chmod($tmp, 0666);
+    if (!@rename($tmp, BRANDKIT_FILE)) {
+        @unlink($tmp);
+        throw new RuntimeException('Brand kit gagal disimpan.');
+    }
+}
+
+function brandkit_kit_name(string $name): string
+{
+    return mb_substr(trim(preg_replace('/\s+/', ' ', $name)), 0, 50);
+}
+
+/** Rapikan satu item dari form / file impor. null = tidak valid. $kits = id akun yang ada. */
+function brandkit_clean(array $in, array $kits): ?array
+{
+    $kind = in_array($in['kind'] ?? '', ['logo', 'headline'], true) ? $in['kind'] : null;
+    $file = (string) ($in['file'] ?? '');
+    if (!$kind || !preg_match('/^[a-f0-9]{40}\.(png|jpg|webp)$/', $file) || !in_array($in['kit'] ?? '', $kits, true)) {
+        return null;
+    }
+    $num = fn($v, $lo, $hi, $d) => is_numeric($v) ? round(max($lo, min($hi, (float) $v)), 4) : $d;
+    $hex = fn($v, $d) => preg_match('/^#[0-9a-f]{6}$/i', (string) $v) ? strtoupper((string) $v) : $d;
+    $id = preg_match('/^[a-f0-9]{10}$/', (string) ($in['id'] ?? '')) ? $in['id'] : bin2hex(random_bytes(5));
+    $pl = (array) ($in['place'] ?? []);
+    $item = [
+        'id' => $id,
+        'kit' => $in['kit'],
+        'kind' => $kind,
+        'name' => mb_substr(trim((string) ($in['name'] ?? '')), 0, 60) ?: ($kind === 'logo' ? 'Logo' : 'Headline'),
+        'file' => $file,
+        'iw' => (int) max(1, min(10000, (int) ($in['iw'] ?? 1080))),
+        'ih' => (int) max(1, min(10000, (int) ($in['ih'] ?? 1920))),
+        // Posisi bawaan di video 1080x1920: titik tengah (x, y) & lebar, pecahan layar
+        'place' => ['x' => $num($pl['x'] ?? null, -0.5, 1.5, 0.5), 'y' => $num($pl['y'] ?? null, -0.5, 1.5, 0.5), 'w' => $num($pl['w'] ?? null, 0.03, 1.5, 1)],
+        'updated' => time(),
+    ];
+    if ($kind === 'logo') {
+        $item['opacity'] = (int) $num($in['opacity'] ?? 100, 0, 100, 100);
+        return $item;
+    }
+    $item['show'] = ($in['show'] ?? '') === 'hook' ? 'hook' : 'all';   // tampil sepanjang clip / detik-detik awal saja
+    $slots = [];
+    foreach (array_slice((array) ($in['slots'] ?? []), 0, 2) as $s) {
+        $src = ($s['src'] ?? '') === 'label' ? 'label' : 'text';
+        if (in_array($src, array_column($slots, 'src'), true)) {
+            continue;
+        }
+        $slots[] = [
+            'src' => $src,
+            'name' => mb_substr(trim((string) ($s['name'] ?? '')), 0, 30) ?: ($src === 'text' ? 'Headline' : 'Teks tambahan'),
+            'x' => $num($s['x'] ?? null, 0, 1, 0.1), 'y' => $num($s['y'] ?? null, 0, 1, 0.1),
+            'w' => $num($s['w'] ?? null, 0.02, 1, 0.8), 'h' => $num($s['h'] ?? null, 0.01, 1, 0.1),
+            'font' => isset(SUB_FONT_LIST[$s['font'] ?? '']) ? $s['font'] : '',
+            'weight' => in_array((string) ($s['weight'] ?? ''), ['400', '500', '600', '700', '800', '900'], true) ? (string) $s['weight'] : '',
+            'size' => (int) $num($s['size'] ?? 72, 8, 600, 72),           // ukuran huruf maks. (px gambar desain); mengecil otomatis kalau tidak muat
+            'lh' => $num($s['lh'] ?? 1.15, 0.7, 2.5, 1.15),
+            'pad' => (int) $num($s['pad'] ?? 0, 0, 300, 0),                  // jarak teks dari tepi kiri & kanan kotak (px gambar desain)
+            'color' => $hex($s['color'] ?? '', '#FFFFFF'),
+            'hc' => $hex($s['hc'] ?? '', '#FFD43B'),                       // warna sorotan *kata*
+            'align' => in_array($s['align'] ?? '', ['left', 'center', 'right'], true) ? $s['align'] : 'left',
+            'valign' => in_array($s['valign'] ?? '', ['top', 'middle', 'bottom'], true) ? $s['valign'] : 'middle',
+            'upper' => !empty($s['upper']),
+            'shadow' => !empty($s['shadow']),
+            'sample' => mb_substr(trim((string) ($s['sample'] ?? '')), 0, 200),
+        ];
+    }
+    if (!$slots) {
+        return null;
+    }
+    $item['slots'] = $slots;
+    return $item;
+}
+
+/**
+ * Data untuk halaman (editor & Brand kit): akun + item. Template yang dihapus tetap dikirim (deleted) supaya grafik
+ * lama di clip masih bisa diedit; nama akun yang sudah dihapus juga tetap ada di kits_all.
+ */
+function brandkit_public(): array
+{
+    $kit = brandkit_read();
+    $items = array_values(array_filter($kit['items'], fn($it) => is_file(OVERLAY_DIR . '/' . ($it['file'] ?? ''))));
+    return ['kits' => array_values(array_filter($kit['kits'], fn($k) => empty($k['deleted']))), 'kits_all' => $kit['kits'], 'items' => $items];
+}
+
+/** Script penyisip data kit untuk halaman yang memuat assets/gfx.js (harus sebelum gfx.js). */
+function brandkit_script(): string
+{
+    return '<script>window.BRAND_KIT = ' . json_encode(brandkit_public(), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) . ';</script>';
+}

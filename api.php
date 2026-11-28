@@ -920,7 +920,7 @@ function overlay_gc(string $file): bool
         return false;
     }
     $sha = substr($file, 0, 40);
-    $files = array_filter([STORAGE_DIR . '/presets.json', STORAGE_DIR . '/mproj_presets.json', STORAGE_DIR . '/brands.json'], 'is_file');
+    $files = array_filter([STORAGE_DIR . '/presets.json', STORAGE_DIR . '/mproj_presets.json', STORAGE_DIR . '/brands.json', STORAGE_DIR . '/brandkit.json'], 'is_file');
     foreach ([PROJECTS_DIR, STORAGE_DIR . '/manual', STORAGE_DIR . '/campaigns'] as $dir) {
         if (!is_dir($dir)) {
             continue;
@@ -2886,7 +2886,8 @@ switch ($action) {
             touch(JOBS_DIR . "/{$m['job']}.cancel");
             @chmod(JOBS_DIR . "/{$m['job']}.cancel", 0666);
         }
-        @unlink(mproj_media_file($pid, $m));
+        @unlink(mproj_media_dir($pid) . "/$mid.{$m['ext']}");
+        @unlink(mproj_media_dir($pid) . "/$mid.fix.mp4");   // salinan perbaikan format (render)
         @unlink(mproj_media_dir($pid) . "/$mid.part");
         foreach (glob(MPROJ_PUB . "/$pid/{$mid}*") ?: [] as $f) {
             @unlink($f);

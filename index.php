@@ -473,6 +473,9 @@ ensure_dirs();
     <a class="tool" href="compress.php"><span class="ic"><?= icon('minimize') ?></span><span class="tx"><b>Compress</b><small>Gambar & video</small></span></a>
     <a class="tool" href="convert.php"><span class="ic"><?= icon('refresh') ?></span><span class="tx"><b>Convert</b><small>Ubah format gambar</small></span></a>
   </div>
+  <a class="camp-cta" href="brandkit.php"><span class="ic"><?= icon('gfx') ?></span>
+    <span><b>Brand kit tim</b><small>Logo & template headline hook dari tim desain, siap dipakai di editor</small></span>
+    <?= icon('arrow-right') ?></a>
   <a class="camp-cta" href="panduan.php"><span class="ic"><?= icon('book-open') ?></span>
     <span><b>Baru pakai BisaClip?</b><small>Lihat cara kerja, fitur, dan tips supaya clip kamu bagus</small></span>
     <?= icon('arrow-right') ?></a>

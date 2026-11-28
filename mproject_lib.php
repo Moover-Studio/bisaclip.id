@@ -73,10 +73,82 @@ function update_mproj(string $id, callable $fn): ?array
     }
 }
 
-/** File asli sebuah media. */
+/** File asli sebuah media. Kalau sudah ada salinan perbaikan (lihat mproj_repair_media), salinan itu yang dipakai render. */
 function mproj_media_file(string $pid, array $m): string
 {
-    return mproj_media_dir($pid) . "/{$m['mid']}.{$m['ext']}";
+    $dir = mproj_media_dir($pid);
+    if (($m['kind'] ?? '') === 'video' && is_file("$dir/{$m['mid']}.fix.mp4")) {
+        return "$dir/{$m['mid']}.fix.mp4";
+    }
+    return "$dir/{$m['mid']}.{$m['ext']}";
+}
+
+/** Footage bisa dibaca utuh oleh ffmpeg? (video & audio didekode sampai habis, tanpa encode) */
+function mproj_decodes_ok(string $file, string $cancelFlag): bool
+{
+    [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -v error -i ' . escapeshellarg($file)
+        . ' -map 0:v:0? -map 0:a:0? -f null -', fn() => null, $cancelFlag, 900);
+    $bad = preg_grep('/not (yet )?implemented|patches welcome|Invalid data found|Error while decoding|decoding error/i', $tail);
+    return $code === 0 && !$bad;
+}
+
+/**
+ * Footage yang tidak bisa dibaca ffmpeg (mis. audio xHE-AAC dari Instagram / Reels, video iPhone spatial / format baru):
+ * dibuat salinan standar {mid}.fix.mp4 (H.264 + AAC) lalu dipakai untuk render. Mac: dekoder bawaan Apple (avconvert,
+ * sama dengan QuickTime / Safari); lainnya / kalau gagal: ffmpeg mengabaikan bagian rusak, audio yang tidak terbaca diganti hening.
+ * Mengembalikan nama footage yang diperbaiki & yang tetap gagal.
+ */
+function mproj_repair_media(array $p, array $mids, string $tmpDir, string $cancelFlag, callable $stage): array
+{
+    [$fixed, $failed] = [[], []];
+    foreach (array_unique($mids) as $mid) {
+        $m = $p['media'][$mid] ?? null;
+        if (!$m || $m['kind'] !== 'video') {
+            continue;
+        }
+        $dir = mproj_media_dir($p['id']);
+        $src = "$dir/$mid.{$m['ext']}";
+        $fix = "$dir/$mid.fix.mp4";
+        if (is_file($fix) || !is_file($src) || mproj_decodes_ok($src, $cancelFlag)) {
+            continue;
+        }
+        $name = $m['name'] ?? $mid;
+        $stage("Memperbaiki format footage \"$name\"…");
+        $tmp = "$tmpDir/fix-$mid.mp4";
+        @unlink($tmp);
+        $ok = false;
+        if (IS_MAC && is_executable('/usr/bin/avconvert')) {
+            $mov = "$tmpDir/fix-$mid.mov";
+            [$code] = run('/usr/bin/avconvert --preset PresetHighestQuality --replace --source ' . escapeshellarg($src)
+                . ' --output ' . escapeshellarg($mov), fn() => null, $cancelFlag, 3600);
+            // Hasil Apple bisa HEVC / ProRes: diseragamkan ke H.264 + AAC supaya pasti terbaca
+            if ($code === 0 && is_file($mov) && filesize($mov) > 0 && mproj_decodes_ok($mov, $cancelFlag)) {
+                [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -v error -y -i ' . escapeshellarg($mov)
+                    . ' -map 0:v:0 -map 0:a:0? -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart '
+                    . escapeshellarg($tmp), fn() => null, $cancelFlag, 3600);
+                $ok = $code === 0 && is_file($tmp) && filesize($tmp) > 0;
+            }
+            @unlink($mov);
+        }
+        if (!$ok) {
+            // ffmpeg: abaikan paket rusak; audio yang tidak terbaca diganti hening (panjang = video)
+            $audioOk = !empty($m['audio']) && run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -v error -i ' . escapeshellarg($src)
+                . ' -map 0:a:0 -f null -', fn() => null, $cancelFlag, 900)[0] === 0;
+            [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -v error -y -err_detect ignore_err -i ' . escapeshellarg($src)
+                . ($audioOk ? ' -map 0:v:0 -map 0:a:0' : ' -f lavfi -i anullsrc=r=48000:cl=stereo -map 0:v:0 -map 1:a:0 -shortest')
+                . ' -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart ' . escapeshellarg($tmp),
+                fn() => null, $cancelFlag, 3600);
+            $ok = $code === 0 && is_file($tmp) && filesize($tmp) > 0 && mproj_decodes_ok($tmp, $cancelFlag);
+        }
+        if ($ok && @rename($tmp, $fix)) {
+            @chmod($fix, 0666);
+            $fixed[] = $name;
+        } else {
+            @unlink($tmp);
+            $failed[] = $name;
+        }
+    }
+    return [$fixed, $failed];
 }
 
 /** Ada tool AI upscale di komputer ini? (sama dengan superres_cmd() di clip.php, versi ringan untuk API) */
@@ -434,26 +506,46 @@ function run_mproj_render(string $id, array $job, string $tmpDir, string $cancel
     [$inputs, $graph] = mproj_graph($p, $clips, $bW, $bH, $fps, (array) ($job['overlays'] ?? []), (array) ($job['music'] ?? []),
         (array) ($job['pips'] ?? []), (array) ($job['tracks'] ?? []));
     $gfile = "$tmpDir/graph.txt";
-    file_put_contents($gfile, $graph);
     $base = $upscale ? "$tmpDir/base.mp4" : "$tmpDir/out.mp4";
     $encoders = $upscale ? clip_encoders(video_bitrate(['width' => $bW, 'height' => $bH, 'fps' => $fps]), 'max') : clip_encoders($mbps);
     $ok = false;
     $err = '';
-    foreach ($encoders as $enc) {
-        update_job($id, ['status' => 'converting', 'stage' => 'Menyusun ' . count($clips) . ' footage…', 'progress' => 0]);
-        [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -nostats -progress pipe:1' . $inputs
-            . ' -/filter_complex ' . escapeshellarg($gfile) . " -map '[v]' -map '[a]' $enc -c:a aac -b:a 320k -movflags +faststart " . escapeshellarg($base),
-            $progress(0, $upscale ? 45 : 99), $cancelFlag);
-        clearstatcache();
-        if ($ok = $code === 0 && is_file($base) && filesize($base) > 0) {
+    $fixNote = '';
+    // Percobaan ke-2 hanya kalau ada footage yang berhasil diperbaiki formatnya (graph disusun ulang memakai salinan perbaikan)
+    for ($attempt = 0; $attempt < 2 && !$ok; $attempt++) {
+        file_put_contents($gfile, $graph);
+        foreach ($encoders as $enc) {
+            update_job($id, ['status' => 'converting', 'stage' => 'Menyusun ' . count($clips) . ' footage…', 'progress' => 0]);
+            [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -nostats -progress pipe:1' . $inputs
+                . ' -/filter_complex ' . escapeshellarg($gfile) . " -map '[v]' -map '[a]' $enc -c:a aac -b:a 320k -movflags +faststart " . escapeshellarg($base),
+                $progress(0, $upscale ? 45 : 99), $cancelFlag);
+            clearstatcache();
+            if ($ok = $code === 0 && is_file($base) && filesize($base) > 0) {
+                break;
+            }
+            $err = error_from($tail);
+        }
+        if ($ok || $attempt > 0) {
             break;
         }
-        $err = error_from($tail);
+        // Gagal di semua encoder: biasanya ada footage yang format video / audionya belum didukung ffmpeg
+        $mids = array_merge(array_column($clips, 'mid'), array_column((array) ($job['pips'] ?? []), 'mid'));
+        [$fixed, $failed] = mproj_repair_media($p, $mids, $tmpDir, $cancelFlag, fn($t) => update_job($id, ['stage' => $t, 'progress' => 0]));
+        if ($failed) {
+            throw new RuntimeException('Footage "' . implode('", "', $failed) . '" tidak bisa dibaca (format video / audionya belum didukung). '
+                . 'Ganti dengan versi lain, mis. ekspor ulang ke MP4 (H.264) lalu unggah lagi.');
+        }
+        if (!$fixed) {
+            break;
+        }
+        $fixNote = ' · format ' . count($fixed) . ' footage diperbaiki';
+        [$inputs, $graph] = mproj_graph($p, $clips, $bW, $bH, $fps, (array) ($job['overlays'] ?? []), (array) ($job['music'] ?? []),
+            (array) ($job['pips'] ?? []), (array) ($job['tracks'] ?? []));
     }
     if (!$ok) {
         throw new RuntimeException('Gagal merender: ' . $err);
     }
-    $note = "{$W}×{$H} · " . count($clips) . ' footage';
+    $note = "{$W}×{$H} · " . count($clips) . ' footage' . $fixNote;
     if ($upscale) {
         $note .= ' · ' . mproj_upscale($id, $base, "$tmpDir/out.mp4", $bW, $bH, $W, $H, $fps, $mbps, $total, $cancelFlag);
     }

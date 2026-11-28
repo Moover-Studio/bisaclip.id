@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bungkus library editing BisaClip (musik, sound effect, preset editing, preset brand, aset transisi kertas robek,
+# Bungkus library editing BisaClip (musik, sound effect, preset editing, preset brand, Brand kit, aset transisi kertas robek,
 # dan gambar yang dipakai preset) jadi satu file, untuk dipasang di Mac lain lewat install/setup-mac.sh.
 # Video, room, project & hasil render TIDAK ikut (Mac baru mulai dari kosong).
 #
@@ -41,6 +41,13 @@ add storage/paper_v1
 # Gambar / logo / grafik yang dipakai preset editing (ada di folder media proyek)
 if [[ -f storage/presets.json ]]; then
   grep -oE '[0-9a-f]{40}\.(png|jpe?g|webp|gif|mp4|mov|webm)' storage/presets.json | sort -u | while read -r f; do
+    [[ -f "previews/overlays/$f" ]] && echo "previews/overlays/$f" >> "$LIST"
+  done
+fi
+# Brand kit (akun berisi logo & template headline tim): daftar & gambar
+add storage/brandkit.json
+if [[ -f storage/brandkit.json ]]; then
+  grep -oE '[0-9a-f]{40}\.(png|jpe?g|webp)' storage/brandkit.json | sort -u | while read -r f; do
     [[ -f "previews/overlays/$f" ]] && echo "previews/overlays/$f" >> "$LIST"
   done
 fi

@@ -5,6 +5,7 @@ require_local();
 ensure_dirs();
 require_once __DIR__ . '/subtitles.php';
 require_once __DIR__ . '/editor_lib.php'; // TRANSITION_PRESETS
+require_once __DIR__ . '/brandkit_lib.php';
 $pid = (string) ($_GET['id'] ?? '');
 ?>
 <!doctype html>
@@ -385,6 +386,7 @@ $pid = (string) ($_GET['id'] ?? '');
 </div>
 
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
+<?= brandkit_script() ?>
 <script src="assets/gfx.js?v=<?= filemtime(__DIR__ . '/assets/gfx.js') ?>"></script>
 <script>
 const PID = <?= json_encode($pid) ?>;
@@ -1094,7 +1096,7 @@ const gfxThumbs = {};
 async function ensureGfxThumbs() {
   for (const [k, t] of Object.entries(GFX)) {
     if (gfxThumbs[k]) continue;
-    gfxThumbs[k] = (await gfxCanvas({ type: k, ...t, fill: false }, 0.4)).toDataURL('image/png');
+    gfxThumbs[k] = (await gfxCanvas({ type: k, ...t, fill: false, thumb: true }, 0.4)).toDataURL('image/png');
     document.querySelectorAll(`[data-gthumb="${k}"]`).forEach(el => { el.innerHTML = `<img src="${gfxThumbs[k]}" alt="">`; });
   }
 }
@@ -1102,9 +1104,11 @@ const gthumb = k => `<span data-gthumb="${k}">${gfxThumbs[k] ? `<img src="${gfxT
 function renderLeft() {
   const tile = ([k, t]) => `<button class="gt" data-gfx-add="${k}" title="${esc(t.cat)} · ${esc(t.name)}">${gthumb(k)}</button>`;
   $('g-text').innerHTML = Object.entries(GFX).filter(([, t]) => t.cat === 'Teks hook').map(tile).join('');
-  const cats = [...new Set(Object.values(GFX).map(g => g.cat))].filter(c => c !== 'Teks hook');
+  const shown = Object.entries(GFX).filter(([, t]) => !t.hidden);
+  const cats = [...new Set([...shown.filter(([, g]) => g.kitCat).map(([, g]) => g.cat), ...shown.map(([, g]) => g.cat)])].filter(c => c !== 'Teks hook');
   $('g-gfx').innerHTML = cats.map(c => `<div class="sec">${esc(c)}</div><div class="gl${c === 'Banner judul' || c === 'Kartu kutipan' ? ' one' : ''}">`
-    + Object.entries(GFX).filter(([, t]) => t.cat === c).map(tile).join('') + '</div>').join('');
+    + shown.filter(([, t]) => t.cat === c).map(tile).join('') + '</div>').join('')
+    + (shown.some(([, t]) => t.kit) ? '' : '<div class="sec">Brand kit</div><a class="hint" href="brandkit.php" target="_blank" style="display:block;padding:0 4px">+ Pasang template headline dari tim desain di Brand kit</a>');
   renderTrGrid();
   markGfxTiles();
   ensureGfxThumbs();
@@ -1156,11 +1160,12 @@ function switchGfx(o, type) {
   const keepText = g.text && g.text !== old.text, keepLabel = g.label && g.label !== old.label;
   o.gfx = { ...g, type, c1: t.c1, c2: t.c2, c3: t.c3, c4: t.c4 || '', c5: t.c5 || '',
     text: keepText ? g.text : t.text, label: t.noLabel ? '' : keepLabel ? g.label : t.label, ext: 0 };
-  if (!!old.full !== !!t.full) { Object.assign(o, defaultBox(t)); o.gfx.fill = !!t.full; }
+  if (!!old.full !== !!t.full || old.kit || t.kit) { Object.assign(o, defaultBox(t)); o.gfx.fill = !!t.full; }
   scheduleGfx(o, true);
 }
 function defaultBox(pre) {
   const [rw, rh] = RATIO_WH[P.ratio] || [9, 16], a = rw / rh;
+  if (pre.kit) return { ...pre.kit.place };   // template tim: posisi & ukuran dari Brand kit
   return { x: 0.5, y: pre.full ? 0.82 : 0.28, w: pre.full ? 1 : a > 1.2 ? 0.48 : a > 0.9 ? 0.7 : 0.84 };
 }
 function markGfxTiles() {
@@ -1529,10 +1534,10 @@ function renderProps() {
     const a = { ...ANIM_NONE, ...(o.anim || {}) };
     const animSec = (ph, title) => `<div class="lbl">${title}</div><div class="anims">${ANIMS.map(([k, n]) => `<button class="${a[ph] === k ? 'on' : ''}" data-anim="${ph}" data-v="${k}">${n}</button>`).join('')}</div>
       ${a[ph] !== 'none' ? rng('d' + ph, (+a['d' + ph]).toFixed(2), 0.1, 1.5, 0.05, 's', 'ui-dur', 'Durasi animasi') : ''}`;
-    setHTML($('props'), `<div class="gpick">${Object.entries(GFX).filter(([, t]) => t.cat === pre.cat).map(([k, t]) => `<button data-gtype="${k}" class="${k === g.type ? 'on' : ''}" title="${esc(t.name)}">${gthumb(k)}<span>${esc(t.name)}</span></button>`).join('')}</div>
-      ${pre.noLabel ? '' : `<div class="lbl">${hi('ui-label')}Label<span class="cnt">${g.label.length}/40</span></div><input class="fld" data-g="label" value="${esc(g.label)}" maxlength="40" spellcheck="false">
-        ${rng('ls', g.ls ?? 100, 60, 200, 5, '%', 'ui-label', 'Ukuran label')}`}
-      <div class="lbl">${hi('ui-text')}${hook ? 'Teks hook' : 'Judul'}<span class="cnt">${g.text.length}/200</span></div><textarea class="fld" data-g="text" rows="3" maxlength="200" spellcheck="false">${esc(g.text)}</textarea>
+    setHTML($('props'), `<div class="gpick">${Object.entries(GFX).filter(([k, t]) => t.cat === pre.cat && (!t.hidden || k === g.type)).map(([k, t]) => `<button data-gtype="${k}" class="${k === g.type ? 'on' : ''}" title="${esc(t.name)}">${gthumb(k)}<span>${esc(t.name)}</span></button>`).join('')}</div>
+      ${pre.noLabel ? '' : `<div class="lbl">${hi('ui-label')}${esc(pre.kit ? pre.labelName : 'Label')}<span class="cnt">${(g.label || '').length}/40</span></div><input class="fld" data-g="label" value="${esc(g.label || '')}" maxlength="40" spellcheck="false">
+        ${rng('ls', g.ls ?? 100, 60, 200, 5, '%', 'ui-label', 'Ukuran ' + (pre.kit ? pre.labelName.toLowerCase() : 'label'))}`}
+      <div class="lbl">${hi('ui-text')}${pre.kit ? esc(pre.textName) : hook ? 'Teks hook' : 'Judul'}<span class="cnt">${g.text.length}/200</span></div><textarea class="fld" data-g="text" rows="3" maxlength="200" spellcheck="false">${esc(g.text)}</textarea>
       ${pre.rich ? '<div class="hint">Apit kata dengan <b>*tanda bintang*</b> untuk warna sorotan, mis. *sahabat sendiri*. Label = baris sumber di bawah.</div>' : ''}
       <div class="trow"><div class="seg c4" style="padding:2px">${[['', 'Rata bawaan', 'reset'], ['left', 'Rata kiri', 'al-left'], ['center', 'Rata tengah', 'al-center'], ['right', 'Rata kanan', 'al-right']].map(([v, t, i]) =>
           `<button data-gal="${v}" class="${(g.ta || '') === v ? 'on' : ''}" title="${t}">${hi(i)}</button>`).join('')}</div>
@@ -1540,7 +1545,7 @@ function renderProps() {
           `<option value="${v}" ${(g.tw || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>${hi('chev')}</label></div>
       ${rng('ts', g.ts ?? 100, 60, 160, 5, '%', 'ui-tsize', 'Ukuran teks')}
       ${rng('lh', g.lh ?? 100, 70, 160, 5, '%', 'ui-lheight', 'Jarak baris')}
-      <div class="lbl">${hi('ui-color')}Warna</div><div class="colrs">${cn[0] ? col('c1', cn[0]) : ''}${cn[1] ? col('c2', cn[1]) : ''}${cn[2] ? col('c3', cn[2]) : ''}${cn[3] && !pre.noLabel ? col('c4', cn[3]) + col('c5', cn[4]) : ''}</div>
+      <div class="lbl">${hi('ui-color')}Warna</div><div class="colrs">${pre.kit ? col('c3', pre.textName) + (pre.noLabel ? '' : col('c5', pre.labelName)) : ''}${pre.kit ? '' : cn[0] ? col('c1', cn[0]) : ''}${cn[1] ? col('c2', cn[1]) : ''}${cn[2] ? col('c3', cn[2]) : ''}${cn[3] && !pre.noLabel ? col('c4', cn[3]) + col('c5', cn[4]) : ''}</div>
       <div class="lbl">Tampil</div><div class="row2">${num('s', o.s, 'Mulai')}${num('e', o.e, 'Selesai')}</div>
       ${pre.full ? `<label class="chk"><input type="checkbox" data-gfill ${g.fill !== false ? 'checked' : ''}> Pita sampai bawah layar</label>`
         : `<div class="lbl">Ukuran</div>${rng('w', Math.round(o.w * 100), 30, 100, 1, '%', 'ui-width', 'Ukuran')}`}

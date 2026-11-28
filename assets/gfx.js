@@ -46,6 +46,18 @@ const GFX = {
   minimal: { cat: 'Grafik news', name: 'Minimal', label: 'TERKINI', text: 'Pemerintah Umumkan Kebijakan Baru untuk Pekerja Muda',
     c1: '#2F7BF0', c2: '#0E131B', c3: '#FFFFFF', cn: ['Aksen', 'Kotak', 'Teks'] },
 };
+// Template tim dari Brand kit (window.BRAND_KIT disisipkan halaman sebelum file ini): tipe kit_<id>, lihat kitCanvas()
+// Kategori = nama akun Brand kit (mis. "Sinema Update"); kitCat menandai kategori template tim
+const KIT = (typeof window !== 'undefined' && window.BRAND_KIT) || { kits: [], kits_all: [], items: [] };
+const kitName = id => (KIT.kits_all || KIT.kits || []).find(k => k.id === id)?.name || 'Brand kit';
+for (const K of KIT.items || []) {
+  if (K.kind !== 'headline') continue;
+  const s1 = K.slots.find(s => s.src === 'text'), s2 = K.slots.find(s => s.src === 'label');
+  GFX['kit_' + K.id] = { cat: kitName(K.kit), kitCat: true, name: K.name, kit: K, hidden: !!K.deleted || !(KIT.kits || []).some(k => k.id === K.kit),
+    text: s1?.sample || 'Headline hook kamu di sini', label: s2?.sample || '', noLabel: !s2,
+    textName: s1?.name || 'Headline', labelName: s2?.name || 'Label',
+    c1: '#FFFFFF', c2: '#FFFFFF', c3: s1?.color || '#FFFFFF', ...(s2 ? { c4: s2.color, c5: s2.color } : {}), cn: [] };
+}
 const GFX_W = 900;  // lebar desain grafik (px pada layar 1080)
 const gfxFont = (st, sz) => `${st} ${sz}px "Clip Montserrat", "Arial Black", sans-serif`;
 function wrapText(g, text, maxW) {
@@ -96,6 +108,7 @@ function gfxTitleFont(p) {
   return f ? { fam: f.family, wf: f.wf, ws: f.w || [] } : null;
 }
 async function gfxCanvas(p, scale = 2) {
+  if (GFX[p.type]?.kit) return kitCanvas(p, scale);
   await Promise.all(['800', 'italic 800', '900', '700'].map(w => document.fonts.load(`${w} 40px "Clip Montserrat"`).catch(() => {})));
   const TF = gfxTitleFont(p), tw = p.tw && (!TF || TF.ws.includes(+p.tw)) ? p.tw : '';
   if (tw) await document.fonts.load(`${tw} 40px "${TF ? TF.wf : 'ClipW Montserrat'}"`).catch(() => {});
@@ -292,4 +305,97 @@ async function gfxCanvas(p, scale = 2) {
     g.restore();
   }
   return cv2;
+}
+
+/* ---------- Template tim (Brand kit): gambar desain + kotak teks, teks mengecil otomatis supaya muat di kotaknya ---------- */
+const kitImgs = new Map();
+function kitImage(file) {
+  if (!kitImgs.has(file)) kitImgs.set(file, new Promise((res, rej) => {
+    const im = new Image();
+    im.onload = () => res(im);
+    im.onerror = () => { kitImgs.delete(file); rej(new Error('Gambar template tidak ditemukan.')); };
+    im.src = 'previews/overlays/' + file;
+  }));
+  return kitImgs.get(file);
+}
+// Font kotak teks: '' = Montserrat, atau kunci font subtitle (butuh FONTS di halaman)
+async function kitFont(key, weight) {
+  const F = key && typeof FONTS !== 'undefined' ? FONTS.find(x => x.k === key) : null;
+  const ws = F ? F.w || [] : [400, 500, 600, 700, 800, 900];
+  const w = weight && ws.includes(+weight) ? weight : '';
+  const wf = F ? F.wf : 'ClipW Montserrat', fam = F ? F.family : 'Clip Montserrat';
+  if (w) await document.fonts.load(`${w} 40px "${wf}"`).catch(() => {});
+  else await document.fonts.load(F ? `40px "${fam}"` : `800 40px "${fam}"`).catch(() => {});
+  return w ? sz => `${w} ${sz}px "${wf}", "${fam}", sans-serif` : F ? sz => `${sz}px "${fam}", sans-serif` : sz => `800 ${sz}px "${fam}", sans-serif`;
+}
+// Satu kotak teks di koordinat gambar desain. o: { text, font(sz), size, lh, color, hi, align, valign, shadow }
+function kitDrawSlot(g, box, o) {
+  let size = o.size, lines;
+  const fits = () => {
+    g.font = o.font(size);
+    lines = richLines(g, o.text, box.w);
+    const wide = Math.max(...lines.map(l => g.measureText(l.map(w => w.w).join(' ')).width));
+    return wide <= box.w + 0.5 && size * (1 + o.lh * (lines.length - 1)) <= box.h + 0.5;
+  };
+  while (!fits() && size > o.size * 0.25) size = Math.max(o.size * 0.25, size * 0.94);
+  const L = size * o.lh, blockH = size + L * (lines.length - 1);
+  const top = o.valign === 'top' ? box.y : o.valign === 'bottom' ? box.y + box.h - blockH : box.y + (box.h - blockH) / 2;
+  const ax = o.align === 'center' ? box.x + box.w / 2 : o.align === 'right' ? box.x + box.w : box.x;
+  g.save();
+  g.font = o.font(size); g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  if (o.shadow) { g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = size * 0.18; g.shadowOffsetY = size * 0.05; }
+  const sp = g.measureText(' ').width;
+  lines.forEach((l, i) => {
+    const widths = l.map(w => g.measureText(w.w).width), total = widths.reduce((a, b) => a + b, 0) + sp * (l.length - 1);
+    let x = o.align === 'center' ? ax - total / 2 : o.align === 'right' ? ax - total : ax;
+    const y = top + i * L + size * 0.8;
+    l.forEach((w, j) => {
+      let rx = x;
+      for (const r of w.runs) { g.fillStyle = r.hi ? o.hi : o.color; g.fillText(r.t, rx, y); rx += g.measureText(r.t).width; }
+      x += widths[j] + sp;
+    });
+  });
+  g.restore();
+}
+// Kanvas template tim. Ukuran = ukuran tampil di video 1080 (skala > 1 tidak menambah detail karena video 1080 piksel).
+// K boleh diberikan langsung (pratinjau di halaman Brand kit); p = parameter grafik (text, label, c3, c5, hc, ts, ls, lh, tf, tw, ta)
+async function kitCanvas(p, scale = 1, K = GFX[p.type]?.kit) {
+  if (!K) return document.createElement('canvas');
+  const im = await kitImage(K.file);
+  const iw = K.iw || im.naturalWidth, ih = K.ih || im.naturalHeight;
+  const f = 1080 * (K.place?.w || 1) / iw * Math.min(scale, 1);
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(iw * f)); c.height = Math.max(1, Math.round(ih * f));
+  const g = c.getContext('2d');
+  g.drawImage(im, 0, 0, c.width, c.height);
+  g.scale(f, f);
+  for (const s of K.slots || []) {
+    const main = s.src === 'text';
+    let text = String((main ? p.text : p.label) ?? '').trim();
+    if (!text) continue;
+    if (s.upper) text = text.toUpperCase();
+    const font = await kitFont(main && p.tf ? p.tf : s.font, main && p.tw ? p.tw : s.weight);
+    const k = Math.max(0.4, Math.min(2, ((main ? p.ts : p.ls) ?? 100) / 100));
+    // Padding kiri-kanan: teks dibungkus & diratakan di dalam kotak dikurangi jarak tepi (maks. 45% lebar per sisi)
+    const pad = Math.min(s.pad || 0, s.w * iw * 0.45);
+    kitDrawSlot(g, { x: s.x * iw + pad, y: s.y * ih, w: s.w * iw - pad * 2, h: s.h * ih }, {
+      text, font, size: s.size * k, lh: s.lh * (main ? Math.max(0.7, Math.min(1.6, (p.lh ?? 100) / 100)) : 1),
+      color: (main ? p.c3 : p.c5) || s.color, hi: p.hc || s.hc || '#FFD43B',
+      align: (main && p.ta) || s.align, valign: s.valign, shadow: s.shadow,
+    });
+  }
+  return p.thumb ? kitCrop(c) : c;
+}
+// Gambar kecil (pilihan template): bagian transparan di tepi dipotong supaya desainnya terlihat jelas
+function kitCrop(c) {
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 24) {
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (x1 < 0) return c;
+  const o = document.createElement('canvas');
+  o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
+  o.getContext('2d').drawImage(c, x0, y0, o.width, o.height, 0, 0, o.width, o.height);
+  return o;
 }
