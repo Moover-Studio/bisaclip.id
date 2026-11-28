@@ -45,7 +45,7 @@ bash install/update-mac.sh
 
 Skrip ini mengambil kode terbaru dari GitHub (lewat git kalau folder hasil `git clone`, atau unduh ZIP kalau tidak),
 lalu mengganti **kode saja**. Folder `storage/`, `previews/`, `downloads/` & `avatars/` tidak disentuh.
-Sebelum update, preset & pengaturan dicadangkan ke `~/BisaClip-backup/`. Kebutuhan baru (kalau ada) ikut dipasang otomatis.
+Sebelum update, preset & pengaturan dicadangkan ke `~/BisaClip-backup/`. Kebutuhan baru (kalau ada) ikut dipasang otomatis, dan semua tool (yt-dlp, ffmpeg, deno, whisper, Python, paket OpenCV) diperbarui ke versi terbaru. Jadi kalau YouTube error, cukup jalankan perintah ini sekali.
 
 Kalau terlanjur install pakai ZIP di folder lain, jalankan skrip ini dari folder yang sedang dipakai (yang berisi data kamu).
 

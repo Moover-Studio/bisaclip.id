@@ -8,6 +8,7 @@
 #   downloads/  video unduhan        avatars/   foto
 # Brand kit tim (folder brandkit/, dibagikan lewat install/publish-brandkit.sh) digabung: akun & template baru ditambahkan.
 # Sebelum update, daftar & pengaturan penting (file .json dan .key) dicadangkan ke ~/BisaClip-backup/.
+# Setelah kode diperbarui, semua tool (yt-dlp, ffmpeg, deno, whisper, Python + paket OpenCV) ikut di-upgrade ke versi terbaru.
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -54,6 +55,33 @@ ok "Kode aplikasi diperbarui"
 # ---------- 3. Pasang kebutuhan baru (kalau ada) & cek ----------
 say "Memeriksa kebutuhan aplikasi…"
 bash install/setup-mac.sh --no-library
+
+# ---------- 3b. Perbarui semua tool ke versi terbaru ----------
+# yt-dlp terutama harus selalu terbaru: YouTube sering berubah, versi lama cepat kena error / blokir "not a bot".
+# Gagal di langkah ini tidak menghentikan update (tool versi lama tetap bisa dipakai).
+say "Memperbarui tool (yt-dlp, ffmpeg, deno, whisper, python)…"
+eval "$(/opt/homebrew/bin/brew shellenv)"
+TOOLS=(yt-dlp deno ffmpeg ffmpeg-full whisper-cpp python@3.15)
+brew update --quiet >/dev/null 2>&1 || printf '    ! brew update gagal (internet?), memakai daftar versi terakhir\n'
+OUT="$(brew outdated --formula --quiet "${TOOLS[@]}" 2>/dev/null || true)"
+if [[ -n "$OUT" ]]; then
+  # shellcheck disable=SC2086
+  brew upgrade --formula $OUT && ok "Diperbarui: $(echo $OUT)" || printf '    ! Sebagian tool gagal diperbarui, coba lagi nanti: brew upgrade %s\n' "$(echo $OUT)"
+else
+  ok "Semua tool sudah versi terbaru"
+fi
+ok "yt-dlp $(/opt/homebrew/bin/yt-dlp --version 2>/dev/null || echo '?')"
+# Cache yt-dlp (kode pemutar YouTube) dibuang supaya versi baru mulai bersih
+rm -rf storage/cache/yt-dlp 2>/dev/null || true
+
+# Paket Python (deteksi wajah & transisi)
+if [[ -x storage/venv/bin/pip ]]; then
+  if storage/venv/bin/pip install -q --upgrade pip opencv-python-headless numpy fonttools >/dev/null 2>&1; then
+    ok "Paket Python diperbarui (OpenCV $(storage/venv/bin/python -c 'import cv2;print(cv2.__version__)' 2>/dev/null || echo '?'))"
+  else
+    printf '    ! Paket Python gagal diperbarui (versi lama tetap dipakai)\n'
+  fi
+fi
 
 # ---------- 4. Brand kit tim (folder brandkit/ dari install/publish-brandkit.sh) ----------
 if [[ -f brandkit/brandkit.json ]]; then
