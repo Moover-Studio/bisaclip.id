@@ -120,14 +120,25 @@ foreach (SUB_FONT_LIST as $k => [$label, $cat]) {
   .stage { position: relative; height: min(calc(100vh - 80px), 860px); aspect-ratio: 9 / 16; border-radius: 14px; overflow: hidden; touch-action: none; user-select: none;
     box-shadow: 0 0 0 1px var(--border-strong), 0 20px 50px rgba(0, 0, 0, .5); }
   .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .stage .itembox { position: absolute; cursor: move; outline: 1px dashed rgba(255, 255, 255, .35); }
+  /* Penanda hanya di lapisan terpilih; lapisan lain tak terlihat, samar saat disorot */
+  .stage .itembox { position: absolute; cursor: move; outline: 1px dashed transparent; }
+  .stage .itembox:hover { outline-color: rgba(255, 255, 255, .45); }
   .stage .itembox.on { outline: 2px solid #5B9BFF; }
-  .stage .itembox.lg:not(.on) { outline-color: rgba(255, 212, 59, .6); }
+  .stage .itembox.on, .stage .slot.on { z-index: 2; }   /* lapisan terpilih selalu di depan supaya bisa digeser */
+  .stage .itembox.part.hid.on { background: repeating-linear-gradient(45deg, rgba(255, 107, 107, .18) 0 6px, transparent 6px 12px); }
+  .stage .itembox:not(.on) .tg, .stage .itembox:not(.on) .re, .stage .itembox:not(.on) .rb { display: none; }
+  .stage .re, .stage .rb { position: absolute; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid #5B9BFF; }
+  .stage .re { right: -7px; top: calc(50% - 6px); cursor: ew-resize; }
+  .stage .rb { bottom: -7px; left: calc(50% - 6px); cursor: ns-resize; }
+  .stage .cutbox { position: absolute; border: 2px dashed #FFD43B; background: rgba(255, 212, 59, .12); pointer-events: none; }
+  .stage.cutting, .stage.cutting * { cursor: crosshair !important; }
   .stage .itembox .tg { position: absolute; left: 0; top: -20px; padding: 1px 7px; border-radius: 6px 6px 6px 0; background: rgba(20, 24, 30, .85); color: #fff; font-size: 10.5px; font-weight: 700; white-space: nowrap; pointer-events: none; }
   .stage .itembox.on .tg { background: #5B9BFF; }
   .stage .itembox:not(.on) .rs { display: none; }
   .stage .itembox .rs { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; border-radius: 4px; background: #fff; border: 2px solid #5B9BFF; cursor: nwse-resize; }
-  .stage .slot { position: absolute; cursor: move; border: 2px dashed rgba(255, 255, 255, .7); border-radius: 4px; background: rgba(91, 155, 255, .08); }
+  .stage .slot { position: absolute; cursor: move; border: 2px dashed transparent; border-radius: 4px; }
+  .stage .slot:not(.on):hover { border-color: rgba(255, 255, 255, .45); }
+  .stage .slot:not(.on) .tg, .stage .slot:not(.on) .rs, .stage .slot:not(.on) .pd { display: none; }
   .stage .slot.on { border: 2px solid #5B9BFF; background: rgba(91, 155, 255, .14); }
   .stage .slot .tg { position: absolute; left: -2px; top: -22px; padding: 2px 7px; border-radius: 6px 6px 6px 0; background: #5B9BFF; color: #fff; font-size: 11px; font-weight: 700; white-space: nowrap; }
   .stage .slot:not(.on) .tg { background: rgba(20, 24, 30, .85); }
@@ -511,8 +522,8 @@ async function keyedLogo(it) {
 
 /* ---------- Editor item ---------- */
 // Template headline = frame layar penuh 9:16 dengan 3 jenis lapisan yang bebas posisinya: gambar design, logo, kotak teks.
-// layer: 'img' | 'logo' | 'text' (kotak teks ke-slotI)
-let cur = null, slotI = 0, layer = 'text', drawGen = 0;
+// layer: 'img' | 'logo' | 'text' (kotak teks ke-slotI) | 'part' (bagian design ke-partI) | null (tidak ada yang dipilih: penanda disembunyikan)
+let cur = null, slotI = 0, partI = 0, layer = 'text', cutting = false, drawGen = 0;
 const isLogo = () => cur.kind === 'logo';
 const r4 = v => Math.round(v * 1e4) / 1e4;
 // Logo bawaan untuk design: posisi & ukuran dari pengaturan logo itu sendiri (default kiri atas, area aman Reels)
@@ -542,6 +553,8 @@ async function openEditor(it) {
     if (!it.frame && it.id) it._legacy = it.id;
     toFrame(it);
     layer = 'text';
+    cutting = false;
+    it.parts ||= [];
   }
   $('ked-t').textContent = it.id ? (isLogo() ? 'Edit logo' : 'Edit template') : (isLogo() ? 'Logo baru' : 'Template baru');
   $('ked').hidden = false;
@@ -576,6 +589,9 @@ function resizeKeep(p, aspect, w) {
 const tplLogo = () => cur && !isLogo() && cur.logo?.on ? kitLogoItem(cur) : null;
 const logoAspect = L => L ? L.ih / L.iw : 0.3;
 const imgAspect = () => cur.ih / cur.iw;
+const imgH = () => cur.img.h ?? cur.img.w * 1080 * imgAspect() / 1920;   // tinggi gambar design, pecahan tinggi layar
+// Kotak gambar design di layar (px 1080x1920)
+const imgRect = () => { const I = cur.img, w = I.w * 1080, h = imgH() * 1920; return { x: I.x * 1080 - w / 2, y: I.y * 1920 - h / 2, w, h }; };
 
 const rng = (k, v, lo, hi, st, fmt) => `<div class="rrow"><input type="range" data-r="${k}" min="${lo}" max="${hi}" step="${st}" value="${v}"><output>${fmt(v)}</output></div>`;
 const colr = (k, v) => `<div class="colr"><input type="color" data-c="${k}" value="${v.toLowerCase()}"><input type="text" data-ch="${k}" value="${v}" maxlength="7" spellcheck="false"></div>`;
@@ -609,17 +625,40 @@ function side() {
     <div class="f"><div class="l">Lapisan <small>klik juga bisa langsung di pratinjau</small></div>
     <div class="slot-tabs">
       <button type="button" data-layer="img" class="${layer === 'img' ? 'on' : ''}">${ic('image')} Design</button>
-      <button type="button" data-layer="logo" class="${layer === 'logo' ? 'on' : ''}">${ic('sparkles')} Logo${it.logo?.on ? '' : ' (mati)'}</button>
+      <button type="button" data-layer="logo" class="${layer === 'logo' ? 'on' : ''}">${ic('star')} Logo${it.logo?.on ? '' : ' (mati)'}</button>
+      ${it.parts.map((x, i) => `<button type="button" data-part="${i}" class="${layer === 'part' && i === partI ? 'on' : ''}">${ic('scissors')} Bagian ${i + 1}${x.hide ? ' (disembunyikan)' : ''}</button>`).join('')}
       ${it.slots.map((x, i) => `<button type="button" data-slot="${i}" class="${layer === 'text' && i === slotI ? 'on' : ''}">${esc(x.name)}</button>`).join('')}
       ${hasLabel ? '' : `<button type="button" data-add-label>${ic('plus')} Teks tambahan</button>`}</div></div>
     <div class="hr"></div>`;
-  if (layer === 'img') {
+  if (!layer) {
+    h += `<div class="hint">Klik lapisan di pratinjau atau di atas untuk mengeditnya. Penanda hanya muncul di lapisan yang dipilih.</div>`;
+  } else if (layer === 'img') {
     h += `<div class="gt">Gambar design</div>
-      <div class="hint">Geser gambar di pratinjau, tarik pojok kanan bawahnya untuk ubah ukuran. Boleh keluar sebagian dari layar.</div>
-      <div class="f"><div class="l">Ukuran di layar</div>${rng('iw', Math.round(it.img.w * 100), 10, 200, 1, v => v + '%')}</div>
+      <div class="hint">Geser gambar di pratinjau. Pojok kanan bawah = ubah ukuran (rasio tetap), titik kanan = ubah panjang, titik bawah = ubah tinggi. Boleh keluar sebagian dari layar.</div>
+      <div class="f"><div class="l">Panjang (lebar)</div>${rng('iw', Math.round(it.img.w * 100), 5, 200, 1, v => v + '%')}</div>
+      <div class="f"><div class="l">Tinggi</div>${rng('ih', Math.round(imgH() * 100), 1, 150, 1, v => v + '%')}</div>
+      ${it.img.h != null ? `<button class="btn sm" type="button" data-ipos="ratio" style="margin-top:8px">${ic('reset')} Kembalikan rasio asli</button>` : ''}
       <div class="f"><div class="l">Posisi cepat</div><div class="pos">
         <button type="button" data-ipos="t">Atas</button><button type="button" data-ipos="c">Tengah</button><button type="button" data-ipos="b">Bawah</button>
-        <button type="button" data-ipos="h">Tengahkan ↔</button><button type="button" data-ipos="full">Penuh layar</button></div></div>`;
+        <button type="button" data-ipos="h">Tengahkan ↔</button><button type="button" data-ipos="full">Penuh layar</button></div></div>
+      <div class="hr"></div>
+      <div class="gt">Pisahkan bagian design</div>
+      <div class="hint">Untuk memindah elemen yang menyatu di gambar, mis. teks <b>Source:</b> atau logo di dalam design: klik tombol ini, lalu tarik kotak di sekitar elemennya di pratinjau. Bagian itu jadi lapisan sendiri yang bisa digeser, diubah ukurannya, atau disembunyikan.</div>
+      <button class="btn sm${cutting ? ' primary' : ''}" type="button" data-cut style="margin-top:8px">${ic('scissors')} ${cutting ? 'Tarik kotak di pratinjau… (klik untuk batal)' : 'Pisahkan bagian'}</button>`;
+  } else if (layer === 'part') {
+    const P = it.parts[partI];
+    h += `<div class="gt">Bagian ${partI + 1}</div>
+      <div class="hint">Geser bagian ini ke mana saja. Pojok = ubah ukuran (rasio tetap), titik kanan / bawah = ubah panjang / tinggi.</div>
+      <div class="f"><div class="l">Panjang (lebar)</div>${rng('qw', Math.round(P.w * 1000) / 10, 0.5, 150, 0.5, v => v + '%')}</div>
+      <div class="f"><div class="l">Tinggi</div>${rng('qh', Math.round(P.h * 1000) / 10, 0.5, 100, 0.5, v => v + '%')}</div>
+      <label class="chk"><input type="checkbox" data-q-hide ${P.hide ? 'checked' : ''}> Sembunyikan (hapus bagian ini dari design)</label>
+      <label class="chk"><input type="checkbox" data-q-fill ${P.fill ? 'checked' : ''}> Isi bekas area dengan warna sekitarnya</label>
+      <div class="hint">Matikan kalau bekas area malah terlihat aneh (mis. latar bermotif); bekas area lalu jadi transparan.</div>
+      <label class="chk"><input type="checkbox" data-q-key ${P.key ? 'checked' : ''}> Hapus latar bagian ini (sisakan teks / logonya saja)</label>
+      ${P.key ? `<div class="f"><div class="l">Toleransi warna latar</div>${rng('qk', P.key, 2, 100, 1, v => v)}</div>
+        <div class="hint">Naikkan kalau masih ada sisa latar, turunkan kalau teks / logonya ikut terhapus.</div>` : ''}
+      <div class="f"><div class="pos" style="grid-template-columns:1fr 1fr"><button type="button" data-q="h">Tengahkan ↔</button><button type="button" data-q="home">Kembali ke posisi asal</button></div></div>
+      <button class="btn sm danger" type="button" data-q="merge" style="margin-top:12px">${ic('merge')} Gabungkan kembali ke design</button>`;
   } else if (layer === 'logo') {
     const lg = it.logo;
     h += `<div class="gt">Logo di design ini</div>`;
@@ -655,12 +694,14 @@ function side() {
       ${s.src === 'label' ? `<button class="btn sm danger" type="button" data-rm-label style="margin-top:14px">${ic('trash')} Hapus kotak ini</button>` : ''}`;
   }
   $('ked-b').innerHTML = h;
-  $('stage-note').textContent = 'Klik & geser lapisan · tarik pojok = ubah ukuran · panah = geser halus';
+  $('stage-note').textContent = cutting ? 'Tarik kotak di sekitar bagian design yang mau dipisah' : 'Klik & geser lapisan · tarik titik = ubah ukuran · panah = geser halus';
+  $('stage').classList.toggle('cutting', cutting);
 }
 function pick(l, i) {
-  const changed = l !== layer || (l === 'text' && i !== slotI);
+  const changed = l !== layer || (l === 'text' && i !== slotI) || (l === 'part' && i !== partI);
   layer = l;
   if (l === 'text') slotI = i;
+  if (l === 'part') partI = i;
   if (changed) side();
 }
 
@@ -670,11 +711,17 @@ $('ked-b').addEventListener('input', async e => {
   else if (t.dataset.s && t.tagName !== 'SELECT') { s[t.dataset.s] = t.value; if (t.dataset.s === 'name') document.querySelector(`[data-slot="${slotI}"]`).textContent = t.value || '…'; }
   else if (t.dataset.r) {
     const v = +t.value, r = t.dataset.r;
-    t.nextElementSibling.textContent = { pw: v + '%', op: v + '%', iw: v + '%', lw: v + '%', lop: v + '%', lh: v.toFixed(2), pad: v + ' px' }[r] ?? v;
+    t.nextElementSibling.textContent = { pw: v + '%', op: v + '%', iw: v + '%', ih: v + '%', qw: v + '%', qh: v + '%', lw: v + '%', lop: v + '%', lh: v.toFixed(2), pad: v + ' px' }[r] ?? v;
     if (r === 'pw') resizeKeep(cur.place, (cur._h || cur.ih) / (cur._w || cur.iw), v / 100);   // ukuran logo (item logo)
     else if (r === 'op') cur.opacity = v;
     else if (r === 'tol') { cur._tol = v; await syncLogoSize(); }
-    else if (r === 'iw') cur.img.w = v / 100;                                              // gambar design: dari titik tengah
+    else if (r === 'iw' || r === 'ih') {
+      // Panjang & tinggi gambar design diatur terpisah (rasio dilepas), dari titik tengah
+      cur.img.h = r4(imgH());
+      cur.img[r === 'iw' ? 'w' : 'h'] = v / 100;
+    } else if (r === 'qw') cur.parts[partI].w = v / 100;
+    else if (r === 'qh') cur.parts[partI].h = v / 100;
+    else if (r === 'qk') cur.parts[partI].key = v;
     else if (r === 'lw') resizeKeep(cur.logo, logoAspect(tplLogo()), v / 100);
     else if (r === 'lop') cur.logo.opacity = v;
     else s[r] = v;
@@ -694,6 +741,9 @@ $('ked-b').addEventListener('change', async e => {
   } else if (t.dataset.sb) s[t.dataset.sb] = t.checked;
   else if (t.matches('[data-key]')) { cur._key = t.checked; await syncLogoSize(); if (!cur.id) logoPos(cur, 'tl'); side(); }
   else if (t.matches('[data-lg-on]')) { cur.logo.on = t.checked; side(); }
+  else if (t.matches('[data-q-hide]')) { cur.parts[partI].hide = t.checked; side(); }
+  else if (t.matches('[data-q-fill]')) cur.parts[partI].fill = t.checked;
+  else if (t.matches('[data-q-key]')) { cur.parts[partI].key = t.checked ? 24 : 0; side(); }
   else if (t.matches('[data-lg-id]')) {
     // Logo lain: ukuran & posisi bawaan ikut pengaturan logo itu
     const L = live('logo', cur.kit).find(x => x.id === t.value);
@@ -712,6 +762,15 @@ $('ked-b').addEventListener('click', e => {
     else cur.slots[slotI][k] = b.dataset.v;
     b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
   } else if (b.dataset.slot != null) pick('text', +b.dataset.slot);
+  else if (b.dataset.part != null) pick('part', +b.dataset.part);
+  else if (b.matches('[data-cut]')) { cutting = !cutting; side(); }
+  else if (b.dataset.q) {
+    const P = cur.parts[partI], v = b.dataset.q;
+    if (v === 'h') P.x = 0.5;
+    else if (v === 'home') Object.assign(P, partHome(P));
+    else { cur.parts.splice(partI, 1); layer = 'img'; }
+    side();
+  }
   else if (b.dataset.layer) pick(b.dataset.layer);
   else if (b.matches('[data-add-label]')) {
     const m = cur.slots[0], y = Math.min(0.92, m.y + m.h + 0.01);
@@ -722,8 +781,9 @@ $('ked-b').addEventListener('click', e => {
   else if (b.dataset.pos) logoPos(cur, b.dataset.pos);
   else if (b.dataset.lpos) placeAt(cur.logo, logoAspect(tplLogo()), b.dataset.lpos);
   else if (b.dataset.ipos) {
-    const I = cur.img, hh = I.w * 1080 * imgAspect() / 1920, v = b.dataset.ipos;
-    if (v === 'full') Object.assign(I, { x: 0.5, y: 0.5, w: 1 });
+    const I = cur.img, hh = imgH(), v = b.dataset.ipos;
+    if (v === 'full') { Object.assign(I, { x: 0.5, y: 0.5, w: 1 }); delete I.h; }
+    else if (v === 'ratio') delete I.h;
     else if (v === 'h') I.x = 0.5;
     else I.y = r4(v === 't' ? hh / 2 : v === 'b' ? 1 - hh / 2 : 0.5);
     side();
@@ -733,7 +793,7 @@ $('ked-b').addEventListener('click', e => {
     else if (v === 'fw') { s.x = 0.06; s.w = 0.88; }
     else {
       // Kotak teks = area gambar design (dipotong ke layar)
-      const I = cur.img, w = I.w, hh = w * 1080 * imgAspect() / 1920;
+      const I = cur.img, w = I.w, hh = imgH();
       s.x = r4(Math.max(0, I.x - w / 2)); s.y = r4(Math.max(0, I.y - hh / 2));
       s.w = r4(Math.min(1, I.x + w / 2) - s.x); s.h = r4(Math.min(1, I.y + hh / 2) - s.y);
     }
@@ -741,7 +801,14 @@ $('ked-b').addEventListener('click', e => {
   draw();
 });
 
-// Pratinjau 1080x1920: latar contoh video + template persis seperti di clip; kotak interaksi tiap lapisan di atasnya
+// Posisi asal bagian design di layar (tempat area itu di gambar design sekarang)
+function partHome(P) {
+  const R = imgRect();
+  return { x: r4((R.x + (P.sx + P.sw / 2) * R.w) / 1080), y: r4((R.y + (P.sy + P.sh / 2) * R.h) / 1920), w: r4(P.sw * R.w / 1080), h: r4(P.sh * R.h / 1920) };
+}
+
+// Pratinjau 1080x1920: latar contoh video + template persis seperti di clip; kotak interaksi tiap lapisan di atasnya.
+// Penanda (garis, label, titik ubah ukuran) hanya terlihat di lapisan yang dipilih; lainnya samar saat disorot kursor.
 async function draw() {
   if (!cur) return;
   const gen = ++drawGen, st = $('stage'), W = st.clientWidth, H = st.clientHeight, dpr = devicePixelRatio || 1, cv = $('cv');
@@ -755,59 +822,92 @@ async function draw() {
   g.fillStyle = bg; g.fillRect(0, 0, cv.width, cv.height);
   g.fillStyle = 'rgba(255,255,255,.07)'; g.font = `700 ${70 * k}px "Clip Montserrat", sans-serif`; g.textAlign = 'center';
   g.fillText('VIDEO CLIP', cv.width / 2, cv.height * 0.32);
-  const s = W / 1080, box = (cls, drag, x, y, w, h, extra = '') =>
-    `<div class="${cls}" data-drag="${drag}" style="left:${x * s}px;top:${y * s}px;width:${w * s}px;height:${h * s}px">${extra}<span class="rs" data-rs></span></div>`;
+  // handles: 'c' = pojok saja (rasio tetap), 'ces' = pojok + titik kanan (panjang) + titik bawah (tinggi), 'free' = pojok bebas
+  const s = W / 1080, box = (cls, attrs, x, y, w, h, tag, handles = 'c') =>
+    `<div class="${cls}" ${attrs} style="left:${x * s}px;top:${y * s}px;width:${w * s}px;height:${h * s}px">${tag ? `<span class="tg">${tag}</span>` : ''}`
+    + `<span class="rs" data-rs="${handles === 'free' ? 'f' : 'c'}"></span>${handles === 'ces' ? '<span class="re" data-rs="e"></span><span class="rb" data-rs="s"></span>' : ''}</div>`;
   let html = '';
   if (isLogo()) {
     const w = cur.place.w * 1080, h = itemH(), x = cur.place.x * 1080 - w / 2, y = cur.place.y * 1920 - h / 2;
     g.globalAlpha = (cur.opacity ?? 100) / 100;
     g.drawImage(art, x * k, y * k, w * k, h * k);
     g.globalAlpha = 1;
-    html = box('itembox on', 'item', x, y, w, h);
+    html = box('itembox on', 'data-drag="item"', x, y, w, h, '');
   } else {
     g.drawImage(art, 0, 0, cv.width, cv.height);
-    const I = cur.img, iw = I.w * 1080, ih = iw * imgAspect();
-    html += box(`itembox${layer === 'img' ? ' on' : ''}`, 'item', I.x * 1080 - iw / 2, I.y * 1920 - ih / 2, iw, ih, '<span class="tg">Design</span>');
+    const R = imgRect();
+    html += box(`itembox${layer === 'img' ? ' on' : ''}`, 'data-drag="item"', R.x, R.y, R.w, R.h, 'Design', 'ces');
+    html += cur.parts.map((P, i) => box(`itembox part${P.hide ? ' hid' : ''}${layer === 'part' && i === partI ? ' on' : ''}`, `data-drag="part" data-i="${i}"`,
+      (P.x - P.w / 2) * 1080, (P.y - P.h / 2) * 1920, P.w * 1080, P.h * 1920, 'Bagian ' + (i + 1), 'ces')).join('');
     const L = tplLogo();
     if (L) {
       const lw = cur.logo.w * 1080, lh = lw * logoAspect(L);
-      html += box(`itembox lg${layer === 'logo' ? ' on' : ''}`, 'logo', cur.logo.x * 1080 - lw / 2, cur.logo.y * 1920 - lh / 2, lw, lh, '<span class="tg">Logo</span>');
+      html += box(`itembox${layer === 'logo' ? ' on' : ''}`, 'data-drag="logo"', cur.logo.x * 1080 - lw / 2, cur.logo.y * 1920 - lh / 2, lw, lh, 'Logo');
     }
     html += cur.slots.map((sl, i) => {
       const pad = Math.min(sl.pad || 0, sl.w * 1080 * 0.45) * s;
-      return box(`slot${layer === 'text' && i === slotI ? ' on' : ''}" data-i="${i}`, 'slot', sl.x * 1080, sl.y * 1920, sl.w * 1080, sl.h * 1920,
-        `<span class="tg">${esc(sl.name)}</span>${pad ? `<span class="pd" style="left:${pad}px;right:${pad}px"></span>` : ''}`);
+      return box(`slot${layer === 'text' && i === slotI ? ' on' : ''}`, `data-drag="slot" data-i="${i}"`, sl.x * 1080, sl.y * 1920, sl.w * 1080, sl.h * 1920,
+        esc(sl.name) + '</span>' + (pad ? `<span class="pd" style="left:${pad}px;right:${pad}px">` : '<span hidden>'), 'free');
     }).join('');
   }
-  $('boxes').innerHTML = html;
+  $('boxes').innerHTML = html + '<div class="cutbox" id="cutbox" hidden></div>';
 }
 addEventListener('resize', () => draw());
 
-// Geser / ubah ukuran lapisan. Kotak {x, y, w} (titik tengah) diubah ukurannya dari pojok kanan bawah, pojok kiri atas tetap.
+// Geser / ubah ukuran lapisan. Ukuran diubah dari titik kanan / bawah / pojok kanan bawah; pojok kiri atas tetap.
 let drag = null;
-const target = kind => kind === 'logo' ? cur.logo : isLogo() ? cur.place : cur.img;
-const aspectOf = kind => kind === 'logo' ? logoAspect(tplLogo()) : isLogo() ? (cur._h || cur.ih) / (cur._w || cur.iw) : imgAspect();
-const snapC = (c, half) => Math.abs(c - 0.5) < 8 / 1080 ? 0.5 : c;   // menempel ke tengah layar
+const snapC = c => Math.abs(c - 0.5) < 8 / 1080 ? 0.5 : c;   // menempel ke tengah layar
+// Kotak {x, y, w} + tinggi oh (pecahan layar). mode 'c' = skala dengan rasio tetap, 'e' = panjang, 's' = tinggi. Hasil: tinggi baru.
+function resizeBox(p, o, oh, mode, dx, dy) {
+  const left = o.x * 1080 - o.w * 540, top = o.y * 1920 - oh * 960;
+  let w = o.w, h = oh;
+  if (mode === 'c') { const f = Math.max(0.03, (o.w * 1080 + dx) / (o.w * 1080)); w = o.w * f; h = oh * f; }
+  else if (mode === 'e') w = Math.max(0.005, o.w + dx / 1080);
+  else h = Math.max(0.003, oh + dy / 1920);
+  p.w = r4(w); p.x = r4((left + w * 540) / 1080); p.y = r4((top + h * 960) / 1920);
+  return r4(h);
+}
 $('stage').addEventListener('pointerdown', e => {
+  if (!cur) return;
+  const s = $('stage').clientWidth / 1080, sr = $('stage').getBoundingClientRect();
+  if (cutting) {
+    e.preventDefault();
+    drag = { kind: 'cut', s, x0: (e.clientX - sr.left) / s, y0: (e.clientY - sr.top) / s };
+    $('stage').setPointerCapture(e.pointerId);
+    return;
+  }
   const el = e.target.closest('[data-drag]');
-  if (!el || !cur) return;
+  if (!el) { if (!isLogo() && layer) { layer = null; side(); draw(); } return; }   // klik area kosong: lepas pilihan
   e.preventDefault();
-  const s = $('stage').clientWidth / 1080, rs = e.target.matches('[data-rs]'), kind = el.dataset.drag;
+  const mode = e.target.dataset.rs || '', kind = el.dataset.drag;
   if (kind === 'slot') {
     pick('text', +el.dataset.i);
-    drag = { kind: rs ? 'srs' : 'slot', sx: e.clientX, sy: e.clientY, o: { ...cur.slots[slotI] }, s };
+    drag = { kind, mode, sx: e.clientX, sy: e.clientY, o: { ...cur.slots[slotI] }, s };
+  } else if (kind === 'part') {
+    pick('part', +el.dataset.i);
+    drag = { kind, mode, sx: e.clientX, sy: e.clientY, o: { ...cur.parts[partI] }, s };
   } else {
     if (!isLogo()) pick(kind === 'logo' ? 'logo' : 'img');
-    drag = { kind, rs, sx: e.clientX, sy: e.clientY, o: { ...target(kind) }, s };
+    const p = kind === 'logo' ? cur.logo : isLogo() ? cur.place : cur.img;
+    drag = { kind, mode, sx: e.clientX, sy: e.clientY, o: { ...p }, oh: kind === 'item' && !isLogo() ? imgH() : null, s };
   }
+  draw();
   $('stage').setPointerCapture(e.pointerId);
 });
 $('stage').addEventListener('pointermove', e => {
   if (!drag) return;
-  const dx = (e.clientX - drag.sx) / drag.s, dy = (e.clientY - drag.sy) / drag.s, o = drag.o;
-  if (drag.kind === 'slot' || drag.kind === 'srs') {
+  const dx = (e.clientX - drag.sx) / drag.s, dy = (e.clientY - drag.sy) / drag.s, o = drag.o, m = drag.mode;
+  if (drag.kind === 'cut') {
+    const sr = $('stage').getBoundingClientRect(), x1 = (e.clientX - sr.left) / drag.s, y1 = (e.clientY - sr.top) / drag.s;
+    drag.r = { x: Math.min(drag.x0, x1), y: Math.min(drag.y0, y1), w: Math.abs(x1 - drag.x0), h: Math.abs(y1 - drag.y0) };
+    const c = $('cutbox');
+    c.hidden = false;
+    Object.assign(c.style, { left: drag.r.x * drag.s + 'px', top: drag.r.y * drag.s + 'px', width: drag.r.w * drag.s + 'px', height: drag.r.h * drag.s + 'px' });
+    return;
+  }
+  if (drag.kind === 'slot') {
     const sl = cur.slots[slotI];
-    if (drag.kind === 'slot') {
+    if (!m) {
       sl.x = r4(Math.max(0, Math.min(1 - o.w, o.x + dx / 1080)));
       sl.x = r4(snapC(sl.x + sl.w / 2) - sl.w / 2);
       sl.y = r4(Math.max(0, Math.min(1 - o.h, o.y + dy / 1920)));
@@ -816,28 +916,48 @@ $('stage').addEventListener('pointermove', e => {
       sl.h = r4(Math.max(0.01, Math.min(1 - o.y, o.h + dy / 1920)));
     }
   } else {
-    const p = target(drag.kind), a = aspectOf(drag.kind);
-    if (drag.rs) {
-      const left = o.x * 1080 - o.w * 540, top = o.y * 1920 - o.w * 540 * a;
-      const w = Math.max(0.03, Math.min(drag.kind === 'item' && !isLogo() ? 3 : 1, o.w + dx / 1080));
-      p.w = r4(w); p.x = r4((left + w * 540) / 1080); p.y = r4((top + w * 540 * a) / 1920);
-    } else {
+    const p = drag.kind === 'part' ? cur.parts[partI] : drag.kind === 'logo' ? cur.logo : isLogo() ? cur.place : cur.img;
+    if (!m) {
       p.x = r4(snapC(Math.max(-0.5, Math.min(1.5, o.x + dx / 1080))));
       p.y = r4(Math.max(-0.5, Math.min(1.5, o.y + dy / 1920)));
+    } else if (drag.kind === 'part') p.h = resizeBox(p, o, o.h, m, dx, dy);
+    else if (drag.kind === 'item' && !isLogo()) {
+      const h = resizeBox(p, o, drag.oh, m, dx, dy);
+      if (m !== 'c' || o.h != null) p.h = h;     // panjang / tinggi diubah terpisah: rasio dilepas
+    } else {
+      // Logo: selalu rasio asli
+      const a = drag.kind === 'logo' ? logoAspect(tplLogo()) : (cur._h || cur.ih) / (cur._w || cur.iw);
+      resizeBox(p, o, o.w * 1080 * a / 1920, 'c', dx, dy);
     }
   }
   draw();
 });
 ['pointerup', 'pointercancel'].forEach(ev => $('stage').addEventListener(ev, () => {
-  if (drag && (drag.rs || drag.kind === 'srs')) side();   // perbarui slider ukuran
+  const d = drag;
   drag = null;
+  if (!d) return;
+  if (d.kind === 'cut') {
+    cutting = false;
+    // Area yang ditarik (dipotong ke kotak gambar design) jadi bagian baru, tetap di tempatnya sampai digeser
+    const R = imgRect(), r = d.r || { x: 0, y: 0, w: 0, h: 0 };
+    const x0 = Math.max(r.x, R.x), y0 = Math.max(r.y, R.y), x1 = Math.min(r.x + r.w, R.x + R.w), y1 = Math.min(r.y + r.h, R.y + R.h);
+    if (x1 - x0 < 6 || y1 - y0 < 6) { toast('Tarik kotak di atas gambar design.'); side(); draw(); return; }
+    const P = { sx: r4((x0 - R.x) / R.w), sy: r4((y0 - R.y) / R.h), sw: r4((x1 - x0) / R.w), sh: r4((y1 - y0) / R.h), hide: false, fill: true };
+    Object.assign(P, partHome(P));
+    cur.parts.push(P);
+    layer = 'part'; partI = cur.parts.length - 1;
+    side(); draw();
+    toast('Bagian dipisah. Geser ke mana saja, atau sembunyikan.');
+    return;
+  }
+  if (d.mode) side();   // perbarui slider ukuran
 }));
 // Tombol panah: geser lapisan terpilih 1 px (Shift = 10 px)
 document.addEventListener('keydown', e => {
-  if (!cur || !/^Arrow/.test(e.key) || e.target.closest('input, textarea, select')) return;
+  if (!cur || !/^Arrow/.test(e.key) || e.target.closest('input, textarea, select') || (!isLogo() && !layer)) return;
   e.preventDefault();
   const d = e.shiftKey ? 10 : 1, mx = e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0, my = e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0;
-  const p = isLogo() ? cur.place : layer === 'text' ? cur.slots[slotI] : layer === 'logo' ? cur.logo : cur.img;
+  const p = isLogo() ? cur.place : layer === 'text' ? cur.slots[slotI] : layer === 'logo' ? cur.logo : layer === 'part' ? cur.parts[partI] : cur.img;
   p.x = r4(p.x + mx / 1080); p.y = r4(p.y + my / 1920);
   draw();
 });

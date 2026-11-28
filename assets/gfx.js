@@ -377,6 +377,61 @@ async function kitSlots(g, K, p, box, only) {
     });
   }
 }
+// Gambar design dengan area bagian yang dipisah sudah dikosongkan (di-cache per gambar + daftar bagian)
+let kitCutCache = null;
+function kitCut(im, K, iw, ih) {
+  if (!K.parts?.length) return im;
+  const sig = K.file + JSON.stringify(K.parts.map(P => [P.sx, P.sy, P.sw, P.sh, !!P.fill]));
+  if (kitCutCache?.sig === sig) return kitCutCache.c;
+  const c = document.createElement('canvas');
+  c.width = iw; c.height = ih;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(im, 0, 0, iw, ih);
+  const img = g.getImageData(0, 0, iw, ih), d = img.data;
+  for (const P of K.parts) {
+    const x0 = Math.max(0, Math.round(P.sx * iw)), x1 = Math.min(iw, Math.round((P.sx + P.sw) * iw));
+    const y0 = Math.max(0, Math.round(P.sy * ih)), y1 = Math.min(ih, Math.round((P.sy + P.sh) * ih));
+    for (let y = y0; y < y1; y++) {
+      // Isi: tiap baris = gradasi dari piksel tepat di kiri ke tepat di kanan area (cocok untuk latar gradasi / garis mendatar)
+      const L = x0 > 0 ? (y * iw + x0 - 1) * 4 : -1, R = x1 < iw ? (y * iw + x1) * 4 : -1;
+      for (let x = x0; x < x1; x++) {
+        const i = (y * iw + x) * 4;
+        if (!P.fill || (L < 0 && R < 0)) { d[i + 3] = 0; continue; }
+        const t = L < 0 ? 1 : R < 0 ? 0 : (x - x0 + 1) / (x1 - x0 + 1);
+        for (let k = 0; k < 4; k++) d[i + k] = Math.round((L < 0 ? d[R + k] : d[L + k]) * (1 - t) + (R < 0 ? d[L + k] : d[R + k]) * t);
+      }
+    }
+  }
+  g.putImageData(img, 0, 0);
+  kitCutCache = { sig, c };
+  return c;
+}
+// Bagian design dengan latar dihapus (P.key = toleransi): warna latar per baris = rata-rata piksel paling kiri & kanan
+// baris itu (cocok untuk latar gradasi), piksel yang mirip jadi transparan dengan tepi halus. null = tanpa hapus latar.
+const kitPartCache = new Map();
+function kitPartKeyed(im, K, P, iw, ih) {
+  if (!P.key) return null;
+  const sig = [K.file, P.sx, P.sy, P.sw, P.sh, P.key].join('|');
+  if (kitPartCache.has(sig)) return kitPartCache.get(sig);
+  const x0 = Math.round(P.sx * iw), y0 = Math.round(P.sy * ih), W = Math.max(1, Math.round(P.sw * iw)), H = Math.max(1, Math.round(P.sh * ih));
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(im, x0, y0, W, H, 0, 0, W, H);
+  const img = g.getImageData(0, 0, W, H), d = img.data, tol = P.key * 4.4, soft = 40;
+  for (let y = 0; y < H; y++) {
+    const a = y * W * 4, b = (y * W + W - 1) * 4, key = [0, 1, 2, 3].map(k => (d[a + k] + d[b + k]) / 2);
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4, dist = Math.hypot(d[i] - key[0], d[i + 1] - key[1], d[i + 2] - key[2], d[i + 3] - key[3]);
+      if (dist <= tol) d[i + 3] = 0;
+      else if (dist < tol + soft) d[i + 3] = Math.round(d[i + 3] * (dist - tol) / soft);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  if (kitPartCache.size > 40) kitPartCache.clear();
+  kitPartCache.set(sig, c);
+  return c;
+}
 // Logo akun untuk template frame: logo yang dipilih (K.logo.id), atau logo pertama akun kalau yang dipilih sudah dihapus
 function kitLogoItem(K) {
   const logos = (KIT.items || []).filter(it => it.kind === 'logo' && it.kit === K.kit && !it.deleted);
@@ -397,8 +452,15 @@ async function kitCanvas(p, scale = 1, K = GFX[p.type]?.kit) {
     g.scale(f, f);
     const box = s => ({ x: s.x * 1080, y: s.y * 1920, w: s.w * 1080, h: s.h * 1920 });
     await kitSlots(g, K, p, box, 'under');
-    const w = I.w * 1080, h = w * ih / iw;
-    g.drawImage(im, I.x * 1080 - w / 2, I.y * 1920 - h / 2, w, h);
+    const w = I.w * 1080, h = I.h ? I.h * 1920 : w * ih / iw;
+    g.drawImage(kitCut(im, K, iw, ih), I.x * 1080 - w / 2, I.y * 1920 - h / 2, w, h);
+    // Bagian design yang dipisah (mis. teks "Source:") digambar di posisinya sendiri
+    for (const P of K.parts || []) {
+      if (P.hide) continue;
+      const pc = kitPartKeyed(im, K, P, iw, ih), dx = (P.x - P.w / 2) * 1080, dy = (P.y - P.h / 2) * 1920;
+      if (pc) g.drawImage(pc, dx, dy, P.w * 1080, P.h * 1920);
+      else g.drawImage(im, P.sx * iw, P.sy * ih, P.sw * iw, P.sh * ih, dx, dy, P.w * 1080, P.h * 1920);
+    }
     const L = !p.thumb && K.logo?.on && kitLogoItem(K);   // gambar kecil pilihan template: tanpa logo
     if (L) {
       try {

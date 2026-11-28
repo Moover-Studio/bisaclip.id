@@ -141,7 +141,27 @@ function brandkit_clean(array $in, array $kits): ?array
         $lg = (array) ($in['logo'] ?? []);
         $item['frame'] = true;
         $item['place'] = ['x' => 0.5, 'y' => 0.5, 'w' => 1];
-        $item['img'] = ['x' => $num($im['x'] ?? null, -1, 2, 0.5), 'y' => $num($im['y'] ?? null, -1, 2, 0.5), 'w' => $num($im['w'] ?? null, 0.05, 3, 1)];
+        // h (opsional) = tinggi gambar, pecahan tinggi layar; kosong = ikut rasio asli gambar
+        $item['img'] = ['x' => $num($im['x'] ?? null, -1, 2, 0.5), 'y' => $num($im['y'] ?? null, -1, 2, 0.5), 'w' => $num($im['w'] ?? null, 0.01, 3, 1)]
+            + (is_numeric($im['h'] ?? null) ? ['h' => $num($im['h'], 0.005, 3, 0.1)] : []);
+        // Bagian design yang dipisah jadi lapisan sendiri (mis. teks "Source:"): sx/sy/sw/sh = area asal di gambar (pecahan),
+        // x/y = titik tengah & w/h = ukuran di layar (pecahan); area asal dikosongkan. hide = bagian itu dihapus dari design.
+        $parts = [];
+        foreach (array_slice((array) ($in['parts'] ?? []), 0, 12) as $pt) {
+            $pt = (array) $pt;
+            $parts[] = [
+                'sx' => $num($pt['sx'] ?? null, 0, 1, 0), 'sy' => $num($pt['sy'] ?? null, 0, 1, 0),
+                'sw' => $num($pt['sw'] ?? null, 0.001, 1, 0.1), 'sh' => $num($pt['sh'] ?? null, 0.001, 1, 0.1),
+                'x' => $num($pt['x'] ?? null, -1, 2, 0.5), 'y' => $num($pt['y'] ?? null, -1, 2, 0.5),
+                'w' => $num($pt['w'] ?? null, 0.002, 3, 0.1), 'h' => $num($pt['h'] ?? null, 0.002, 3, 0.05),
+                'hide' => !empty($pt['hide']),
+                'fill' => !empty($pt['fill']),
+                'key' => (int) $num($pt['key'] ?? 0, 0, 100, 0),   // hapus latar bagian: toleransi warna, 0 = mati   // bekas area diisi warna sekitarnya (kiri-kanan), bukan dibiarkan bolong
+            ];
+        }
+        if ($parts) {
+            $item['parts'] = $parts;
+        }
         $item['logo'] = [
             'on' => !empty($lg['on']),
             'id' => preg_match('/^[a-f0-9]{10}$/', (string) ($lg['id'] ?? '')) ? $lg['id'] : '',
