@@ -970,7 +970,7 @@ switch ($action) {
         $url = trim((string) (input()['url'] ?? ''));
         $url = require_video_url($url);
 
-        $cmd = escapeshellarg(YTDLP) . ' --dump-single-json --no-playlist --no-warnings --socket-timeout 20 -- '
+        $cmd = ytdlp_cmd() . ' --dump-single-json --no-playlist --no-warnings --socket-timeout 20 -- '
             . escapeshellarg($url);
         [$code, $raw, $timedOut] = run_with_timeout($cmd, 60);
         if ($timedOut) {
@@ -984,7 +984,7 @@ switch ($action) {
         }
         if ($code !== 0 || !is_array($info)) {
             $msg = trim(preg_replace('/^.*ERROR:\s*/s', '', $raw));
-            respond(['error' => 'Gagal membaca video: ' . mb_substr($msg, 0, 300)], 422);
+            respond(['error' => 'Gagal membaca video: ' . mb_substr(ytdlp_error($msg), 0, 300)], 422);
         }
 
         // Kelompokkan format video per resolusi, ambil bitrate tertinggi tiap resolusi
@@ -1580,7 +1580,39 @@ switch ($action) {
         $mask = fn(string $k) => $k === '' ? '' : '••••' . substr($k, -4);
         respond(['gemini' => $mask(trim((string) @file_get_contents(STORAGE_DIR . '/gemini.key'))),
             'gemini_default' => trim((string) @file_get_contents(STORAGE_DIR . '/gemini.default.key')) !== '',
-            'elevenlabs' => $mask(elevenlabs_key())]);
+            'elevenlabs' => $mask(elevenlabs_key()),
+            'youtube_cookies' => is_file(YT_COOKIES) ? date('d M Y H:i', filemtime(YT_COOKIES)) : '']);
+
+    case 'yt_cookies_save':
+        // Cookies YouTube (isi file cookies.txt format Netscape). Kosong = hapus.
+        $txt = str_replace("\r\n", "\n", trim((string) (input()['cookies'] ?? '')));
+        if ($txt === '') {
+            @unlink(YT_COOKIES);
+            respond(['ok' => true]);
+        }
+        $rows = 0;
+        foreach (explode("\n", $txt) as $line) {
+            $line = preg_replace('/^#HttpOnly_/', '', $line);
+            if ($line === '' || $line[0] === '#') {
+                continue;
+            }
+            $f = explode("\t", $line);
+            if (count($f) < 7) {
+                respond(['error' => 'Format cookies tidak dikenali. Tempel seluruh isi file cookies.txt (format Netscape) hasil ekstensi "Get cookies.txt LOCALLY".'], 400);
+            }
+            if (preg_match('/(^|\.)youtube\.com$/i', $f[0])) {
+                $rows++;
+            }
+        }
+        if ($rows === 0) {
+            respond(['error' => 'Tidak ada cookies youtube.com di dalamnya. Ekspor cookies saat sedang membuka youtube.com dalam keadaan login.'], 400);
+        }
+        $body = (str_starts_with($txt, '# Netscape') ? '' : "# Netscape HTTP Cookie File\n") . $txt . "\n";
+        if (@file_put_contents(YT_COOKIES, $body, LOCK_EX) === false) {
+            respond(['error' => 'Gagal menyimpan cookies: folder storage tidak bisa ditulis. Jalankan ulang install/setup-mac.sh.'], 500);
+        }
+        @chmod(YT_COOKIES, 0666);
+        respond(['ok' => true, 'rows' => $rows]);
 
     case 'keys_save':
         // Simpan API key ke storage/<nama>.key (ditulis oleh Apache sendiri, jadi pasti bisa dibaca). Kosong = hapus.

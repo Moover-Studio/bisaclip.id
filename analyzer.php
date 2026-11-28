@@ -608,7 +608,7 @@ function run_analysis(string $id, array $job, string $tmpDir, string $cancelFlag
     // ---------- 1. Info video ----------
     update_job($id, ['status' => 'analyzing', 'stage' => 'Membaca info video…', 'progress' => 5]);
     $raw = '';
-    [$code, $tail] = run(escapeshellarg(YTDLP) . ' --dump-single-json --no-playlist --no-warnings --socket-timeout 20 -- '
+    [$code, $tail] = run(ytdlp_cmd() . ' --dump-single-json --no-playlist --no-warnings --socket-timeout 20 -- '
         . escapeshellarg($job['url']), function ($line) use (&$raw) {
             if ($line !== '' && $line[0] === '{') {
                 $raw = $line;
@@ -642,7 +642,7 @@ function run_analysis(string $id, array $job, string $tmpDir, string $cancelFlag
     $sourceLabel = '';
     if ($manualKey || $autoKey) {
         $langs = implode(',', array_filter([$manualKey, $autoKey]));
-        run(escapeshellarg(YTDLP) . ' --skip-download --no-warnings --write-subs --write-auto-subs --sub-format json3'
+        run(ytdlp_cmd() . ' --skip-download --no-warnings --write-subs --write-auto-subs --sub-format json3'
             . ' --sub-langs ' . escapeshellarg($langs) . ' -o ' . escapeshellarg("$tmpDir/sub") . ' -- '
             . escapeshellarg($job['url']), fn() => null, $cancelFlag, 120);
         $manualUnits = $manualKey ? parse_json3("$tmpDir/sub.$manualKey.json3") : [];
@@ -705,7 +705,7 @@ function run_analysis(string $id, array $job, string $tmpDir, string $cancelFlag
     } else {
         // ---------- 3b. Tidak ada subtitle: Gemini mendengarkan audio ----------
         update_job($id, ['stage' => 'Tidak ada subtitle, mengunduh audio…', 'progress' => 20]);
-        [$code, $tail] = run(escapeshellarg(YTDLP) . ' --no-warnings --no-playlist -f ' . escapeshellarg('ba[abr<=96]/ba/b')
+        [$code, $tail] = run(ytdlp_cmd() . ' --no-warnings --no-playlist -f ' . escapeshellarg('ba[abr<=96]/ba/b')
             . ' -o ' . escapeshellarg("$tmpDir/audio_src.%(ext)s") . ' -- ' . escapeshellarg($job['url']), fn() => null, $cancelFlag);
         $src = glob("$tmpDir/audio_src.*")[0] ?? null;
         if ($code !== 0 || !$src) {

@@ -94,7 +94,7 @@ function error_from(array $tail): string
 {
     foreach (array_reverse($tail) as $line) {
         if (stripos($line, 'ERROR') !== false) {
-            return trim(preg_replace('/^.*ERROR:\s*/', '', $line));
+            return ytdlp_error(trim(preg_replace('/^.*ERROR:\s*/', '', $line)));
         }
     }
     return trim((string) end($tail)) ?: 'Terjadi kesalahan tidak diketahui.';
@@ -421,7 +421,7 @@ try {
 
     // ---------- 1. Unduh ----------
     $args = [
-        escapeshellarg(YTDLP),
+        ytdlp_cmd(),
         '--no-playlist', '--newline', '--no-warnings', '--no-mtime',
         '--concurrent-fragments', '4',
         // Unduh per potongan 10 MB + coba ulang: YouTube lebih jarang menolak (403) permintaan kecil

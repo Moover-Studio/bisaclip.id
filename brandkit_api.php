@@ -55,7 +55,7 @@ switch ($action) {
                 bk_respond(['error' => "Akun \"$name\" sudah ada."], 400);
             }
         }
-        $new = ['id' => bin2hex(random_bytes(4)), 'name' => $name, 'updated' => time()];
+        $new = ['id' => bin2hex(random_bytes(4)), 'name' => $name, 'updated' => time()] + brandkit_logo_opts(bk_input());
         $kit['kits'][] = $new;
         bk_save($kit);
         bk_respond(['kit' => $new] + brandkit_public());
@@ -68,6 +68,14 @@ switch ($action) {
         }
         $kit = brandkit_read();
         $kit['kits'] = array_map(fn($k) => $k['id'] === ($in['id'] ?? '') ? ['name' => $name, 'updated' => time()] + $k : $k, $kit['kits']);
+        bk_save($kit);
+        bk_respond(brandkit_public());
+
+    case 'kit_logo':
+        // Logo kecil di atas template akun: aktif / posisi / ukuran
+        $in = bk_input();
+        $kit = brandkit_read();
+        $kit['kits'] = array_map(fn($k) => $k['id'] === ($in['id'] ?? '') ? brandkit_logo_opts($in, $k) + ['updated' => time()] + $k : $k, $kit['kits']);
         bk_save($kit);
         bk_respond(brandkit_public());
 
@@ -176,11 +184,12 @@ switch ($action) {
             }
             if ($idx === false) {
                 $id = preg_match('/^[a-f0-9]{8}$/', (string) ($ki['id'] ?? '')) ? $ki['id'] : bin2hex(random_bytes(4));
-                $kit['kits'][] = ['id' => $id, 'name' => $name, 'updated' => time()];
+                $kit['kits'][] = ['id' => $id, 'name' => $name, 'updated' => time()] + brandkit_logo_opts((array) $ki);
                 $newKits++;
             } else {
                 $id = $kit['kits'][$idx]['id'];
                 unset($kit['kits'][$idx]['deleted']);
+                $kit['kits'][$idx] = brandkit_logo_opts((array) $ki, $kit['kits'][$idx]) + $kit['kits'][$idx];
             }
             $map[$ki['id'] ?? 'import'] = $id;
         }

@@ -384,7 +384,22 @@ async function kitCanvas(p, scale = 1, K = GFX[p.type]?.kit) {
       align: (main && p.ta) || s.align, valign: s.valign, shadow: s.shadow,
     });
   }
+  if (!p.thumb) await kitTopLogo(g, K, iw, ih);   // gambar kecil pilihan template: tanpa logo supaya desainnya terbaca
   return p.thumb ? kitCrop(c) : c;
+}
+// Logo kecil di atas template (pengaturan akun: logo_on, logo_pos tl/tr, logo_w = lebar pecahan layar 1080).
+// Template layar penuh: jarak dari tepi atas layar 110 px & tepi samping 48 px (area aman TikTok / Reels); lainnya 4% lebar template.
+async function kitTopLogo(g, K, iw, ih) {
+  const kit = (KIT.kits_all || KIT.kits || []).find(k => k.id === K.kit);
+  const L = kit?.logo_on && (KIT.items || []).find(it => it.kind === 'logo' && it.kit === K.kit && !it.deleted);
+  if (!L) return;
+  let im;
+  try { im = await kitImage(L.file); } catch { return; }
+  const vk = 1080 * (K.place?.w || 1) / iw;                    // px video per px gambar desain
+  const full = Math.abs(iw / ih - 9 / 16) < 0.03 && (K.place?.w || 1) >= 0.98;
+  const w = Math.min(iw * 0.5, (kit.logo_w || 0.2) * 1080 / vk), h = w * im.naturalHeight / im.naturalWidth;
+  const side = full ? 48 / vk : iw * 0.04, top = full ? 110 / vk : iw * 0.04;
+  g.drawImage(im, kit.logo_pos === 'tr' ? iw - side - w : side, top, w, h);
 }
 // Gambar kecil (pilihan template): bagian transparan di tepi dipotong supaya desainnya terlihat jelas
 function kitCrop(c) {

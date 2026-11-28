@@ -615,7 +615,7 @@ function prepare_edit(string $jobId, array $job, string $cancelFlag): array
             sleep(2);
         }
         $raw = '';
-        run(escapeshellarg(YTDLP) . ' -j --no-playlist --no-warnings'
+        run(ytdlp_cmd() . ' -j --no-playlist --no-warnings'
             . ' -f ' . escapeshellarg('bv*[height<=' . PROXY_H . '][protocol=https]+ba[protocol=https]/b[height<=' . PROXY_H . ']/bv*[height<=' . PROXY_H . ']+ba')
             . ' -S ' . escapeshellarg('res,fps') . ' --socket-timeout 20 -- ' . escapeshellarg($job['url']),
             function ($line) use (&$raw) {

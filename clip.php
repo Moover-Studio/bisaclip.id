@@ -36,7 +36,7 @@ function clip_filter(string $layout): string
 function clip_streams(string $url, string $cancelFlag): array
 {
     $raw = '';
-    [$code, $tail] = run(escapeshellarg(YTDLP) . ' -j --no-playlist --no-warnings'
+    [$code, $tail] = run(ytdlp_cmd() . ' -j --no-playlist --no-warnings'
         . ' -f ' . escapeshellarg('bv*[protocol=https]+ba[protocol=https]/b[protocol=https]/bv*+ba/b')
         . ' -S ' . escapeshellarg('hdr:SDR,res,fps,vbr') . ' --socket-timeout 20 -- ' . escapeshellarg($url),
         function ($line) use (&$raw) {
@@ -174,7 +174,7 @@ function speaker_segments(string $id, array $job, float $start, float $dur, stri
     $tmpDir = TMP_DIR . '/' . $id;
     update_job($id, ['status' => 'converting', 'stage' => 'Mendeteksi wajah & pembicara…', 'progress' => 0]);
     $raw = '';
-    run(escapeshellarg(YTDLP) . ' -j --no-playlist --no-warnings'
+    run(ytdlp_cmd() . ' -j --no-playlist --no-warnings'
         . ' -f ' . escapeshellarg('bv*[height<=480][protocol=https]/bv*[height<=480]/bv*')
         . ' -S ' . escapeshellarg('res,fps') . ' --socket-timeout 20 -- ' . escapeshellarg($job['url']),
         function ($line) use (&$raw) {

@@ -33,6 +33,30 @@ function tool_path(string $name, array $candidates = []): string
 }
 
 define('YTDLP', tool_path('yt-dlp'));
+// Cookies YouTube (format Netscape cookies.txt, diisi di Pengaturan → API key). Dipakai kalau YouTube meminta
+// "Sign in to confirm you're not a bot" untuk IP komputer ini.
+define('YT_COOKIES', STORAGE_DIR . '/youtube-cookies.txt');
+
+/** Perintah yt-dlp siap pakai (sudah di-escape), otomatis menyertakan --cookies kalau file cookies terpasang. */
+function ytdlp_cmd(): string
+{
+    $cmd = escapeshellarg(YTDLP);
+    if (is_file(YT_COOKIES) && filesize(YT_COOKIES) > 0) {
+        $cmd .= ' --cookies ' . escapeshellarg(YT_COOKIES);
+    }
+    return $cmd;
+}
+
+/** Pesan error yt-dlp yang lebih jelas untuk user (mis. diblokir sebagai bot oleh YouTube). */
+function ytdlp_error(string $msg): string
+{
+    if (preg_match('/not a bot|Sign in to confirm|cookies-from-browser/i', $msg)) {
+        return is_file(YT_COOKIES)
+            ? 'YouTube masih meminta login (cookies YouTube sudah kedaluwarsa atau ditolak). Perbarui cookies di Pengaturan → API key, lalu coba lagi.'
+            : 'YouTube memblokir sementara koneksi internet ini karena dianggap bot. Pasang cookies YouTube di Pengaturan → API key, lalu coba lagi.';
+    }
+    return $msg;
+}
 define('FFMPEG', tool_path('ffmpeg'));
 define('FFPROBE', tool_path('ffprobe'));
 // Mac: ffmpeg-full (keg-only) khusus untuk membakar subtitle ASS, karena ffmpeg Homebrew biasa tidak punya libass.

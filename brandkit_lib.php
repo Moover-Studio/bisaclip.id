@@ -57,6 +57,20 @@ function brandkit_kit_name(string $name): string
     return mb_substr(trim(preg_replace('/\s+/', ' ', $name)), 0, 50);
 }
 
+/**
+ * Logo kecil di atas template akun (digambar langsung di grafik template, lihat kitCanvas di assets/gfx.js):
+ * logo_on, logo_pos (tl = kiri atas, tr = kanan atas), logo_w = lebar logo, pecahan lebar layar 1080.
+ */
+function brandkit_logo_opts(array $in, array $cur = []): array
+{
+    $w = $in['logo_w'] ?? $cur['logo_w'] ?? 0.2;
+    return [
+        'logo_on' => array_key_exists('logo_on', $in) ? !empty($in['logo_on']) : !empty($cur['logo_on']),
+        'logo_pos' => in_array($in['logo_pos'] ?? $cur['logo_pos'] ?? '', ['tl', 'tr'], true) ? ($in['logo_pos'] ?? $cur['logo_pos']) : 'tl',
+        'logo_w' => is_numeric($w) ? round(max(0.08, min(0.4, (float) $w)), 3) : 0.2,
+    ];
+}
+
 /** Rapikan satu item dari form / file impor. null = tidak valid. $kits = id akun yang ada. */
 function brandkit_clean(array $in, array $kits): ?array
 {

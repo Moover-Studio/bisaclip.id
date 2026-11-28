@@ -31,7 +31,7 @@ function preview_streams(string $id, string $url, bool $refresh = false): array
         if (!$refresh && is_array($data) && ($data['expire'] ?? 0) > time() + 600) {
             return $data;
         }
-        $cmd = escapeshellarg(YTDLP) . ' -j --no-playlist --no-warnings'
+        $cmd = ytdlp_cmd() . ' -j --no-playlist --no-warnings'
             . ' -f ' . escapeshellarg('bv*[height<=480][protocol=https]+ba[protocol=https]/b[height<=480][protocol=https]/bv*[height<=480]+ba/b')
             . ' -S ' . escapeshellarg('hdr:SDR,res,fps') . ' --socket-timeout 20 -- ' . escapeshellarg($url);
         [, $raw] = run_with_timeout($cmd, 60);

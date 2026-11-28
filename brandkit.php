@@ -31,17 +31,6 @@ foreach (SUB_FONT_LIST as $k => [$label, $cat]) {
 <?php foreach (SUB_FONT_LIST as $k => [$label]): foreach (sub_font_weights($k) as $w): ?>
   @font-face { font-family: "ClipW <?= $label ?>"; src: url("assets/fonts/<?= $k ?>-w<?= $w ?>.ttf") format("truetype"); font-weight: <?= $w ?>; font-display: swap; }
 <?php endforeach; endforeach ?>
-  .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 4px; }
-  .head { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; padding: 18px 20px; background: linear-gradient(120deg, rgba(0, 88, 211, .14), transparent 55%), var(--surface); }
-  .head .grow { flex: 1; min-width: 260px; }
-  .head h1 { font-size: 20px; margin: 0 0 4px; }
-  .head p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
-  .head .acts { display: flex; gap: 8px; flex-wrap: wrap; }
-  .sec { margin-top: 18px; padding: 20px; }
-  .sec-h { display: flex; align-items: flex-start; gap: 12px; }
-  .sec-h > div { flex: 1; min-width: 0; }
-  .sec h2 { font-size: 16px; margin: 0 0 4px; }
-  .sec-h p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 14px; }
   .grid.tpl { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
   .kc { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2);
@@ -65,25 +54,47 @@ foreach (SUB_FONT_LIST as $k => [$label, $cat]) {
   .kc.add .i { width: 22px; height: 22px; color: var(--accent-fg); }
   .kc.add b { color: var(--text); font-size: 13.5px; }
   .kc.add small { font-size: 11.5px; text-align: center; padding: 0 6px; line-height: 1.4; }
+  /* Judul halaman (tanpa kartu) */
+  .ph { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 6px 0 18px; }
+  .ph h1 { display: inline; margin: 0; font-size: 24px; letter-spacing: -.01em; }
+  .ph-sub { margin-left: 10px; font-size: 13px; color: var(--muted); }
+  .ph-eye { display: block; margin-bottom: 2px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-fg); }
+  .ph-acts { display: flex; gap: 8px; align-items: center; }
+  .ib { width: 36px; height: 36px; display: grid; place-items: center; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-2); cursor: pointer; }
+  .ib:hover { border-color: var(--border-strong); color: var(--text); }
+  .ib.danger:hover { border-color: rgba(255, 107, 107, .5); color: var(--err); }
+  .ib .i { width: 16px; height: 16px; }
   /* Daftar akun */
-  .accs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin-top: 18px; }
-  .acc { display: flex; flex-direction: column; gap: 12px; padding: 12px; color: inherit; text-decoration: none; transition: border-color .15s, box-shadow .15s; }
-  .acc:hover { border-color: var(--border-strong); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
-  .acc .cov { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; height: 150px; }
-  .acc .cov > div { display: grid; place-items: center; overflow: hidden; border-radius: 10px; background: var(--surface-2); }
-  .acc .cov .lg { background: repeating-conic-gradient(#2a2d33 0 25%, #1f2227 0 50%) 50% / 14px 14px; }
-  .acc .cov .tp { background: linear-gradient(160deg, #3a4150, #1b1f26 60%, #101216); }
-  .acc .cov img, .acc .cov canvas { max-width: 88%; max-height: 88%; object-fit: contain; }
-  .acc .cov .tp canvas { max-width: 100%; max-height: 100%; }
-  .acc .cov .nil { color: var(--muted); font-size: 11.5px; }
-  .acc .an { padding: 0 4px; font-size: 15.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .acc .am { padding: 0 4px; margin-top: -8px; font-size: 12.5px; color: var(--muted); }
-  .acc.new { align-items: center; justify-content: center; min-height: 220px; border-style: dashed; background: transparent; color: var(--muted); }
+  .accs { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 16px; }
+  .acc { display: flex; flex-direction: column; color: inherit; text-decoration: none; overflow: hidden; padding: 0; transition: border-color .15s, transform .15s; }
+  .acc:hover { border-color: var(--border-strong); transform: translateY(-2px); }
+  .acc .cov { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; padding: 14px; background: linear-gradient(160deg, #2c3240, #15181e 70%); }
+  .acc .cov canvas { max-width: 100%; max-height: 100%; border-radius: 4px; }
+  .acc .cov .nil { color: var(--muted); font-size: 12px; }
+  .acc .meta { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+  .acc .av { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; overflow: hidden; background: var(--surface-3); font-weight: 700; color: var(--text-2); }
+  .acc .av img { width: 100%; height: 100%; object-fit: contain; padding: 3px; }
+  .acc .tx { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .acc .an { font-size: 14.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .acc .am { font-size: 12px; color: var(--muted); }
+  .acc.new { align-items: center; justify-content: center; gap: 6px; min-height: 200px; border-style: dashed; background: transparent; color: var(--muted); font: inherit; font-size: 13.5px; cursor: pointer; }
   .acc.new:hover { border-color: var(--accent); color: var(--text); }
-  .acc.new .i { width: 26px; height: 26px; color: var(--accent-fg); }
-  .acc.new b { color: var(--text); }
-  .empty-acc { margin-top: 18px; padding: 40px 20px; text-align: center; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
-  .empty-acc b { color: var(--text); font-size: 16px; }
+  .acc.new .i { width: 24px; height: 24px; color: var(--accent-fg); }
+  .empty-acc { grid-column: 1 / -1; padding: 48px 20px; text-align: center; color: var(--muted); font-size: 13.5px; }
+  /* Room */
+  .opt-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 14px 16px; margin-bottom: 8px; }
+  .opt-row b { display: block; font-size: 14px; }
+  .opt-row small { font-size: 12px; color: var(--muted); }
+  .opt-row.in-modal { margin: 14px 0 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+  .opt-row.in-modal.off { opacity: .5; }
+  .tgl { flex: none; width: 34px; height: 20px; border-radius: 999px; border: 0; padding: 2px; background: var(--surface-3); cursor: pointer; transition: background .15s; }
+  .tgl i { display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .tgl[aria-pressed="true"] { background: var(--accent); }
+  .tgl[aria-pressed="true"] i { transform: translateX(14px); }
+  .tgl:disabled { cursor: not-allowed; }
+  .sec2 { margin-top: 22px; }
+  .sec2 h2 { margin: 0 0 10px; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .sec2 .grid { margin-top: 0; }
   /* Modal buat brand kit */
   .nk .np-card { max-width: 520px; }
   .nk h3 { margin: 0 0 4px; font-size: 18px; }
@@ -101,8 +112,6 @@ foreach (SUB_FONT_LIST as $k => [$label, $cat]) {
   .up.has .x { display: grid; }
   .up .x .i { width: 14px; height: 14px; color: #fff; }
   @media (max-width: 520px) { .nk .ups { grid-template-columns: 1fr; } }
-  .howto { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--surface-2); font-size: 12.5px; color: var(--text-2); line-height: 1.6; }
-  .howto b { color: var(--text); }
 
   /* Editor item (layar penuh) */
   .ked { position: fixed; inset: 0; z-index: 60; display: grid; grid-template-columns: minmax(0, 1fr) 360px; background: rgba(5, 6, 8, .94); backdrop-filter: blur(6px); }
@@ -170,52 +179,40 @@ foreach (SUB_FONT_LIST as $k => [$label, $cat]) {
   </header>
 
 <?php if (!$kitId): ?>
-  <div class="card head">
-    <div class="grow">
-      <div class="eyebrow"><span class="grad-text">Tim desain</span></div>
-      <h1>Brand kit</h1>
-      <p>Satu brand kit untuk tiap akun yang dipegang tim, berisi design headline hook dan logo. Di editor, template muncul di panel <b>Grafik</b> dengan nama akunnya, dan logo di panel <b>Media</b>, tinggal klik.</p>
-    </div>
-    <div class="acts">
-      <button class="btn" id="imp"><?= icon('upload') ?> Impor kit</button>
+  <div class="ph">
+    <div><h1>Brand kit</h1><span class="ph-sub" id="kit-count"></span></div>
+    <div class="ph-acts">
+      <button class="btn ghost sm" id="imp" title="Impor file kit (.zip)"><?= icon('upload') ?> Impor</button>
 <?php if ($canEdit): ?>
-      <button class="btn primary" id="new-kit"><?= icon('plus') ?> Buat brand kit</button>
+      <button class="btn primary sm" id="new-kit"><?= icon('plus') ?> Buat brand kit</button>
 <?php endif ?>
     </div>
   </div>
   <div class="accs" id="accs"></div>
-<?php if ($canEdit): ?>
-  <div class="howto"><b>Bagikan ke laptop tim:</b> jalankan <code>bash install/publish-brandkit.sh</code> lalu commit & push folder <code>brandkit/</code>; tim tinggal menjalankan <code>bash install/update-mac.sh</code>.
-    Atau buka akunnya, klik <b>Ekspor</b>, lalu tim klik <b>Impor kit</b>. Hanya laptop ini (developer utama) yang bisa membuat & mengubah brand kit.</div>
 <?php else: ?>
-  <div class="howto">Brand kit dikelola developer utama. Brand kit baru atau perubahan desain otomatis masuk saat kamu menjalankan <code>bash install/update-mac.sh</code>,
-    atau lewat <b>Impor kit</b> dari file yang dikirim developer.</div>
-<?php endif ?>
-<?php else: ?>
-  <div class="card head">
-    <div class="grow">
-      <div class="eyebrow"><span class="grad-text">Brand kit</span></div>
-      <h1 id="kit-name"></h1>
-      <p>Template & logo akun ini muncul di editor: panel <b>Grafik</b> (kategori <b id="kit-name2"></b>) dan panel <b>Media</b>.<?= $canEdit ? '' : ' Dikelola developer utama.' ?></p>
-    </div>
+  <div class="ph">
+    <div><span class="ph-eye">Brand kit</span><h1 id="kit-name"></h1></div>
 <?php if ($canEdit): ?>
-    <div class="acts">
-      <button class="btn" id="kit-ren"><?= icon('pencil') ?> Ganti nama</button>
-      <button class="btn" id="kit-exp"><?= icon('download') ?> Ekspor</button>
-      <button class="btn del" id="kit-del"><?= icon('trash') ?> Hapus</button>
+    <div class="ph-acts">
+      <button class="ib" id="kit-ren" title="Ganti nama"><?= icon('pencil') ?></button>
+      <button class="ib" id="kit-exp" title="Ekspor file kit (.zip)"><?= icon('download') ?></button>
+      <button class="ib danger" id="kit-del" title="Hapus brand kit"><?= icon('trash') ?></button>
     </div>
 <?php endif ?>
   </div>
+<?php if ($canEdit): ?>
+  <div class="card opt-row">
+    <div><b>Logo di atas template</b><small>Logo kecil di kiri atas tiap design headline</small></div>
+    <button type="button" class="tgl" id="kit-logo-on" aria-pressed="false" aria-label="Pasang logo di atas template"><i></i></button>
+  </div>
+<?php endif ?>
 
-  <section class="card sec">
-    <div class="sec-h"><div><h2>Design headline hook</h2>
-      <p>PNG desain grafik (idealnya transparan, 1080×1920) dengan kotak tempat teks headline. Teks hook tiap clip otomatis masuk ke kotak itu dan mengecil sendiri kalau panjang.</p></div></div>
+  <section class="sec2">
+    <h2>Design headline</h2>
     <div class="grid tpl" id="tpls"></div>
   </section>
-
-  <section class="card sec">
-    <div class="sec-h"><div><h2>Logo</h2>
-      <p>Logo tersimpan dengan posisi & ukuran bawaannya, jadi di editor cukup sekali klik. Logo berlatar polos (mis. JPG) bisa dihapus latarnya.</p></div></div>
+  <section class="sec2">
+    <h2>Logo</h2>
     <div class="grid" id="logos"></div>
   </section>
 <?php endif ?>
@@ -224,13 +221,17 @@ foreach (SUB_FONT_LIST as $k => [$label, $cat]) {
 <div class="np-modal nk" id="nk" hidden>
   <form class="np-card" id="nk-form" autocomplete="off">
     <h3>Buat brand kit</h3>
-    <p class="sub">Untuk satu akun, mis. Sinema Update. Design headline & logo bisa ditambah atau diganti nanti.</p>
+    <p class="sub">Satu brand kit untuk satu akun.</p>
     <div class="f"><label for="nk-name">Nama akun</label><input class="input" id="nk-name" maxlength="50" placeholder="mis. Sinema Update"></div>
     <div class="ups f">
       <div><div class="l">Design headline</div><label class="up" id="up-h"><?= icon('upload') ?><b>Pilih PNG design</b><span>Grafik headline hook, 1080×1920</span>
         <button type="button" class="x" data-clear="h" title="Hapus"><?= icon('x') ?></button><input type="file" accept="image/png,image/jpeg,image/webp" hidden></label></div>
       <div><div class="l">Logo</div><label class="up" id="up-l"><?= icon('upload') ?><b>Pilih logo</b><span>PNG transparan, atau JPG berlatar polos</span>
         <button type="button" class="x" data-clear="l" title="Hapus"><?= icon('x') ?></button><input type="file" accept="image/png,image/jpeg,image/webp" hidden></label></div>
+    </div>
+    <div class="opt-row in-modal" id="nk-logo-row">
+      <div><b>Pasang logo di atas template</b><small>Logo kecil di kiri atas design headline</small></div>
+      <button type="button" class="tgl" id="nk-logo-on" aria-pressed="false" aria-label="Pasang logo di atas template" disabled><i></i></button>
     </div>
     <div class="np-foot"><button type="button" class="btn ghost" id="nk-cancel">Batal</button><button type="submit" class="btn primary" id="nk-ok"><?= icon('check') ?> Buat</button></div>
   </form>
@@ -272,15 +273,20 @@ const preview = async (K, sel, crop) => { try { const c = await kitCanvas({ ...s
 
 /* ---------- Daftar akun ---------- */
 function paintAccounts() {
+  $('kit-count').textContent = KIT.kits.length ? `${KIT.kits.length} akun` : '';
   $('accs').innerHTML = KIT.kits.map(k => {
     const t = live('headline', k.id), l = live('logo', k.id);
-    return `<a class="card acc" href="?kit=${k.id}"><div class="cov">
-        <div class="tp" data-cov="${k.id}">${t.length ? '' : '<span class="nil">Belum ada design</span>'}</div>
-        <div class="lg">${l.length ? `<img src="previews/overlays/${l[0].file}" alt="">` : '<span class="nil">Belum ada logo</span>'}</div></div>
-      <div class="an">${esc(k.name)}</div><div class="am">${t.length} design headline · ${l.length} logo</div></a>`;
-  }).join('') + (CAN_EDIT ? `<button class="card acc new" type="button" data-open-new>${ic('plus')}<b>Buat brand kit</b><span>Untuk akun baru</span></button>`
-    : KIT.kits.length ? '' : '<div class="card empty-acc"><b>Belum ada brand kit</b><br>Brand kit dari developer akan muncul di sini setelah update.</div>');
-  KIT.kits.forEach(k => { const t = live('headline', k.id)[0]; if (t) preview(t, `[data-cov="${k.id}"]`, true); });
+    return `<a class="card acc" href="?kit=${k.id}"><div class="cov" data-cov="${k.id}">${t.length ? '' : '<span class="nil">Belum ada design</span>'}</div>
+      <div class="meta"><span class="av">${l.length ? `<img src="previews/overlays/${l[0].file}" alt="">` : esc(k.name.slice(0, 1).toUpperCase())}</span>
+        <span class="tx"><span class="an">${esc(k.name)}</span><span class="am">${t.length} design · ${l.length} logo</span></span></div></a>`;
+  }).join('') + (CAN_EDIT ? `<button class="card acc new" type="button" data-open-new>${ic('plus')}Buat brand kit</button>`
+    : KIT.kits.length ? '' : '<div class="empty-acc">Belum ada brand kit.</div>');
+  // Sampul: design headline pertama (bagian transparan dipotong); logo tampil di pojok kiri atas sampul
+  KIT.kits.forEach(async k => {
+    const t = live('headline', k.id)[0];
+    if (!t) return;
+    try { document.querySelector(`[data-cov="${k.id}"]`)?.prepend(kitCrop(await kitCanvas({ ...sampleOf(t), thumb: true }, 0.4, t))); } catch {}
+  });
 }
 
 /* ---------- Room akun ---------- */
@@ -288,7 +294,13 @@ function paint() {
   if (!KIT_ID) return paintAccounts();
   const k = kitOf(KIT_ID);
   if (!k) { location.href = 'brandkit.php'; return; }
-  $('kit-name').textContent = $('kit-name2').textContent = k.name;
+  $('kit-name').textContent = k.name;
+  if (CAN_EDIT) {
+    const has = live('logo').length;
+    $('kit-logo-on').setAttribute('aria-pressed', String(!!k.logo_on));
+    $('kit-logo-on').disabled = !has;
+    $('kit-logo-on').title = has ? '' : 'Tambah logo dulu';
+  }
   document.title = `${k.name} · Brand kit · BisaClip`;
   const tpls = live('headline'), logos = live('logo');
   // Laptop tim: kartu tanpa tombol edit / hapus / tambah
@@ -297,10 +309,10 @@ function paint() {
   $('tpls').innerHTML = (tpls.map(K => `<div class="kc"${ed(K.id)}><div class="th" data-prev="${K.id}"></div>
       <div class="nm">${esc(K.name)}</div><div class="sub">${K.slots.map(s => esc(s.name)).join(' + ')} · ${K.show === 'hook' ? 'detik awal' : 'sepanjang clip'}</div>
       ${CAN_EDIT ? `<button class="del" data-del="${K.id}" title="Hapus design">${ic('trash')}</button>` : ''}</div>`).join('') || none('Belum ada design headline.'))
-    + (CAN_EDIT ? `<button class="kc add" data-new="headline">${ic('plus')}<b>Tambah design</b><small>PNG design headline dari tim</small></button>` : '');
+    + (CAN_EDIT ? `<button class="kc add" data-new="headline">${ic('plus')}<b>Tambah design</b></button>` : '');
   $('logos').innerHTML = (logos.map(L => `<div class="kc"${ed(L.id)}><div class="th"><img src="previews/overlays/${L.file}" alt=""></div>
       <div class="nm">${esc(L.name)}</div>${CAN_EDIT ? `<button class="del" data-del="${L.id}" title="Hapus logo">${ic('trash')}</button>` : ''}</div>`).join('') || none('Belum ada logo.'))
-    + (CAN_EDIT ? `<button class="kc add" data-new="logo">${ic('plus')}<b>Tambah logo</b><small>PNG transparan, atau JPG berlatar polos</small></button>` : '');
+    + (CAN_EDIT ? `<button class="kc add" data-new="logo">${ic('plus')}<b>Tambah logo</b></button>` : '');
   tpls.forEach(K => preview(K, `[data-prev="${K.id}"]`));
 }
 
@@ -370,6 +382,13 @@ function openNew() {
 }
 function closeNew() { $('nk').classList.remove('show'); setTimeout(() => { $('nk').hidden = true; }, 200); }
 function setUp(k) {
+  if (k === 'l') {
+    // Logo di atas template hanya bisa aktif kalau logo dipilih
+    const t = $('nk-logo-on');
+    t.disabled = !nkFiles.l;
+    if (!nkFiles.l) t.setAttribute('aria-pressed', 'false');
+    $('nk-logo-row').classList.toggle('off', !nkFiles.l);
+  }
   const box = $('up-' + k), f = nkFiles[k];
   box.querySelector('img')?.remove();
   box.classList.toggle('has', !!f);
@@ -388,6 +407,7 @@ $('nk').addEventListener('click', e => {
   if (e.target === $('nk')) closeNew();
 });
 $('nk-cancel').onclick = closeNew;
+$('nk-logo-on').onclick = () => { const t = $('nk-logo-on'); t.setAttribute('aria-pressed', String(t.getAttribute('aria-pressed') !== 'true')); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('nk').hidden && !document.querySelector('.bc-dlg')) closeNew(); });
 $('nk-form').addEventListener('submit', async e => {
   e.preventDefault();
@@ -396,7 +416,7 @@ $('nk-form').addEventListener('submit', async e => {
   const b = $('nk-ok');
   b.disabled = true;
   try {
-    const { kit } = await bk('kit_create', { name });
+    const { kit } = await bk('kit_create', { name, logo_on: !!nkFiles.l && $('nk-logo-on').getAttribute('aria-pressed') === 'true', logo_pos: 'tl' });
     let editId = '';
     if (nkFiles.h) {
       toast('Mengunggah design headline…');
@@ -701,6 +721,11 @@ $('ked-save').onclick = async () => {
 
 /* ---------- Akun: ganti nama, ekspor, hapus; impor kit ---------- */
 if (KIT_ID && CAN_EDIT) {
+  $('kit-logo-on').onclick = async () => {
+    const on = $('kit-logo-on').getAttribute('aria-pressed') !== 'true';
+    try { await bk('kit_logo', { id: KIT_ID, logo_on: on, logo_pos: 'tl' }); paint(); toast(on ? 'Logo dipasang di kiri atas tiap design.' : 'Logo di atas template dimatikan.'); }
+    catch (err) { toast(err.message); }
+  };
   $('kit-ren').onclick = async () => {
     const name = await bcPrompt({ title: 'Ganti nama akun', value: kitOf(KIT_ID)?.name || '', max: 50 });
     if (name == null) return;

@@ -135,6 +135,19 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys'], true) ? $_GET['tab'] :
       </div>
     </div>
   </section>
+  <section class="card sec" id="ytc">
+    <h2>Cookies YouTube</h2>
+    <p>Isi ini kalau muncul error <i>"Sign in to confirm you’re not a bot"</i>. YouTube kadang memblokir koneksi internet yang terlalu sering mengambil video,
+      dan cookies membuat BisaClip dikenali sebagai akun yang sudah login.</p>
+    <ol class="kd" style="margin:10px 0 0;padding-left:18px;line-height:1.7">
+      <li>Pakai <b>akun YouTube cadangan</b> (jangan akun utama), login di Chrome, lalu buka youtube.com.</li>
+      <li>Pasang ekstensi <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc" target="_blank" rel="noopener">Get cookies.txt LOCALLY</a>, klik ikonnya di tab youtube.com → <b>Copy</b>.</li>
+      <li>Tempel di bawah lalu Simpan. Kalau error muncul lagi beberapa minggu kemudian, ulangi langkah ini.</li>
+    </ol>
+    <div class="kh" style="margin-top:12px"><b>Status</b><span class="pill" data-st>…</span></div>
+    <textarea class="input" rows="5" spellcheck="false" style="width:100%;margin-top:8px;font-family:ui-monospace,monospace;font-size:12px" placeholder="# Netscape HTTP Cookie File&#10;.youtube.com	TRUE	/	TRUE	…"></textarea>
+    <div class="kf" style="margin-top:8px"><button class="btn primary" data-save>Simpan cookies</button><button class="btn" data-del hidden>Hapus</button></div>
+  </section>
   <?php else: ?>
   <section class="card sec">
     <h2>Kompresi hasil clip</h2>
@@ -176,7 +189,28 @@ async function loadKeys() {
     st.textContent = v ? 'Terpasang ' + v : def ? 'Memakai key bawaan' : 'Belum diisi';
     el.querySelector('[data-del]').hidden = !v;
   });
+  const yc = $('ytc'), ys = yc.querySelector('[data-st]');
+  ys.className = 'pill ' + (d.youtube_cookies ? 'ok' : 'no');
+  ys.textContent = d.youtube_cookies ? 'Terpasang · ' + d.youtube_cookies : 'Belum dipasang';
+  yc.querySelector('[data-del]').hidden = !d.youtube_cookies;
 }
+if (TAB === 'keys') $('ytc').addEventListener('click', async e => {
+  const b = e.target.closest('[data-save],[data-del]');
+  if (!b || b.disabled) return;
+  const ta = $('ytc').querySelector('textarea'), del = 'del' in b.dataset;
+  if (del ? !await bcConfirm({ title: 'Hapus cookies YouTube?', text: 'BisaClip kembali mengambil video tanpa login.' }) : !ta.value.trim()) return ta.focus();
+  const label = b.textContent;
+  b.disabled = true;
+  b.innerHTML = '<span class="spin"></span>';
+  try {
+    await api('yt_cookies_save', { cookies: del ? '' : ta.value });
+    ta.value = '';
+    toast(del ? 'Cookies YouTube dihapus' : 'Cookies YouTube disimpan');
+    await loadKeys();
+  } catch (err) { toast(err.message); }
+  b.disabled = false;
+  b.textContent = label;
+});
 if (TAB === 'keys') {
   loadKeys().catch(err => toast(err.message));
   document.querySelector('.keys').addEventListener('click', async e => {
