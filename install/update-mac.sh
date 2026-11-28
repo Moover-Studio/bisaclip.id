@@ -6,6 +6,7 @@
 #   storage/    preset, preset brand, library musik & SFX (daftar), API key, room, project, model AI
 #   previews/   file musik, SFX, gambar preset, hasil render
 #   downloads/  video unduhan        avatars/   foto
+# Brand kit tim (folder brandkit/, dibagikan lewat install/publish-brandkit.sh) digabung: akun & template baru ditambahkan.
 # Sebelum update, daftar & pengaturan penting (file .json dan .key) dicadangkan ke ~/BisaClip-backup/.
 set -euo pipefail
 
@@ -53,3 +54,9 @@ ok "Kode aplikasi diperbarui"
 # ---------- 3. Pasang kebutuhan baru (kalau ada) & cek ----------
 say "Memeriksa kebutuhan aplikasi…"
 bash install/setup-mac.sh --no-library
+
+# ---------- 4. Brand kit tim (folder brandkit/ dari install/publish-brandkit.sh) ----------
+if [[ -f brandkit/brandkit.json ]]; then
+  say "Memasang Brand kit tim…"
+  /Applications/XAMPP/xamppfiles/bin/php install/merge-brandkit.php "$APP_DIR" || printf '    ! Brand kit tidak bisa dipasang (izin folder storage/previews?)\n'
+fi
