@@ -406,6 +406,84 @@ function kitCut(im, K, iw, ih) {
   kitCutCache = { sig, c };
   return c;
 }
+/* ---------- Regangan pintar gambar design ----------
+ * Kolom (atau baris) yang hampir sama persis dengan tetangganya = latar polos / gradasi / garis mendatar: boleh
+ * diregangkan / dirapatkan. Kolom & baris lain (logo, teks, ikon) tetap ukurannya, jadi tidak gepeng. */
+const kitPlainCache = new Map();
+function kitPlain(im, file, iw, ih) {
+  if (kitPlainCache.has(file)) return kitPlainCache.get(file);
+  const c = document.createElement('canvas');
+  c.width = iw; c.height = ih;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(im, 0, 0, iw, ih);
+  const d = g.getImageData(0, 0, iw, ih).data, cols = new Uint8Array(iw), rows = new Uint8Array(ih), dif = (i, j) =>
+    Math.abs(d[i] - d[j]) + Math.abs(d[i + 1] - d[j + 1]) + Math.abs(d[i + 2] - d[j + 2]) + Math.abs(d[i + 3] - d[j + 3]);
+  const colD = new Float32Array(iw), rowD = new Float32Array(ih);
+  for (let y = 0; y < ih; y++) for (let x = 0; x < iw; x++) {
+    const i = (y * iw + x) * 4;
+    if (x) colD[x] = Math.max(colD[x], dif(i, i - 4));          // beda terbesar di sepanjang kolom
+    if (y) rowD[y] = Math.max(rowD[y], dif(i, i - iw * 4));
+  }
+  for (let x = 1; x < iw; x++) cols[x] = colD[x] < 12 ? 1 : 0;
+  for (let y = 1; y < ih; y++) rows[y] = rowD[y] < 12 ? 1 : 0;
+  cols[0] = cols[1]; rows[0] = rows[1];
+  // Potongan polos yang terlalu pendek (< 3 px) diabaikan
+  for (const a of [cols, rows]) for (let s = 0; s < a.length;) {
+    let e = s; while (e < a.length && a[e] === a[s]) e++;
+    if (a[s] && e - s < 3) a.fill(0, s, e);
+    s = e;
+  }
+  const r = { cols, rows };
+  kitPlainCache.set(file, r);
+  return r;
+}
+// Satu sumbu: potongan sumber {s, len} → tujuan {d, dl}. k = skala isi (px tujuan per px sumber); selisih panjang
+// dibagi rata ke potongan polos. null = tidak bisa (tidak ada / kurang area polos).
+function kitAxis(plain, n, out, k) {
+  const runs = [];
+  for (let s = 0; s < n;) { let e = s; while (e < n && plain[e] === plain[s]) e++; runs.push({ s, len: e - s, p: plain[s] }); s = e; }
+  const pl = runs.reduce((a, r) => a + (r.p ? r.len : 0), 0), delta = out - n * k;
+  if (Math.abs(delta) < 0.5) return [{ s: 0, len: n, d: 0, dl: out }];
+  if (!pl || pl * k + delta < 0) return null;
+  let d = 0;
+  return runs.map(r => { const dl = r.len * k + (r.p ? delta * r.len / pl : 0), o = { s: r.s, len: r.len, d, dl }; d += dl; return o; });
+}
+// Peta regangan gambar design ke ukuran W x H (px). Utamakan isi tetap seukuran sisi yang tidak diubah (area polos
+// dirapatkan / diregangkan); kalau area polos tidak cukup, isi mengecil supaya muat.
+function kitImgMaps(K, iw, ih, W, H) {
+  const P = kitPlainCache.get(K.file);
+  if (!P || !K.img?.h || Math.abs(W / H - iw / ih) < 0.003) return null;
+  for (const k of [K.img.k, Math.max(W / iw, H / ih), Math.min(W / iw, H / ih)]) {
+    if (!k) continue;
+    const cx = kitAxis(P.cols, iw, W, k), cy = kitAxis(P.rows, ih, H, k);
+    if (cx && cy) return { cx, cy };
+  }
+  return null;
+}
+// Titik di satu sumbu: sumber → tujuan, atau tujuan → sumber (inv)
+function kitMapPt(segs, v, inv) {
+  for (const g of segs) {
+    const a = inv ? g.d : g.s, l = inv ? g.dl : g.len;
+    if (v <= a + l || g === segs[segs.length - 1]) return l ? (inv ? g.s : g.d) + (v - a) / l * (inv ? g.len : g.dl) : (inv ? g.s : g.d);
+  }
+  return v;
+}
+function kitStretch(src, K, iw, ih, W, H) {
+  const m = kitImgMaps(K, iw, ih, W, H);
+  if (!m) return null;
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(W)); c.height = Math.max(1, Math.round(H));
+  const g = c.getContext('2d');
+  for (const ry of m.cy) {
+    const y0 = Math.round(ry.d), y1 = Math.round(ry.d + ry.dl);
+    if (y1 <= y0) continue;
+    for (const rx of m.cx) {
+      const x0 = Math.round(rx.d), x1 = Math.round(rx.d + rx.dl);
+      if (x1 > x0) g.drawImage(src, rx.s, ry.s, rx.len, ry.len, x0, y0, x1 - x0, y1 - y0);
+    }
+  }
+  return c;
+}
 // Bagian design dengan latar dihapus (P.key = toleransi): warna latar per baris = rata-rata piksel paling kiri & kanan
 // baris itu (cocok untuk latar gradasi), piksel yang mirip jadi transparan dengan tepi halus. null = tanpa hapus latar.
 const kitPartCache = new Map();
@@ -453,7 +531,10 @@ async function kitCanvas(p, scale = 1, K = GFX[p.type]?.kit) {
     const box = s => ({ x: s.x * 1080, y: s.y * 1920, w: s.w * 1080, h: s.h * 1920 });
     await kitSlots(g, K, p, box, 'under');
     const w = I.w * 1080, h = I.h ? I.h * 1920 : w * ih / iw;
-    g.drawImage(kitCut(im, K, iw, ih), I.x * 1080 - w / 2, I.y * 1920 - h / 2, w, h);
+    const cut = kitCut(im, K, iw, ih);
+    kitPlain(im, K.file, iw, ih);
+    // Panjang / tinggi diubah: hanya latar polos / gradasi yang diregangkan, logo / teks / garis di design tetap proporsional
+    g.drawImage((I.h && kitStretch(cut, K, iw, ih, w, h)) || cut, I.x * 1080 - w / 2, I.y * 1920 - h / 2, w, h);
     // Bagian design yang dipisah (mis. teks "Source:") digambar di posisinya sendiri
     for (const P of K.parts || []) {
       if (P.hide) continue;

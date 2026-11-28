@@ -590,6 +590,12 @@ const tplLogo = () => cur && !isLogo() && cur.logo?.on ? kitLogoItem(cur) : null
 const logoAspect = L => L ? L.ih / L.iw : 0.3;
 const imgAspect = () => cur.ih / cur.iw;
 const imgH = () => cur.img.h ?? cur.img.w * 1080 * imgAspect() / 1920;   // tinggi gambar design, pecahan tinggi layar
+// Lepas rasio gambar design: tinggi jadi tetap & skala isi (logo / teks di design) dikunci di ukurannya sekarang
+function unlockImg() {
+  const I = cur.img;
+  if (I.h == null) I.h = r4(imgH());
+  if (I.k == null) I.k = r4(I.w * 1080 / cur.iw);
+}
 // Kotak gambar design di layar (px 1080x1920)
 const imgRect = () => { const I = cur.img, w = I.w * 1080, h = imgH() * 1920; return { x: I.x * 1080 - w / 2, y: I.y * 1920 - h / 2, w, h }; };
 
@@ -635,6 +641,7 @@ function side() {
   } else if (layer === 'img') {
     h += `<div class="gt">Gambar design</div>
       <div class="hint">Geser gambar di pratinjau. Pojok kanan bawah = ubah ukuran (rasio tetap), titik kanan = ubah panjang, titik bawah = ubah tinggi. Boleh keluar sebagian dari layar.</div>
+      <div class="hint">Saat panjang / tinggi diubah, hanya latar polos / gradasi (mis. bagian gelap transparan & garis) yang memanjang. Logo, teks & ikon di design tetap proporsional.</div>
       <div class="f"><div class="l">Panjang (lebar)</div>${rng('iw', Math.round(it.img.w * 100), 5, 200, 1, v => v + '%')}</div>
       <div class="f"><div class="l">Tinggi</div>${rng('ih', Math.round(imgH() * 100), 1, 150, 1, v => v + '%')}</div>
       ${it.img.h != null ? `<button class="btn sm" type="button" data-ipos="ratio" style="margin-top:8px">${ic('reset')} Kembalikan rasio asli</button>` : ''}
@@ -717,7 +724,7 @@ $('ked-b').addEventListener('input', async e => {
     else if (r === 'tol') { cur._tol = v; await syncLogoSize(); }
     else if (r === 'iw' || r === 'ih') {
       // Panjang & tinggi gambar design diatur terpisah (rasio dilepas), dari titik tengah
-      cur.img.h = r4(imgH());
+      unlockImg();
       cur.img[r === 'iw' ? 'w' : 'h'] = v / 100;
     } else if (r === 'qw') cur.parts[partI].w = v / 100;
     else if (r === 'qh') cur.parts[partI].h = v / 100;
@@ -782,8 +789,8 @@ $('ked-b').addEventListener('click', e => {
   else if (b.dataset.lpos) placeAt(cur.logo, logoAspect(tplLogo()), b.dataset.lpos);
   else if (b.dataset.ipos) {
     const I = cur.img, hh = imgH(), v = b.dataset.ipos;
-    if (v === 'full') { Object.assign(I, { x: 0.5, y: 0.5, w: 1 }); delete I.h; }
-    else if (v === 'ratio') delete I.h;
+    if (v === 'full') { Object.assign(I, { x: 0.5, y: 0.5, w: 1 }); delete I.h; delete I.k; }
+    else if (v === 'ratio') { delete I.h; delete I.k; }
     else if (v === 'h') I.x = 0.5;
     else I.y = r4(v === 't' ? hh / 2 : v === 'b' ? 1 - hh / 2 : 0.5);
     side();
@@ -802,9 +809,18 @@ $('ked-b').addEventListener('click', e => {
 });
 
 // Posisi asal bagian design di layar (tempat area itu di gambar design sekarang)
+// Peta sumber ↔ layar gambar design (ikut regangan pintar kalau panjang / tinggi diubah)
+function imgMap() {
+  const R = imgRect(), m = kitImgMaps(cur, cur.iw, cur.ih, R.w, R.h);
+  return {
+    R,
+    toScr: (sx, sy) => m ? [R.x + kitMapPt(m.cx, sx * cur.iw), R.y + kitMapPt(m.cy, sy * cur.ih)] : [R.x + sx * R.w, R.y + sy * R.h],
+    toSrc: (x, y) => m ? [kitMapPt(m.cx, x - R.x, true) / cur.iw, kitMapPt(m.cy, y - R.y, true) / cur.ih] : [(x - R.x) / R.w, (y - R.y) / R.h],
+  };
+}
 function partHome(P) {
-  const R = imgRect();
-  return { x: r4((R.x + (P.sx + P.sw / 2) * R.w) / 1080), y: r4((R.y + (P.sy + P.sh / 2) * R.h) / 1920), w: r4(P.sw * R.w / 1080), h: r4(P.sh * R.h / 1920) };
+  const M = imgMap(), [x0, y0] = M.toScr(P.sx, P.sy), [x1, y1] = M.toScr(P.sx + P.sw, P.sy + P.sh);
+  return { x: r4((x0 + x1) / 2 / 1080), y: r4((y0 + y1) / 2 / 1920), w: r4((x1 - x0) / 1080), h: r4((y1 - y0) / 1920) };
 }
 
 // Pratinjau 1080x1920: latar contoh video + template persis seperti di clip; kotak interaksi tiap lapisan di atasnya.
@@ -896,7 +912,8 @@ $('stage').addEventListener('pointerdown', e => {
 });
 $('stage').addEventListener('pointermove', e => {
   if (!drag) return;
-  const dx = (e.clientX - drag.sx) / drag.s, dy = (e.clientY - drag.sy) / drag.s, o = drag.o, m = drag.mode;
+  const dx = (e.clientX - drag.sx) / drag.s, dy = (e.clientY - drag.sy) / drag.s, m = drag.mode;
+  let o = drag.o;
   if (drag.kind === 'cut') {
     const sr = $('stage').getBoundingClientRect(), x1 = (e.clientX - sr.left) / drag.s, y1 = (e.clientY - sr.top) / drag.s;
     drag.r = { x: Math.min(drag.x0, x1), y: Math.min(drag.y0, y1), w: Math.abs(x1 - drag.x0), h: Math.abs(y1 - drag.y0) };
@@ -922,8 +939,10 @@ $('stage').addEventListener('pointermove', e => {
       p.y = r4(Math.max(-0.5, Math.min(1.5, o.y + dy / 1920)));
     } else if (drag.kind === 'part') p.h = resizeBox(p, o, o.h, m, dx, dy);
     else if (drag.kind === 'item' && !isLogo()) {
+      if (m !== 'c' && o.h == null) { unlockImg(); drag.o = o = { ...o, k: p.k }; }   // panjang / tinggi diubah terpisah: rasio dilepas
       const h = resizeBox(p, o, drag.oh, m, dx, dy);
-      if (m !== 'c' || o.h != null) p.h = h;     // panjang / tinggi diubah terpisah: rasio dilepas
+      if (o.h != null || m !== 'c') p.h = h;
+      if (m === 'c' && o.k != null) p.k = r4(o.k * p.w / o.w);   // pojok: isi ikut membesar / mengecil
     } else {
       // Logo: selalu rasio asli
       const a = drag.kind === 'logo' ? logoAspect(tplLogo()) : (cur._h || cur.ih) / (cur._w || cur.iw);
@@ -942,7 +961,8 @@ $('stage').addEventListener('pointermove', e => {
     const R = imgRect(), r = d.r || { x: 0, y: 0, w: 0, h: 0 };
     const x0 = Math.max(r.x, R.x), y0 = Math.max(r.y, R.y), x1 = Math.min(r.x + r.w, R.x + R.w), y1 = Math.min(r.y + r.h, R.y + R.h);
     if (x1 - x0 < 6 || y1 - y0 < 6) { toast('Tarik kotak di atas gambar design.'); side(); draw(); return; }
-    const P = { sx: r4((x0 - R.x) / R.w), sy: r4((y0 - R.y) / R.h), sw: r4((x1 - x0) / R.w), sh: r4((y1 - y0) / R.h), hide: false, fill: true };
+    const M = imgMap(), [ax, ay] = M.toSrc(x0, y0), [bx, by] = M.toSrc(x1, y1);
+    const P = { sx: r4(ax), sy: r4(ay), sw: r4(bx - ax), sh: r4(by - ay), hide: false, fill: true };
     Object.assign(P, partHome(P));
     cur.parts.push(P);
     layer = 'part'; partI = cur.parts.length - 1;

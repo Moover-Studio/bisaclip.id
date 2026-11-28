@@ -143,7 +143,8 @@ function brandkit_clean(array $in, array $kits): ?array
         $item['place'] = ['x' => 0.5, 'y' => 0.5, 'w' => 1];
         // h (opsional) = tinggi gambar, pecahan tinggi layar; kosong = ikut rasio asli gambar
         $item['img'] = ['x' => $num($im['x'] ?? null, -1, 2, 0.5), 'y' => $num($im['y'] ?? null, -1, 2, 0.5), 'w' => $num($im['w'] ?? null, 0.01, 3, 1)]
-            + (is_numeric($im['h'] ?? null) ? ['h' => $num($im['h'], 0.005, 3, 0.1)] : []);
+            + (is_numeric($im['h'] ?? null) ? ['h' => $num($im['h'], 0.005, 3, 0.1)] : [])
+            + (is_numeric($im['k'] ?? null) ? ['k' => $num($im['k'], 0.01, 20, 1)] : []);   // skala isi design (logo / teks tetap seukuran ini)
         // Bagian design yang dipisah jadi lapisan sendiri (mis. teks "Source:"): sx/sy/sw/sh = area asal di gambar (pecahan),
         // x/y = titik tengah & w/h = ukuran di layar (pecahan); area asal dikosongkan. hide = bagian itu dihapus dari design.
         $parts = [];
