@@ -452,8 +452,10 @@ function kitAxis(plain, n, out, k) {
 // dirapatkan / diregangkan); kalau area polos tidak cukup, isi mengecil supaya muat.
 function kitImgMaps(K, iw, ih, W, H) {
   const P = kitPlainCache.get(K.file);
-  if (!P || !K.img?.h || Math.abs(W / H - iw / ih) < 0.003) return null;
-  for (const k of [K.img.k, Math.max(W / iw, H / ih), Math.min(W / iw, H / ih)]) {
+  // Rasio sama & skala isi sama dengan skala gambar = tidak perlu diregangkan. (Rasio sama tapi lebih besar tetap
+  // diregangkan: isi design tidak ikut membesar.)
+  if (!P || !K.img?.h || (Math.abs(W / H - iw / ih) < 0.003 && (!K.img.k || Math.abs(K.img.k - W / iw) < 0.003))) return null;
+  for (const k of [K.img.k, Math.min(W / iw, H / ih)]) {   // isi tidak pernah diperbesar otomatis
     if (!k) continue;
     const cx = kitAxis(P.cols, iw, W, k), cy = kitAxis(P.rows, ih, H, k);
     if (cx && cy) return { cx, cy };

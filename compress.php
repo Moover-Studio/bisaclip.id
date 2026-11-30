@@ -17,6 +17,33 @@ ensure_dirs();
 <link rel="stylesheet" href="assets/app.css?v=<?= filemtime(__DIR__ . '/assets/app.css') ?>">
 <style>
   .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 4px; }
+  /* Pengaturan (dropdown) */
+  .fpick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .fl { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .fsel { position: relative; min-width: 0; }
+  .fsel > button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; height: 48px; padding: 0 14px;
+    border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer;
+    transition: border-color .15s, box-shadow .15s, background .15s; }
+  .fsel > button:hover { background: var(--surface-3); }
+  .fsel.open > button { border-color: var(--accent); box-shadow: var(--ring); }
+  .fv { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
+  .fv b { font-size: 14.5px; font-weight: 700; }
+  .fv small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  .fsel > button > .i { width: 16px; height: 16px; color: var(--muted); flex: none; transition: transform .2s; }
+  .fsel.open > button > .i { transform: rotate(180deg); }
+  .fmenu { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; right: 0; padding: 6px; border: 1px solid var(--border-strong); border-radius: 12px;
+    background: var(--surface-2); box-shadow: 0 16px 40px -12px rgba(0, 0, 0, .8); animation: fm-in .14s ease-out; }
+  @keyframes fm-in { from { opacity: 0; transform: translateY(-4px); } }
+  .fmenu button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--text-2); font: inherit; font-size: 14px; cursor: pointer; text-align: left; }
+  .fmenu button b { font-weight: 700; white-space: nowrap; }
+  .fmenu button small { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .fmenu button:hover { background: var(--surface-3); color: var(--text); }
+  .fmenu button.on { background: var(--accent-soft); color: var(--accent-fg); }
+  .fmenu button.on small { color: var(--accent-fg); opacity: .8; }
+  .fmenu button .i, .fmenu button .ck { width: 14px; height: 14px; flex: none; }
+  .fnote { margin: 10px 0 0; font-size: 12px; color: var(--muted); }
+  @media (max-width: 640px) { .fpick { grid-template-columns: 1fr; } }
   .head { padding: 18px 20px; background: linear-gradient(120deg, rgba(0, 88, 211, .14), transparent 55%), var(--surface); }
   .head h1 { font-size: 20px; margin: 0 0 4px; }
   .head p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
@@ -103,38 +130,25 @@ ensure_dirs();
   <div class="card head">
     <div class="eyebrow"><span class="grad-text">Tool</span></div>
     <h1>Compress gambar & video</h1>
-    <p>Perkecil ukuran file supaya cepat diunggah & dikirim, dengan kualitas tetap enak dilihat. Jenis file terdeteksi otomatis.</p>
+    <p>Perkecil ukuran file gambar & video, kualitas tetap bagus.</p>
   </div>
 
   <section class="card sec">
-    <h2>Unggah gambar atau video</h2>
-    <p>Gambar JPG / PNG / WEBP maks. 50 MB. Video MP4 / MOV / WEBM / MKV maks. 2 GB. Bisa pilih banyak sekaligus, diproses satu per satu.</p>
-    <div class="opts">
-      <div><div class="opt-l">Tingkat kompres</div>
-        <div class="scale" role="radiogroup" aria-label="Tingkat kompres" data-group="level">
-          <button type="button" data-v="light" role="radio"><b>Ringan</b><small>Kualitas paling bagus</small></button>
-          <button type="button" data-v="medium" role="radio"><b>Seimbang</b><small>Disarankan</small></button>
-          <button type="button" data-v="strong" role="radio"><b>Kuat</b><small>File paling kecil</small></button>
-        </div></div>
-      <div><div class="opt-l">Ukuran maksimal <small>sisi terpanjang, tidak pernah diperbesar</small></div>
-        <div class="scale" role="radiogroup" aria-label="Ukuran maksimal" data-group="max_side">
-          <button type="button" data-v="0" role="radio"><b>Asli</b><small>Tetap</small></button>
-          <button type="button" data-v="2560" role="radio"><b>2560 px</b><small>2K</small></button>
-          <button type="button" data-v="1920" role="radio"><b>1920 px</b><small>1080p</small></button>
-          <button type="button" data-v="1280" role="radio"><b>1280 px</b><small>720p</small></button>
-        </div></div>
-      <div><div class="opt-l">Format gambar <small>video selalu MP4 (H.264)</small></div>
-        <div class="scale" role="radiogroup" aria-label="Format gambar" data-group="format">
-          <button type="button" data-v="auto" role="radio"><b>Otomatis</b><small>PNG → WEBP</small></button>
-          <button type="button" data-v="jpg" role="radio"><b>JPG</b><small>Paling kompatibel</small></button>
-          <button type="button" data-v="webp" role="radio"><b>WEBP</b><small>Paling kecil</small></button>
-          <button type="button" data-v="png" role="radio"><b>PNG</b><small>Tanpa turun kualitas</small></button>
-        </div></div>
+    <div class="fpick">
+      <div class="fsel" data-pick="level"><span class="fl">Tingkat kompres</span>
+        <button type="button" aria-haspopup="listbox" aria-expanded="false"><span class="fv"><b></b><small></small></span><?= icon('chevron-down') ?></button>
+        <div class="fmenu" role="listbox" aria-label="Tingkat kompres" hidden></div></div>
+      <div class="fsel" data-pick="max_side"><span class="fl">Ukuran maksimal</span>
+        <button type="button" aria-haspopup="listbox" aria-expanded="false"><span class="fv"><b></b><small></small></span><?= icon('chevron-down') ?></button>
+        <div class="fmenu" role="listbox" aria-label="Ukuran maksimal" hidden></div></div>
+      <div class="fsel" data-pick="format"><span class="fl">Format gambar</span>
+        <button type="button" aria-haspopup="listbox" aria-expanded="false"><span class="fv"><b></b><small></small></span><?= icon('chevron-down') ?></button>
+        <div class="fmenu" role="listbox" aria-label="Format gambar" hidden></div></div>
     </div>
     <label class="drop" id="drop">
       <?= icon('upload') ?>
-      <b>Klik atau tarik gambar / video ke sini</b>
-      <small>Pengaturan di atas dipakai untuk file yang diunggah berikutnya</small>
+      <b>Unggah gambar atau video</b>
+      <small>Gambar maks. 50 MB · Video maks. 2 GB</small>
       <input type="file" id="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,video/x-m4v,.mkv,.avi" multiple hidden>
     </label>
   </section>
@@ -160,18 +174,44 @@ const kb = b => !b ? '0 KB' : b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' 
 const fileUrl = (id, which, extra = '') => `${API}?action=file&id=${id}&which=${which}${extra}`;
 const isVid = it => it.type === 'video';
 
+// Pilihan dropdown: [nilai, nama, keterangan singkat]
+const CHOICES = {
+  level: [['light', 'Ringan', 'Kualitas terbaik'], ['medium', 'Seimbang', 'Disarankan'], ['strong', 'Kuat', 'File terkecil']],
+  max_side: [['0', 'Asli', 'Tidak diubah'], ['2560', '2560 px', '2K'], ['1920', '1920 px', '1080p'], ['1280', '1280 px', '720p']],
+  format: [['auto', 'Otomatis', 'PNG → WEBP'], ['jpg', 'JPG', 'Paling umum'], ['webp', 'WEBP', 'Paling kecil'], ['png', 'PNG', 'Lossless']],
+};
+const choice = k => CHOICES[k].find(c => c[0] === String(opt[k])) || CHOICES[k][0];
 function paintOpts() {
-  document.querySelectorAll('[data-group]').forEach(g => g.querySelectorAll('[data-v]').forEach(b => {
-    const on = String(opt[g.dataset.group]) === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-checked', on);
-  }));
+  document.querySelectorAll('[data-pick]').forEach(el => {
+    const [, name, note] = choice(el.dataset.pick);
+    el.querySelector('.fv b').textContent = name;
+    el.querySelector('.fv small').textContent = note;
+  });
 }
-document.querySelectorAll('[data-group]').forEach(g => g.onclick = e => {
-  const b = e.target.closest('[data-v]');
-  if (!b) return;
-  opt[g.dataset.group] = b.dataset.v;
-  store.set('compress-opt', JSON.stringify(opt));
-  paintOpts();
+const closePick = () => document.querySelectorAll('.fsel.open').forEach(el => {
+  el.classList.remove('open'); el.querySelector('.fmenu').hidden = true; el.querySelector('button').setAttribute('aria-expanded', 'false');
 });
+document.querySelectorAll('[data-pick]').forEach(el => {
+  const k = el.dataset.pick, menu = el.querySelector('.fmenu');
+  el.querySelector(':scope > button').onclick = () => {
+    const was = el.classList.contains('open');
+    closePick();
+    if (was) return;
+    const cur = choice(k)[0];
+    menu.innerHTML = CHOICES[k].map(([v, name, note]) => `<button type="button" role="option" data-v="${v}" class="${v === cur ? 'on' : ''}" aria-selected="${v === cur}">
+      <b>${name}</b><small>${note}</small>${v === cur ? ic('check') : '<span class="ck"></span>'}</button>`).join('');
+    el.classList.add('open'); menu.hidden = false; el.querySelector('button').setAttribute('aria-expanded', 'true');
+  };
+  menu.onclick = e => {
+    const b = e.target.closest('[data-v]');
+    if (!b) return;
+    opt[k] = b.dataset.v;
+    store.set('compress-opt', JSON.stringify(opt));
+    closePick(); paintOpts(); paint();
+  };
+});
+document.addEventListener('click', e => { if (!e.target.closest('.fsel')) closePick(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePick(); });
 paintOpts();
 
 async function call(action, body) {

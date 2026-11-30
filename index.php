@@ -26,6 +26,10 @@ ensure_dirs();
   @media (max-width: 640px) { .home-hero { padding: 24px 0 22px; } .home-title { font-size: 24px; } .home-desc { font-size: 13.5px; } }
   /* Jarak antarbagian Beranda supaya lega (navbar tidak diubah) */
   .acts3 + .camp-cta, .tools + .camp-cta { margin-top: 16px; }
+  /* Brand kit & panduan: berdampingan, bertumpuk di layar sempit */
+  .cta-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+  .cta-row .camp-cta { margin: 0; }
+  @media (max-width: 640px) { .cta-row { grid-template-columns: 1fr; } }
   .home-banner { display: block; width: 100%; height: auto; aspect-ratio: 24 / 5; margin: 32px 0 0; border-radius: 16px; object-fit: cover; }
   .search { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 4px; }
   .search .input { border: 0; background: transparent; font-size: 15px; padding: 9px 12px; }
@@ -473,12 +477,14 @@ ensure_dirs();
     <a class="tool" href="compress.php"><span class="ic"><?= icon('minimize') ?></span><span class="tx"><b>Compress</b><small>Gambar & video</small></span></a>
     <a class="tool" href="convert.php"><span class="ic"><?= icon('refresh') ?></span><span class="tx"><b>Convert</b><small>Ubah format gambar</small></span></a>
   </div>
+  <div class="cta-row">
   <a class="camp-cta" href="brandkit.php"><span class="ic"><?= icon('gfx') ?></span>
-    <span><b>Brand kit tim</b><small>Logo & template headline hook dari tim desain, siap dipakai di editor</small></span>
+    <span><b>Brand kit tim</b><small>Logo & template headline tim</small></span>
     <?= icon('arrow-right') ?></a>
   <a class="camp-cta" href="panduan.php"><span class="ic"><?= icon('book-open') ?></span>
-    <span><b>Baru pakai BisaClip?</b><small>Lihat cara kerja, fitur, dan tips supaya clip kamu bagus</small></span>
+    <span><b>Baru pakai BisaClip?</b><small>Panduan & tips singkat</small></span>
     <?= icon('arrow-right') ?></a>
+  </div>
   <img class="home-banner" src="assets/banner-home.jpg?v=<?= filemtime(__DIR__ . '/assets/banner-home.jpg') ?>" width="1920" height="400"
     alt="Selamat datang di BisaClip — nge-clip tidak pernah semudah ini">
 

@@ -1,5 +1,5 @@
 <?php
-// Convert gambar: ubah format (mis. PNG → JPG, JPG → WEBP). Format: JPG, PNG, WEBP, AVIF, GIF, BMP, TIFF.
+// Convert gambar: ubah format (mis. PNG → JPG, JPG → WEBP). Format asal & tujuan dipilih manual. Format: JPG, PNG, WEBP, AVIF, GIF, BMP, TIFF.
 // API: convert_api.php, proses: tools/media_job.php → tools/convert_image.py.
 require __DIR__ . '/config.php';
 require_local();
@@ -30,7 +30,52 @@ ensure_dirs();
   .scale button small { font-size: 11.5px; }
   .scale button:hover { color: var(--text); }
   .scale button.on { background: var(--accent-soft); color: var(--accent-fg); }
-  .drop { display: grid; place-items: center; gap: 8px; margin-top: 14px; padding: 34px 16px; border: 1.5px dashed var(--border-strong); border-radius: 14px;
+  /* Pilih format asal & tujuan (dropdown) */
+  .fpick { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; gap: 10px; }
+  .fl { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  .fsel { position: relative; min-width: 0; }
+  .fsel > button { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; height: 48px; padding: 0 14px;
+    border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer;
+    transition: border-color .15s, box-shadow .15s, background .15s; }
+  .fsel > button:hover { background: var(--surface-3); }
+  .fsel.open > button { border-color: var(--accent); box-shadow: var(--ring); }
+  .fv { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .fv b { font-size: 15px; font-weight: 700; letter-spacing: .02em; }
+  .fdot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .fdot.to { background: var(--accent-fg); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .fsel > button > .i { width: 16px; height: 16px; color: var(--muted); flex: none; transition: transform .2s; }
+  .fsel.open > button > .i { transform: rotate(180deg); }
+  .fswap { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 4px; border: 1px solid var(--border); border-radius: 50%;
+    background: var(--surface-2); color: var(--muted); cursor: pointer; transition: color .15s, border-color .15s, transform .25s; }
+  .fswap:hover { color: var(--accent-fg); border-color: rgba(61, 139, 255, .45); transform: rotate(180deg); }
+  .fswap .i { width: 16px; height: 16px; }
+  .fmenu { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; right: 0; padding: 6px; border: 1px solid var(--border-strong); border-radius: 12px;
+    background: var(--surface-2); box-shadow: 0 16px 40px -12px rgba(0, 0, 0, .8); animation: fm-in .14s ease-out; }
+  @keyframes fm-in { from { opacity: 0; transform: translateY(-4px); } }
+  .fmenu button { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; padding: 9px 10px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--text-2); font: inherit; font-size: 14px; cursor: pointer; text-align: left; }
+  .fmenu button b { font-weight: 700; letter-spacing: .02em; }
+  .fmenu button small { margin-left: auto; color: var(--muted); font-size: 12px; }
+  .fmenu button:hover { background: var(--surface-3); color: var(--text); }
+  .fmenu button.on { background: var(--accent-soft); color: var(--accent-fg); }
+  .fmenu button.on small { color: var(--accent-fg); opacity: .8; }
+  .fmenu button:disabled { opacity: .35; cursor: not-allowed; background: transparent; }
+  .fmenu button .i { width: 14px; height: 14px; flex: none; }
+  /* Opsi tambahan sesuai format tujuan */
+  .fopts { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+  .fopts:not(:has(> div:not(.opt-hide))) { display: none; }
+  .seg { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+  .seg button { display: flex; align-items: center; gap: 7px; padding: 6px 12px; border: 0; border-radius: 7px; background: transparent; color: var(--muted);
+    font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .seg button:hover { color: var(--text); }
+  .seg button.on { background: var(--accent-soft); color: var(--accent-fg); }
+  .seg .sw { width: 12px; height: 12px; border-radius: 4px; border: 1px solid var(--border-strong); }
+  @media (max-width: 560px) {
+    .fpick { grid-template-columns: 1fr; }
+    .fswap { justify-self: center; margin: 0; transform: rotate(90deg); }
+    .fswap:hover { transform: rotate(270deg); }
+  }
+  .drop { display: grid; place-items: center; gap: 6px; margin-top: 18px; padding: 32px 16px; border: 1.5px dashed var(--border-strong); border-radius: 14px;
     text-align: center; color: var(--muted); cursor: pointer; transition: border-color .15s, background .15s; }
   .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); color: var(--text-2); }
   .drop .i { width: 28px; height: 28px; color: var(--accent-fg); }
@@ -94,9 +139,6 @@ ensure_dirs();
 
   .fmt-tag { display: inline-block; padding: 1px 6px; border-radius: 5px; background: var(--surface-3); color: var(--text-2); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
   .fmt-tag.to { background: var(--accent-soft); color: var(--accent-fg); }
-  .qrow { display: flex; align-items: center; gap: 12px; max-width: 420px; }
-  .qrow input { flex: 1; }
-  .qrow output { min-width: 36px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .opt-hide { display: none; }
 </style>
 </head>
@@ -110,36 +152,31 @@ ensure_dirs();
   <div class="card head">
     <div class="eyebrow"><span class="grad-text">Tool</span></div>
     <h1>Convert gambar</h1>
-    <p>Ubah format gambar, misalnya PNG ke JPG, JPG ke WEBP, atau AVIF ke JPG supaya bisa dibuka di mana saja.</p>
+    <p>Pilih format asal & tujuan, lalu unggah gambar.</p>
   </div>
 
   <section class="card sec">
-    <h2>Unggah gambar</h2>
-    <p>JPG, PNG, WEBP, AVIF, GIF, BMP, atau TIFF, maks. 50 MB per gambar. Bisa pilih banyak sekaligus, semua diubah ke format yang dipilih.</p>
-    <div class="opts">
-      <div><div class="opt-l">Ubah ke</div>
-        <div class="scale" role="radiogroup" aria-label="Format tujuan" data-group="to">
-          <button type="button" data-v="jpg" role="radio"><b>JPG</b><small>Paling kompatibel</small></button>
-          <button type="button" data-v="png" role="radio"><b>PNG</b><small>Tanpa turun kualitas</small></button>
-          <button type="button" data-v="webp" role="radio"><b>WEBP</b><small>Kecil, untuk web</small></button>
-          <button type="button" data-v="avif" role="radio"><b>AVIF</b><small>Paling kecil</small></button>
-          <button type="button" data-v="gif" role="radio"><b>GIF</b><small>256 warna</small></button>
-          <button type="button" data-v="bmp" role="radio"><b>BMP</b><small>Tanpa kompresi</small></button>
-          <button type="button" data-v="tiff" role="radio"><b>TIFF</b><small>Cetak / arsip</small></button>
-        </div></div>
-      <div id="o-q"><div class="opt-l">Kualitas <small>makin tinggi makin bagus, file makin besar</small></div>
-        <div class="qrow"><input type="range" id="q" min="40" max="100" step="1" aria-label="Kualitas"><output id="q-v"></output></div></div>
-      <div id="o-bg"><div class="opt-l">Latar untuk bagian transparan <small>format ini tidak mendukung transparansi</small></div>
-        <div class="scale" role="radiogroup" aria-label="Latar transparan" data-group="bg">
-          <button type="button" data-v="white" role="radio"><b>Putih</b><small>Umum dipakai</small></button>
-          <button type="button" data-v="black" role="radio"><b>Hitam</b><small>Untuk logo terang</small></button>
+    <div class="fpick">
+      <div class="fsel" data-pick="from"><span class="fl">Dari</span>
+        <button type="button" aria-haspopup="listbox" aria-expanded="false"><span class="fv"><span class="fdot"></span><b></b></span><?= icon('chevron-down') ?></button>
+        <div class="fmenu" role="listbox" aria-label="Format asal" hidden></div></div>
+      <button class="fswap" type="button" id="swap" title="Tukar format" aria-label="Tukar format"><?= icon('range') ?></button>
+      <div class="fsel" data-pick="to"><span class="fl">Ke</span>
+        <button type="button" aria-haspopup="listbox" aria-expanded="false"><span class="fv"><span class="fdot to"></span><b></b></span><?= icon('chevron-down') ?></button>
+        <div class="fmenu" role="listbox" aria-label="Format tujuan" hidden></div></div>
+    </div>
+    <div class="fopts" id="fopts">
+      <div id="o-bg"><span class="fl">Latar transparan</span>
+        <div class="seg" role="radiogroup" aria-label="Latar transparan" data-group="bg">
+          <button type="button" data-v="white" role="radio"><span class="sw" style="background:#fff"></span>Putih</button>
+          <button type="button" data-v="black" role="radio"><span class="sw" style="background:#000"></span>Hitam</button>
         </div></div>
     </div>
     <label class="drop" id="drop">
       <?= icon('upload') ?>
-      <b>Klik atau tarik gambar ke sini</b>
+      <b id="drop-t"></b>
       <small id="drop-sub"></small>
-      <input type="file" id="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp,image/tiff,.avif,.tif,.tiff,.bmp" multiple hidden>
+      <input type="file" id="file" multiple hidden>
     </label>
   </section>
 
@@ -157,9 +194,15 @@ ensure_dirs();
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
 <script>
 const API = 'convert_api.php';
-const LOSSY = ['jpg', 'webp', 'avif'], NO_ALPHA = ['jpg', 'bmp', 'gif'], VIEWABLE = ['jpg', 'png', 'webp', 'avif', 'gif', 'bmp'];
-let opt = { to: 'jpg', quality: 90, bg: 'white' }, items = [], timer = 0;
+const NO_ALPHA = ['jpg', 'bmp', 'gif'], VIEWABLE = ['jpg', 'png', 'webp', 'avif', 'gif', 'bmp'];
+// Format asal: dipilih manual (bukan deteksi otomatis); file lain ditolak
+const FROM_ACCEPT = { jpg: '.jpg,.jpeg,image/jpeg', png: '.png,image/png', webp: '.webp,image/webp', avif: '.avif,image/avif', gif: '.gif,image/gif', bmp: '.bmp,image/bmp', tiff: '.tif,.tiff,image/tiff' };
+const FROM_RE = { jpg: /\.jpe?g$/i, png: /\.png$/i, webp: /\.webp$/i, avif: /\.avif$/i, gif: /\.gif$/i, bmp: /\.bmp$/i, tiff: /\.tiff?$/i };
+let opt = { from: 'png', to: 'jpg', quality: 90, bg: 'white' }, items = [], timer = 0;
 try { opt = { ...opt, ...JSON.parse(store.get('convert-opt') || '{}') }; } catch {}
+if (!FROM_RE[opt.from]) opt.from = 'png';
+opt.quality = 100;   // selalu kualitas terbaik
+if (opt.from === opt.to) opt.to = opt.from === 'jpg' ? 'png' : 'jpg';
 const kb = b => !b ? '0 KB' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b < 1024 ? b + ' B' : Math.round(b / 1024) + ' KB';
 const fileUrl = (id, which, extra = '') => `${API}?action=file&id=${id}&which=${which}${extra}`;
 const up = s => String(s || '').toUpperCase();
@@ -168,18 +211,48 @@ function paintOpts() {
   document.querySelectorAll('[data-group]').forEach(g => g.querySelectorAll('[data-v]').forEach(b => {
     const on = String(opt[g.dataset.group]) === b.dataset.v; b.classList.toggle('on', on); b.setAttribute('aria-checked', on);
   }));
-  $('q').value = opt.quality;
-  $('q-v').textContent = opt.quality;
-  $('o-q').classList.toggle('opt-hide', !LOSSY.includes(opt.to));
+  // Format tujuan tidak boleh sama dengan asal
+  document.querySelectorAll('[data-pick]').forEach(el => el.querySelector('b').textContent = up(opt[el.dataset.pick]));
+  $('file').accept = FROM_ACCEPT[opt.from];
+  $('drop-t').textContent = `Unggah file ${up(opt.from)}`;
   $('o-bg').classList.toggle('opt-hide', !NO_ALPHA.includes(opt.to));
-  $('drop-sub').textContent = `Semua gambar diubah ke ${up(opt.to)}`;
+  $('drop-sub').textContent = `Diubah ke ${up(opt.to)} · maks. 50 MB`;
 }
+// Dropdown format
+const FMTS = ['jpg', 'png', 'webp', 'avif', 'gif', 'bmp', 'tiff'];
+const FMT_NOTE = { jpg: 'Paling umum', png: 'Transparan', webp: 'Untuk web', avif: 'Paling kecil', gif: '256 warna', bmp: 'Tanpa kompresi', tiff: 'Cetak' };
+const closePick = () => document.querySelectorAll('.fsel.open').forEach(el => {
+  el.classList.remove('open'); el.querySelector('.fmenu').hidden = true; el.querySelector('button').setAttribute('aria-expanded', 'false');
+});
+document.querySelectorAll('[data-pick]').forEach(el => {
+  const k = el.dataset.pick, menu = el.querySelector('.fmenu');
+  el.querySelector(':scope > button').onclick = () => {
+    const was = el.classList.contains('open');
+    closePick();
+    if (was) return;
+    // Tujuan tidak boleh sama dengan asal
+    menu.innerHTML = FMTS.map(f => `<button type="button" role="option" data-f="${f}" class="${opt[k] === f ? 'on' : ''}" aria-selected="${opt[k] === f}"
+      ${k === 'to' && f === opt.from ? 'disabled' : ''}><b>${up(f)}</b><small>${FMT_NOTE[f]}</small>${opt[k] === f ? ic('check') : '<span style="width:14px"></span>'}</button>`).join('');
+    el.classList.add('open'); menu.hidden = false; el.querySelector('button').setAttribute('aria-expanded', 'true');
+  };
+  menu.onclick = e => {
+    const b = e.target.closest('[data-f]');
+    if (!b || b.disabled) return;
+    opt[k] = b.dataset.f;
+    if (opt.from === opt.to) opt.to = opt.from === 'jpg' ? 'png' : 'jpg';
+    closePick(); saveOpt(); paint();
+  };
+});
+document.addEventListener('click', e => { if (!e.target.closest('.fsel')) closePick(); });
+$('swap').onclick = () => { [opt.from, opt.to] = [opt.to, opt.from]; closePick(); saveOpt(); paint(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePick(); });
 const saveOpt = () => { store.set('convert-opt', JSON.stringify(opt)); paintOpts(); };
 document.querySelectorAll('[data-group]').forEach(g => g.onclick = e => {
   const b = e.target.closest('[data-v]');
-  if (b) { opt[g.dataset.group] = b.dataset.v; saveOpt(); }
+  if (!b || b.disabled) return;
+  opt[g.dataset.group] = b.dataset.v;
+  saveOpt();
 });
-$('q').oninput = () => { opt.quality = +$('q').value; saveOpt(); };
 paintOpts();
 
 async function call(action, body) {
@@ -193,7 +266,7 @@ function row(it) {
   const busy = it.state === 'queued' || it.state === 'running';
   const thumbSrc = !it.w ? '' : ['jpg', 'png', 'webp', 'gif', 'avif'].includes(it.ext) ? fileUrl(it.id, 'in') : fileUrl(it.id, 'thumb');
   const st = it.state === 'done'
-    ? `<div class="st ok">${ic('check')} Selesai <span class="sep">· ${kb(it.size)}${LOSSY.includes(it.out_ext) ? ' · kualitas ' + it.quality : ''}</span></div>`
+    ? `<div class="st ok">${ic('check')} Selesai <span class="sep">· ${kb(it.size)}</span></div>`
     : it.state === 'error' ? `<div class="st err">${esc(it.msg || 'Gagal')}</div>`
     : `<div class="st"><span class="bar"><i style="width:${it.state === 'queued' ? 0 : it.progress}%"></i></span>${esc(it.msg)}</div>`;
   return `<div class="item" data-id="${it.id}">
@@ -203,7 +276,7 @@ function row(it) {
     <div class="acts">
       ${it.state === 'done' ? `<a class="btn sm primary" href="${fileUrl(it.id, 'out', '&dl=1')}">${ic('download')} Unduh</a>
         ${VIEWABLE.includes(it.out_ext) ? `<button class="btn sm" type="button" data-view>${ic('eye')} Lihat</button>` : ''}` : ''}
-      ${it.state === 'error' || (it.state === 'done' && it.out_ext !== opt.to) ? `<button class="btn sm ghost" type="button" data-retry title="Ubah ulang ke ${up(opt.to)}">${ic('refresh')} <span class="lbl">Ke </span>${up(opt.to)}</button>` : ''}
+      ${it.state === 'error' || (it.state === 'done' && it.out_ext !== opt.to && it.ext !== opt.to) ? `<button class="btn sm ghost" type="button" data-retry title="Ubah ulang ke ${up(opt.to)}">${ic('refresh')} <span class="lbl">Ke </span>${up(opt.to)}</button>` : ''}
       <span class="grow"></span>
       ${!busy ? `<button class="btn sm ghost danger" type="button" data-del aria-label="Hapus" title="Hapus">${ic('trash')}</button>` : ''}
     </div>
@@ -221,9 +294,11 @@ async function load() {
   if (items.some(x => x.state === 'queued' || x.state === 'running')) timer = setTimeout(load, 1200);
 }
 
-const isImageFile = f => /^image\/(jpeg|png|webp|avif|gif|bmp|tiff)$/.test(f.type) || /\.(avif|tiff?|bmp)$/i.test(f.name);
+const isFromFile = f => FROM_RE[opt.from].test(f.name);
 async function upload(files) {
-  for (const f of files) {
+  const bad = files.filter(f => !isFromFile(f));
+  if (bad.length) toast(`${bad.length > 1 ? bad.length + ' file' : bad[0].name} bukan ${up(opt.from)}, dilewati.`);
+  for (const f of files.filter(isFromFile)) {
     if (f.size > 50 * 1048576) { toast(`${f.name}: ukuran gambar maksimal 50 MB.`); continue; }
     const tmp = { id: 'up' + Math.random().toString(16).slice(2, 8), name: f.name.replace(/\.[^.]+$/, ''), w: 0, state: 'running', progress: 0, msg: 'Mengunggah…' };
     items.unshift(tmp); paint();
@@ -245,7 +320,7 @@ $('file').onchange = e => { const f = [...e.target.files]; e.target.value = ''; 
 const drop = $('drop');
 ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
-drop.addEventListener('drop', e => { const f = [...e.dataTransfer.files].filter(isImageFile); if (f.length) upload(f); else toast('Format gambar harus JPG, PNG, WEBP, AVIF, GIF, BMP, atau TIFF.'); });
+drop.addEventListener('drop', e => { const f = [...e.dataTransfer.files]; if (f.length) upload(f); });
 
 $('list').addEventListener('click', async e => {
   const el = e.target.closest('[data-retry],[data-del],[data-view]'), id = e.target.closest('.item')?.dataset.id;
@@ -268,8 +343,6 @@ const closePlayer = () => { $('player').hidden = true; $('player-i').removeAttri
 $('player-close').onclick = closePlayer;
 $('player').addEventListener('click', e => { if (e.target === $('player')) closePlayer(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('player').hidden) closePlayer(); });
-// Ganti format tujuan: tombol "Ke …" di hasil ikut berubah
-document.querySelector('[data-group="to"]').addEventListener('click', () => paint());
 
 load();
 </script>

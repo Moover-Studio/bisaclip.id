@@ -596,6 +596,8 @@ function unlockImg() {
   if (I.h == null) I.h = r4(imgH());
   if (I.k == null) I.k = r4(I.w * 1080 / cur.iw);
 }
+// Skala isi design (logo / teks di dalam gambar design), px layar per px gambar
+const imgK = () => cur.img.k ?? cur.img.w * 1080 / cur.iw;
 // Kotak gambar design di layar (px 1080x1920)
 const imgRect = () => { const I = cur.img, w = I.w * 1080, h = imgH() * 1920; return { x: I.x * 1080 - w / 2, y: I.y * 1920 - h / 2, w, h }; };
 
@@ -640,14 +642,15 @@ function side() {
     h += `<div class="hint">Klik lapisan di pratinjau atau di atas untuk mengeditnya. Penanda hanya muncul di lapisan yang dipilih.</div>`;
   } else if (layer === 'img') {
     h += `<div class="gt">Gambar design</div>
-      <div class="hint">Geser gambar di pratinjau. Pojok kanan bawah = ubah ukuran (rasio tetap), titik kanan = ubah panjang, titik bawah = ubah tinggi. Boleh keluar sebagian dari layar.</div>
-      <div class="hint">Saat panjang / tinggi diubah, hanya latar polos / gradasi (mis. bagian gelap transparan & garis) yang memanjang. Logo, teks & ikon di design tetap proporsional.</div>
-      <div class="f"><div class="l">Panjang (lebar)</div>${rng('iw', Math.round(it.img.w * 100), 5, 200, 1, v => v + '%')}</div>
-      <div class="f"><div class="l">Tinggi</div>${rng('ih', Math.round(imgH() * 100), 1, 150, 1, v => v + '%')}</div>
-      ${it.img.h != null ? `<button class="btn sm" type="button" data-ipos="ratio" style="margin-top:8px">${ic('reset')} Kembalikan rasio asli</button>` : ''}
+      <div class="hint">Geser gambar di pratinjau. Titik pojok / kanan / bawah = ubah panjang & tinggi latar. Boleh keluar sebagian dari layar.</div>
+      <div class="hint">Panjang & tinggi hanya mengubah latar polos / gradasi (bagian gelap transparan & garis). Logo, teks & ikon di design tetap ukurannya; ukurannya diatur sendiri lewat "Ukuran logo & isi design".</div>
+      <div class="f"><div class="l">Panjang (lebar)</div>${rng('iw', Math.round(it.img.w * 100), 5, 300, 1, v => v + '%')}</div>
+      <div class="f"><div class="l">Tinggi</div>${rng('ih', Math.round(imgH() * 100), 1, 200, 1, v => v + '%')}</div>
+      <div class="f"><div class="l">Ukuran logo & isi design</div>${rng('ik', Math.round(imgK() * 100), 20, 250, 1, v => v + '%')}</div>
+      ${it.img.h != null ? `<button class="btn sm" type="button" data-ipos="ratio" style="margin-top:8px">${ic('reset')} Kembalikan bentuk asli</button>` : ''}
       <div class="f"><div class="l">Posisi cepat</div><div class="pos">
         <button type="button" data-ipos="t">Atas</button><button type="button" data-ipos="c">Tengah</button><button type="button" data-ipos="b">Bawah</button>
-        <button type="button" data-ipos="h">Tengahkan ↔</button><button type="button" data-ipos="full">Penuh layar</button></div></div>
+        <button type="button" data-ipos="h">Tengahkan ↔</button><button type="button" data-ipos="full">Latar penuh layar</button></div></div>
       <div class="hr"></div>
       <div class="gt">Pisahkan bagian design</div>
       <div class="hint">Untuk memindah elemen yang menyatu di gambar, mis. teks <b>Source:</b> atau logo di dalam design: klik tombol ini, lalu tarik kotak di sekitar elemennya di pratinjau. Bagian itu jadi lapisan sendiri yang bisa digeser, diubah ukurannya, atau disembunyikan.</div>
@@ -718,10 +721,11 @@ $('ked-b').addEventListener('input', async e => {
   else if (t.dataset.s && t.tagName !== 'SELECT') { s[t.dataset.s] = t.value; if (t.dataset.s === 'name') document.querySelector(`[data-slot="${slotI}"]`).textContent = t.value || '…'; }
   else if (t.dataset.r) {
     const v = +t.value, r = t.dataset.r;
-    t.nextElementSibling.textContent = { pw: v + '%', op: v + '%', iw: v + '%', ih: v + '%', qw: v + '%', qh: v + '%', lw: v + '%', lop: v + '%', lh: v.toFixed(2), pad: v + ' px' }[r] ?? v;
+    t.nextElementSibling.textContent = { pw: v + '%', op: v + '%', iw: v + '%', ih: v + '%', ik: v + '%', qw: v + '%', qh: v + '%', lw: v + '%', lop: v + '%', lh: v.toFixed(2), pad: v + ' px' }[r] ?? v;
     if (r === 'pw') resizeKeep(cur.place, (cur._h || cur.ih) / (cur._w || cur.iw), v / 100);   // ukuran logo (item logo)
     else if (r === 'op') cur.opacity = v;
     else if (r === 'tol') { cur._tol = v; await syncLogoSize(); }
+    else if (r === 'ik') { unlockImg(); cur.img.k = v / 100; }
     else if (r === 'iw' || r === 'ih') {
       // Panjang & tinggi gambar design diatur terpisah (rasio dilepas), dari titik tengah
       unlockImg();
@@ -789,8 +793,10 @@ $('ked-b').addEventListener('click', e => {
   else if (b.dataset.lpos) placeAt(cur.logo, logoAspect(tplLogo()), b.dataset.lpos);
   else if (b.dataset.ipos) {
     const I = cur.img, hh = imgH(), v = b.dataset.ipos;
-    if (v === 'full') { Object.assign(I, { x: 0.5, y: 0.5, w: 1 }); delete I.h; delete I.k; }
-    else if (v === 'ratio') { delete I.h; delete I.k; }
+    // Latar penuh layar: hanya latar yang diregangkan, logo & isi design tetap ukurannya
+    if (v === 'full') { unlockImg(); Object.assign(I, { x: 0.5, y: 0.5, w: 1, h: 1 }); }
+    // Bentuk asli: rasio gambar kembali, ukuran logo & isi design dipertahankan
+    else if (v === 'ratio') { I.w = r4(imgK() * cur.iw / 1080); delete I.h; delete I.k; }
     else if (v === 'h') I.x = 0.5;
     else I.y = r4(v === 't' ? hh / 2 : v === 'b' ? 1 - hh / 2 : 0.5);
     side();
@@ -879,6 +885,7 @@ function resizeBox(p, o, oh, mode, dx, dy) {
   let w = o.w, h = oh;
   if (mode === 'c') { const f = Math.max(0.03, (o.w * 1080 + dx) / (o.w * 1080)); w = o.w * f; h = oh * f; }
   else if (mode === 'e') w = Math.max(0.005, o.w + dx / 1080);
+  else if (mode === 'f') { w = Math.max(0.005, o.w + dx / 1080); h = Math.max(0.003, oh + dy / 1920); }
   else h = Math.max(0.003, oh + dy / 1920);
   p.w = r4(w); p.x = r4((left + w * 540) / 1080); p.y = r4((top + h * 960) / 1920);
   return r4(h);
@@ -939,10 +946,9 @@ $('stage').addEventListener('pointermove', e => {
       p.y = r4(Math.max(-0.5, Math.min(1.5, o.y + dy / 1920)));
     } else if (drag.kind === 'part') p.h = resizeBox(p, o, o.h, m, dx, dy);
     else if (drag.kind === 'item' && !isLogo()) {
-      if (m !== 'c' && o.h == null) { unlockImg(); drag.o = o = { ...o, k: p.k }; }   // panjang / tinggi diubah terpisah: rasio dilepas
-      const h = resizeBox(p, o, drag.oh, m, dx, dy);
-      if (o.h != null || m !== 'c') p.h = h;
-      if (m === 'c' && o.k != null) p.k = r4(o.k * p.w / o.w);   // pojok: isi ikut membesar / mengecil
+      // Gambar design: titik mana pun hanya mengubah panjang / tinggi latar; skala isi (logo di design) tetap
+      if (o.h == null) { unlockImg(); drag.o = o = { ...o, h: p.h, k: p.k }; }
+      p.h = resizeBox(p, o, o.h, m === 'c' ? 'f' : m, dx, dy);
     } else {
       // Logo: selalu rasio asli
       const a = drag.kind === 'logo' ? logoAspect(tplLogo()) : (cur._h || cur.ih) / (cur._w || cur.iw);

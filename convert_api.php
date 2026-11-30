@@ -15,7 +15,7 @@ const CONVERT_LOSSY = ['jpg', 'webp', 'avif'];
 function cv_options(array $in, array $meta): array
 {
     $to = in_array($in['to'] ?? '', CONVERT_FORMATS, true) ? $in['to'] : ($meta['out_ext'] ?? 'jpg');
-    $q = isset($in['quality']) ? (int) max(40, min(100, (int) $in['quality'])) : (int) ($meta['quality'] ?? 90);
+    $q = 100;   // selalu kualitas terbaik (tanpa pilihan kualitas di halaman)
     $bg = in_array($in['bg'] ?? '', ['white', 'black'], true) ? $in['bg'] : ($meta['bg'] ?? 'white');
     return ['out_ext' => $to, 'quality' => $q, 'bg' => $bg];
 }
@@ -31,6 +31,11 @@ switch ($action) {
         $ext = MT_IMAGE_EXT_ALL[$info[2] ?? 0] ?? null;
         if (!$ext) {
             mt_respond(['error' => 'Format gambar harus JPG, PNG, WEBP, AVIF, GIF, BMP, atau TIFF.'], 400);
+        }
+        // Format asal dipilih manual di halaman: file dengan format lain ditolak
+        $from = (string) ($_POST['from'] ?? '');
+        if (in_array($from, CONVERT_FORMATS, true) && $ext !== $from) {
+            mt_respond(['error' => 'File ini bukan ' . strtoupper($from) . '.'], 400);
         }
         $meta = ['w' => (int) $info[0], 'h' => (int) $info[1]];
         $id = mt_create(CONVERT_TOOL, $rx, 'image', $ext, $meta + cv_options($_POST, $meta));
