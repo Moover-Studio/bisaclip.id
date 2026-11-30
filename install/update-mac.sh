@@ -6,7 +6,7 @@
 #   storage/    preset, preset brand, library musik & SFX (daftar), API key, room, project, model AI
 #   previews/   file musik, SFX, gambar preset, hasil render
 #   downloads/  video unduhan        avatars/   foto
-# Brand kit tim (folder brandkit/, dibagikan lewat install/publish-brandkit.sh) digabung: akun & template baru ditambahkan.
+# Brand kit tim (folder brandkit/ dari laptop developer) digabung: akun & template baru ditambahkan.
 # Sebelum update, daftar & pengaturan penting (file .json dan .key) dicadangkan ke ~/BisaClip-backup/.
 # Setelah kode diperbarui, semua tool (yt-dlp, ffmpeg, deno, whisper, Python + paket OpenCV) ikut di-upgrade ke versi terbaru.
 set -euo pipefail
@@ -23,6 +23,9 @@ die()  { printf '\n\033[31m✗ %s\033[0m\n' "$*"; exit 1; }
 [[ -f "$APP_DIR/config.php" ]] || die "Folder aplikasi tidak valid: $APP_DIR"
 cd "$APP_DIR"
 
+# Setelah kode diperbarui, skrip ini menjalankan ulang dirinya versi BARU (--lanjut) untuk langkah 3 dst.
+# Tanpa ini bash meneruskan salinan lama yang sudah dimuat, jadi langkah baru (mis. Brand kit) baru jalan di update berikutnya.
+if [[ "${1:-}" != "--lanjut" ]]; then
 # ---------- 1. Cadangan data penting ----------
 say "Mencadangkan preset & pengaturan…"
 BK="$HOME/BisaClip-backup/$(date +%Y%m%d-%H%M%S)"
@@ -51,6 +54,8 @@ else
     "$SRC/" "$APP_DIR/"
 fi
 ok "Kode aplikasi diperbarui"
+exec bash "$APP_DIR/install/update-mac.sh" --lanjut
+fi
 
 # ---------- 3. Pasang kebutuhan baru (kalau ada) & cek ----------
 say "Memeriksa kebutuhan aplikasi…"
@@ -86,5 +91,6 @@ fi
 # ---------- 4. Brand kit tim (folder brandkit/ dari install/publish-brandkit.sh) ----------
 if [[ -f brandkit/brandkit.json ]]; then
   say "Memasang Brand kit tim…"
-  /Applications/XAMPP/xamppfiles/bin/php install/merge-brandkit.php "$APP_DIR" || printf '    ! Brand kit tidak bisa dipasang (izin folder storage/previews?)\n'
+  /Applications/XAMPP/xamppfiles/bin/php install/merge-brandkit.php "$APP_DIR" \
+    || printf '    ! Brand kit belum terpasang dari sini; aplikasi akan memasangnya otomatis saat menu Brand kit / editor dibuka\n'
 fi

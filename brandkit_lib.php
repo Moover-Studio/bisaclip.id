@@ -7,6 +7,7 @@
 
 require_once __DIR__ . '/subtitles.php';  // SUB_FONT_LIST
 require_once __DIR__ . '/editor_lib.php'; // OVERLAY_DIR
+require_once __DIR__ . '/brandkit_merge.php'; // brandkit_merge_shipped
 
 ini_set('serialize_precision', '-1'); // angka pecahan ditulis pendek (0.05, bukan 0.05000000000000000277…)
 
@@ -15,14 +16,81 @@ define('BRANDKIT_FILE', STORAGE_DIR . '/brandkit.json');
 // Laptop tim: baca saja; Brand kit datang lewat install/update-mac.sh (folder brandkit/) atau Impor kit.
 // File ini ada di storage/ (tidak ikut git & file library), jadi tidak pernah terbawa ke laptop tim.
 define('BRANDKIT_OWNER_FILE', STORAGE_DIR . '/brandkit.owner');
+// Brand kit kiriman developer, ikut kode aplikasi lewat git (dibuat otomatis di laptop developer, lihat brandkit_publish).
+define('BRANDKIT_SHIPPED_DIR', APP_DIR . '/brandkit');
+define('BRANDKIT_SHIPPED_STAMP', STORAGE_DIR . '/brandkit.shipped');
 
 function brandkit_can_edit(): bool
 {
     return is_file(BRANDKIT_OWNER_FILE);
 }
 
+/**
+ * Laptop tim: pasang Brand kit kiriman developer (folder brandkit/) begitu kodenya berubah, tanpa menunggu
+ * install/update-mac.sh. Jalan sebagai Apache, jadi aman soal izin folder previews/ & storage/.
+ */
+function brandkit_sync_shipped(): void
+{
+    static $done = false;
+    if ($done || brandkit_can_edit()) {
+        return;
+    }
+    $done = true;
+    $sig = brandkit_shipped_sig(APP_DIR);
+    if ($sig === '' || $sig === trim((string) @file_get_contents(BRANDKIT_SHIPPED_STAMP))) {
+        return;
+    }
+    try {
+        brandkit_merge_shipped(APP_DIR);
+        $tmp = BRANDKIT_SHIPPED_STAMP . '.tmp' . getmypid();
+        if (@file_put_contents($tmp, $sig) !== false) {
+            @chmod($tmp, 0666);
+            @rename($tmp, BRANDKIT_SHIPPED_STAMP) || @unlink($tmp);
+        }
+    } catch (Throwable) {
+        // dicoba lagi saat halaman berikutnya dibuka
+    }
+}
+
+/**
+ * Laptop developer: salin Brand kit (data + gambar yang dipakai) ke folder brandkit/ di kode aplikasi setiap kali disimpan,
+ * supaya tinggal di-commit & push; laptop tim memasangnya otomatis setelah update.
+ * Folder brandkit/ harus bisa ditulis Apache (chmod 777); kalau tidak, pakai bash install/publish-brandkit.sh.
+ */
+function brandkit_publish(array $kit): void
+{
+    $dir = BRANDKIT_SHIPPED_DIR;
+    if (!brandkit_can_edit() || !is_dir($dir) || !is_writable($dir)) {
+        return;
+    }
+    @mkdir("$dir/overlays", 0777, true);
+    $used = [];
+    foreach ($kit['items'] as $it) {
+        $f = (string) ($it['file'] ?? '');
+        if (!preg_match('/^[a-f0-9]{40}\.(png|jpg|webp)$/', $f) || !is_file(OVERLAY_DIR . "/$f")) {
+            continue;
+        }
+        $used[$f] = true;
+        if (!is_file("$dir/overlays/$f") && @copy(OVERLAY_DIR . "/$f", "$dir/overlays/$f")) {
+            @chmod("$dir/overlays/$f", 0666);
+        }
+    }
+    foreach (glob("$dir/overlays/*") ?: [] as $f) {
+        if (!isset($used[basename($f)])) {
+            @unlink($f);
+        }
+    }
+    $tmp = "$dir/brandkit.json.tmp" . getmypid();
+    if (@file_put_contents($tmp, json_encode(['kits' => array_values($kit['kits']), 'items' => array_values($kit['items'])],
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)) !== false) {
+        @chmod($tmp, 0666);
+        @rename($tmp, "$dir/brandkit.json") || @unlink($tmp);
+    }
+}
+
 function brandkit_read(): array
 {
+    brandkit_sync_shipped();
     $d = json_decode((string) @file_get_contents(BRANDKIT_FILE), true);
     $kit = ['kits' => array_values((array) ($d['kits'] ?? [])), 'items' => array_values((array) ($d['items'] ?? []))];
     // Data lama (sebelum ada akun): semua item masuk satu akun, dinamai dari template / logo pertama
@@ -50,6 +118,7 @@ function brandkit_write(array $kit): void
         @unlink($tmp);
         throw new RuntimeException('Brand kit gagal disimpan.');
     }
+    brandkit_publish($kit);
 }
 
 function brandkit_kit_name(string $name): string
