@@ -363,16 +363,16 @@ async function kitSlots(g, K, p, box, only) {
   for (const s of K.slots || []) {
     if (only && (only === 'under') !== !!s.under) continue;
     const main = s.src === 'text';
-    let text = String((main ? p.text : p.label) ?? '').trim();
+    let text = String((s.src === 'static' ? s.sample : main ? p.text : p.label) ?? '').trim();
     if (!text) continue;
     if (s.upper) text = text.toUpperCase();
     const font = await kitFont(main && p.tf ? p.tf : s.font, main && p.tw ? p.tw : s.weight);
-    const k = Math.max(0.4, Math.min(2, ((main ? p.ts : p.ls) ?? 100) / 100));
+    const k = Math.max(0.4, Math.min(2, ((main ? p.ts : s.src === "label" ? p.ls : 100) ?? 100) / 100));
     // Padding kiri-kanan: teks dibungkus & diratakan di dalam kotak dikurangi jarak tepi (maks. 45% lebar per sisi)
     const b = box(s), pad = Math.min(s.pad || 0, b.w * 0.45);
     kitDrawSlot(g, { x: b.x + pad, y: b.y, w: b.w - pad * 2, h: b.h }, {
       text, font, size: s.size * k, lh: s.lh * (main ? Math.max(0.7, Math.min(1.6, (p.lh ?? 100) / 100)) : 1),
-      color: (main ? p.c3 : p.c5) || s.color, hi: p.hc || s.hc || '#FFD43B',
+      color: (main ? p.c3 : s.src === "label" ? p.c5 : null) || s.color, hi: p.hc || s.hc || '#FFD43B',
       align: (main && p.ta) || s.align, valign: s.valign, shadow: s.shadow,
     });
   }
@@ -517,13 +517,49 @@ function kitLogoItem(K) {
   const logos = (KIT.items || []).filter(it => it.kind === 'logo' && it.kit === K.kit && !it.deleted);
   return logos.find(it => it.id === K.logo?.id) || logos[0] || null;
 }
+// Lapisan bentuk template frame (kode, bukan gambar): kotak / panel / strip, warna polos atau gradasi, sudut membulat,
+// garis tepi. top = false: di belakang gambar design, true: di depannya. Koordinat layar 1080x1920.
+const kitRgba = (hex, a) => { const n = parseInt(hex.slice(1), 16); return `rgba(${n >> 16},${n >> 8 & 255},${n & 255},${a / 100})`; };
+function kitShapes(g, K, top) {
+  for (const S of K.shapes || []) {
+    if (!!S.top !== top) continue;
+    // Tepi dibulatkan ke piksel utuh: dua bentuk yang bersambung tidak menyisakan garis tipis anti-alias di sambungannya
+    const x = Math.round(S.x * 1080), y = Math.round(S.y * 1920), w = Math.round((S.x + S.w) * 1080) - x, h = Math.round((S.y + S.h) * 1920) - y;
+    const r = Math.min(S.r || 0, w / 2, h / 2);
+    g.save();
+    g.beginPath();
+    if (r > 0) g.roundRect(x, y, w, h, r); else g.rect(x, y, w, h);
+    let fill = kitRgba(S.c, S.a ?? 100);
+    if (S.g) {
+      fill = S.g === 'h' ? g.createLinearGradient(x, 0, x + w, 0) : g.createLinearGradient(0, y, 0, y + h);
+      fill.addColorStop(0, kitRgba(S.c, S.a ?? 100));
+      // am = opacity titik tengah (gradasi melengkung hasil ubah-jadi-kode); warna tengah = campuran kedua ujung
+      if (S.am != null) {
+        const m = [1, 3, 5].map(i => Math.round((parseInt(S.c.slice(i, i + 2), 16) + parseInt((S.c2 || S.c).slice(i, i + 2), 16)) / 2));
+        fill.addColorStop(0.5, `rgba(${m[0]},${m[1]},${m[2]},${S.am / 100})`);
+      }
+      fill.addColorStop(1, kitRgba(S.c2 || S.c, S.a2 ?? 0));
+    }
+    g.fillStyle = fill;
+    g.fill();
+    if (S.bw > 0) {
+      g.lineWidth = S.bw; g.strokeStyle = S.bc || '#FFFFFF';
+      g.beginPath();
+      const d = S.bw / 2, rr = Math.max(0, r - d);
+      if (rr > 0) g.roundRect(x + d, y + d, w - S.bw, h - S.bw, rr); else g.rect(x + d, y + d, w - S.bw, h - S.bw);
+      g.stroke();
+    }
+    g.restore();
+  }
+}
 // Kanvas template tim. Ukuran = ukuran tampil di video 1080 (skala > 1 tidak menambah detail karena video 1080 piksel).
 // K boleh diberikan langsung (pratinjau di halaman Brand kit); p = parameter grafik (text, label, c3, c5, hc, ts, ls, lh, tf, tw, ta)
 // Template frame (K.frame): kanvas = layar penuh 1080x1920; gambar design, kotak teks & logo masing-masing bebas posisinya.
 async function kitCanvas(p, scale = 1, K = GFX[p.type]?.kit) {
   if (!K) return document.createElement('canvas');
-  const im = await kitImage(K.file);
-  const iw = K.iw || im.naturalWidth, ih = K.ih || im.naturalHeight;
+  // file '' = template tanpa gambar design (hanya template frame): semua visual dari lapisan bentuk, teks & logo
+  const im = K.file ? await kitImage(K.file) : null;
+  const iw = K.iw || im?.naturalWidth || 1080, ih = K.ih || im?.naturalHeight || 1920;
   const c = document.createElement('canvas');
   if (K.frame) {
     const f = Math.min(scale, 1), I = K.img || { x: 0.5, y: 0.5, w: 1 };
@@ -531,14 +567,18 @@ async function kitCanvas(p, scale = 1, K = GFX[p.type]?.kit) {
     const g = c.getContext('2d');
     g.scale(f, f);
     const box = s => ({ x: s.x * 1080, y: s.y * 1920, w: s.w * 1080, h: s.h * 1920 });
+    kitShapes(g, K, false);
     await kitSlots(g, K, p, box, 'under');
-    const w = I.w * 1080, h = I.h ? I.h * 1920 : w * ih / iw;
-    const cut = kitCut(im, K, iw, ih);
-    kitPlain(im, K.file, iw, ih);
-    // Panjang / tinggi diubah: hanya latar polos / gradasi yang diregangkan, logo / teks / garis di design tetap proporsional
-    g.drawImage((I.h && kitStretch(cut, K, iw, ih, w, h)) || cut, I.x * 1080 - w / 2, I.y * 1920 - h / 2, w, h);
+    if (im && !I.off) {
+      const w = I.w * 1080, h = I.h ? I.h * 1920 : w * ih / iw;
+      const cut = kitCut(im, K, iw, ih);
+      kitPlain(im, K.file, iw, ih);
+      // Panjang / tinggi diubah: hanya latar polos / gradasi yang diregangkan, logo / teks / garis di design tetap proporsional
+      g.drawImage((I.h && kitStretch(cut, K, iw, ih, w, h)) || cut, I.x * 1080 - w / 2, I.y * 1920 - h / 2, w, h);
+    }
+    kitShapes(g, K, true);
     // Bagian design yang dipisah (mis. teks "Source:") digambar di posisinya sendiri
-    for (const P of K.parts || []) {
+    for (const P of im ? K.parts || [] : []) {
       if (P.hide) continue;
       const pc = kitPartKeyed(im, K, P, iw, ih), dx = (P.x - P.w / 2) * 1080, dy = (P.y - P.h / 2) * 1920;
       if (pc) g.drawImage(pc, dx, dy, P.w * 1080, P.h * 1920);

@@ -145,7 +145,9 @@ function brandkit_clean(array $in, array $kits): ?array
 {
     $kind = in_array($in['kind'] ?? '', ['logo', 'headline'], true) ? $in['kind'] : null;
     $file = (string) ($in['file'] ?? '');
-    if (!$kind || !preg_match('/^[a-f0-9]{40}\.(png|jpg|webp)$/', $file) || !in_array($in['kit'] ?? '', $kits, true)) {
+    // Template frame boleh tanpa gambar design: semua visualnya lapisan bentuk (kode) + kotak teks + logo
+    $noImg = $kind === 'headline' && !empty($in['frame']) && $file === '';
+    if (!$kind || (!$noImg && !preg_match('/^[a-f0-9]{40}\.(png|jpg|webp)$/', $file)) || !in_array($in['kit'] ?? '', $kits, true)) {
         return null;
     }
     $num = fn($v, $lo, $hi, $d) => is_numeric($v) ? round(max($lo, min($hi, (float) $v)), 4) : $d;
@@ -170,14 +172,19 @@ function brandkit_clean(array $in, array $kits): ?array
     }
     $item['show'] = ($in['show'] ?? '') === 'hook' ? 'hook' : 'all';   // tampil sepanjang clip / detik-detik awal saja
     $slots = [];
-    foreach (array_slice((array) ($in['slots'] ?? []), 0, 2) as $s) {
-        $src = ($s['src'] ?? '') === 'label' ? 'label' : 'text';
-        if (in_array($src, array_column($slots, 'src'), true)) {
+    // src: 'text' = headline (diisi hook clip), 'label' = teks tambahan per clip (maks. satu masing-masing),
+    // 'static' = tulisan tetap dari design (mis. "Source:"), isinya = sample, tidak diubah per clip
+    foreach (array_slice((array) ($in['slots'] ?? []), 0, 10) as $s) {
+        $src = in_array($s['src'] ?? '', ['label', 'static'], true) ? $s['src'] : 'text';
+        if ($src !== 'static' && in_array($src, array_column($slots, 'src'), true)) {
+            continue;
+        }
+        if ($src === 'static' && trim((string) ($s['sample'] ?? '')) === '') {
             continue;
         }
         $slots[] = [
             'src' => $src,
-            'name' => mb_substr(trim((string) ($s['name'] ?? '')), 0, 30) ?: ($src === 'text' ? 'Headline' : 'Teks tambahan'),
+            'name' => mb_substr(trim((string) ($s['name'] ?? '')), 0, 30) ?: ($src === 'text' ? 'Headline' : ($src === 'label' ? 'Teks tambahan' : 'Teks tetap')),
             'x' => $num($s['x'] ?? null, 0, 1, 0.1), 'y' => $num($s['y'] ?? null, 0, 1, 0.1),
             'w' => $num($s['w'] ?? null, 0.02, 1, 0.8), 'h' => $num($s['h'] ?? null, 0.01, 1, 0.1),
             'font' => isset(SUB_FONT_LIST[$s['font'] ?? '']) ? $s['font'] : '',
@@ -213,7 +220,9 @@ function brandkit_clean(array $in, array $kits): ?array
         // h (opsional) = tinggi gambar, pecahan tinggi layar; kosong = ikut rasio asli gambar
         $item['img'] = ['x' => $num($im['x'] ?? null, -1, 2, 0.5), 'y' => $num($im['y'] ?? null, -1, 2, 0.5), 'w' => $num($im['w'] ?? null, 0.01, 3, 1)]
             + (is_numeric($im['h'] ?? null) ? ['h' => $num($im['h'], 0.005, 3, 0.1)] : [])
-            + (is_numeric($im['k'] ?? null) ? ['k' => $num($im['k'], 0.01, 20, 1)] : []);   // skala isi design (logo / teks tetap seukuran ini)
+            + (is_numeric($im['k'] ?? null) ? ['k' => $num($im['k'], 0.01, 20, 1)] : [])   // skala isi design (logo / teks tetap seukuran ini)
+            // off = gambar design tidak digambar; hanya jadi sumber bagian yang dipisah (logo / ikon), sisanya sudah jadi kode
+            + (!empty($im['off']) ? ['off' => true] : []);
         // Bagian design yang dipisah jadi lapisan sendiri (mis. teks "Source:"): sx/sy/sw/sh = area asal di gambar (pecahan),
         // x/y = titik tengah & w/h = ukuran di layar (pecahan); area asal dikosongkan. hide = bagian itu dihapus dari design.
         $parts = [];
@@ -229,8 +238,34 @@ function brandkit_clean(array $in, array $kits): ?array
                 'key' => (int) $num($pt['key'] ?? 0, 0, 100, 0),   // hapus latar bagian: toleransi warna, 0 = mati   // bekas area diisi warna sekitarnya (kiri-kanan), bukan dibiarkan bolong
             ];
         }
-        if ($parts) {
+        if ($parts && !$noImg) {
             $item['parts'] = $parts;
+        }
+        // Lapisan bentuk (digambar kode, bisa diedit): panel / kotak / strip / garis, warna polos atau gradasi.
+        // x/y/w/h = pojok kiri atas & ukuran (pecahan layar); r = sudut membulat & bw = tebal garis tepi (px layar 1080);
+        // c/a = warna & opacity, c2/a2 = warna & opacity ujung gradasi (g: '' = polos, 'v' = atas→bawah, 'h' = kiri→kanan);
+        // top = di depan gambar design (bawaan: di belakangnya). Kotak teks & logo selalu di depan bentuk.
+        $shapes = [];
+        foreach (array_slice((array) ($in['shapes'] ?? []), 0, 16) as $sh) {
+            $sh = (array) $sh;
+            $shapes[] = [
+                'name' => mb_substr(trim((string) ($sh['name'] ?? '')), 0, 30) ?: 'Bentuk',
+                'x' => $num($sh['x'] ?? null, -1, 2, 0), 'y' => $num($sh['y'] ?? null, -1, 2, 0.7),
+                'w' => $num($sh['w'] ?? null, 0.001, 3, 1), 'h' => $num($sh['h'] ?? null, 0.0005, 3, 0.3),
+                'c' => $hex($sh['c'] ?? '', '#131313'), 'a' => (int) $num($sh['a'] ?? 100, 0, 100, 100),
+                'g' => in_array($sh['g'] ?? '', ['v', 'h'], true) ? $sh['g'] : '',
+                'c2' => $hex($sh['c2'] ?? '', '#131313'), 'a2' => (int) $num($sh['a2'] ?? 0, 0, 100, 0),
+                'r' => (int) $num($sh['r'] ?? 0, 0, 500, 0),
+                'bc' => $hex($sh['bc'] ?? '', '#FFFFFF'), 'bw' => (int) $num($sh['bw'] ?? 0, 0, 60, 0),
+                'top' => !empty($sh['top']),
+            ] + (is_numeric($sh['am'] ?? null) && ($sh['g'] ?? '') !== '' ? ['am' => (int) $num($sh['am'], 0, 100, 50)] : []);   // opacity titik tengah gradasi
+        }
+        if ($shapes) {
+            $item['shapes'] = $shapes;
+        }
+        if ($noImg) {
+            [$item['iw'], $item['ih']] = [1080, 1920];
+            $item['img'] = ['x' => 0.5, 'y' => 0.5, 'w' => 1];
         }
         $item['logo'] = [
             'on' => !empty($lg['on']),
@@ -250,7 +285,9 @@ function brandkit_clean(array $in, array $kits): ?array
 function brandkit_public(): array
 {
     $kit = brandkit_read();
-    $items = array_values(array_filter($kit['items'], fn($it) => is_file(OVERLAY_DIR . '/' . ($it['file'] ?? ''))));
+    // file '' = template frame tanpa gambar design (semua visual dari kode) — tetap ditampilkan
+    $items = array_values(array_filter($kit['items'], fn($it) => ($it['file'] ?? '') === '' && !empty($it['frame'])
+        || is_file(OVERLAY_DIR . '/' . ($it['file'] ?? ''))));
     return ['kits' => array_values(array_filter($kit['kits'], fn($k) => empty($k['deleted']))), 'kits_all' => $kit['kits'], 'items' => $items,
         'can_edit' => brandkit_can_edit()];
 }

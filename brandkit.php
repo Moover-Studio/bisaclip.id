@@ -165,6 +165,7 @@ foreach (SUB_FONT_LIST as $k => [$label, $cat]) {
   .rrow input[type=range] { flex: 1; }
   .rrow output { min-width: 42px; text-align: right; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--text-2); }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .two > * { min-width: 0; }
   .colr { display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
   .colr input[type=color] { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none; cursor: pointer; }
   .colr input[type=text] { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 12.5px; font-family: ui-monospace, monospace; outline: none; }
@@ -174,6 +175,15 @@ foreach (SUB_FONT_LIST as $k => [$label, $cat]) {
     color: var(--text-2); font: inherit; font-size: 12.5px; cursor: pointer; }
   .slot-tabs button.on { border-color: #5B9BFF; background: var(--accent-soft); color: var(--accent-fg); font-weight: 600; }
   .slot-tabs .i { width: 13px; height: 13px; }
+  .vec-cta { display: grid; gap: 6px; margin-top: 14px; padding: 12px; border: 1px solid #5B9BFF55; border-radius: 12px; background: var(--accent-soft); font-size: 12.5px; line-height: 1.45; }
+  .vec-cta span { color: var(--muted); }
+  .vec-cta .btn { justify-self: start; margin-top: 4px; }
+  .vec-busy { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px;
+    background: rgba(8,10,14,.78); backdrop-filter: blur(3px); color: #fff; text-align: center; font-size: 13px; line-height: 1.5; }
+  .vec-busy span { color: rgba(255,255,255,.7); max-width: 280px; }
+  .vec-busy .spin { width: 34px; height: 34px; border: 3px solid rgba(255,255,255,.2); border-top-color: #5B9BFF; border-radius: 50%; animation: vspin .9s linear infinite; }
+  @keyframes vspin { to { transform: rotate(360deg); } }
+  .slot-tabs .shp { flex: none; width: 13px; height: 13px; border-radius: 3px; border: 1px solid rgba(127,127,127,.5); }
   .hr { height: 1px; margin: 18px 0 4px; background: var(--border); }
   .gt { font-size: 13px; font-weight: 700; margin-top: 16px; }
   .hint { margin-top: 6px; font-size: 11.5px; color: var(--muted); line-height: 1.5; }
@@ -387,7 +397,11 @@ $('img-file').addEventListener('change', async () => {
   const f = $('img-file').files[0];
   if (!f || !imgOk(f)) return;
   toast('Mengunggah gambar…');
-  try { openEditor(await newItem(pendingKind, f, await uploadImage(f, f.name), KIT_ID)); } catch (err) { toast(err.message); }
+  try {
+    const it = await newItem(pendingKind, f, await uploadImage(f, f.name), KIT_ID);
+    await openEditor(it);
+    if (it.kind === 'headline') autoVector();   // design baru langsung diubah jadi kode
+  } catch (err) { toast(err.message); }
 });
 
 /* ---------- Modal buat brand kit: nama akun, design headline, logo ---------- */
@@ -450,7 +464,7 @@ $('nk-form').addEventListener('submit', async e => {
       editId = (await bk('save', { item: it })).item.id;
     }
     // Design headline baru langsung dibuka untuk menandai kotak teksnya
-    location.href = `?kit=${kit.id}${editId ? '&edit=' + editId : ''}`;
+    location.href = `?kit=${kit.id}${editId ? '&edit=' + editId + '&vec=1' : ''}`;
   } catch (err) { toast(err.message); b.disabled = false; }
 });
 
@@ -522,8 +536,11 @@ async function keyedLogo(it) {
 
 /* ---------- Editor item ---------- */
 // Template headline = frame layar penuh 9:16 dengan 3 jenis lapisan yang bebas posisinya: gambar design, logo, kotak teks.
-// layer: 'img' | 'logo' | 'text' (kotak teks ke-slotI) | 'part' (bagian design ke-partI) | null (tidak ada yang dipilih: penanda disembunyikan)
-let cur = null, slotI = 0, partI = 0, layer = 'text', cutting = false, drawGen = 0;
+// layer: 'img' | 'logo' | 'text' (kotak teks ke-slotI) | 'part' (bagian design ke-partI) | 'shape' (bentuk kode ke-shapeI)
+//        | null (tidak ada yang dipilih: penanda disembunyikan)
+let cur = null, slotI = 0, partI = 0, shapeI = 0, layer = 'text', cutting = false, drawGen = 0;
+// Bentuk baru: panel gelap di bawah layar (mis. tempat headline), bisa diubah jadi kotak / strip / garis
+const newShape = n => ({ name: 'Bentuk ' + n, x: 0, y: 0.66, w: 1, h: 0.34, c: '#131313', a: 100, g: '', c2: '#131313', a2: 0, r: 0, bc: '#FFFFFF', bw: 0, top: false });
 const isLogo = () => cur.kind === 'logo';
 const r4 = v => Math.round(v * 1e4) / 1e4;
 // Logo bawaan untuk design: posisi & ukuran dari pengaturan logo itu sendiri (default kiri atas, area aman Reels)
@@ -555,6 +572,8 @@ async function openEditor(it) {
     layer = 'text';
     cutting = false;
     it.parts ||= [];
+    it.shapes ||= [];
+    shapeI = 0;
   }
   $('ked-t').textContent = it.id ? (isLogo() ? 'Edit logo' : 'Edit template') : (isLogo() ? 'Logo baru' : 'Template baru');
   $('ked').hidden = false;
@@ -566,6 +585,423 @@ async function openEditor(it) {
 function closeEditor() { $('ked').hidden = true; document.body.style.overflow = ''; cur = null; }
 $('ked-x').onclick = $('ked-cancel').onclick = closeEditor;
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && cur && !document.querySelector('.bc-dlg')) closeEditor(); });
+
+/* ---------- Ubah gambar design jadi kode (otomatis) ----------
+ * 1. Gemini membaca struktur design: bentuk (panel / gradasi / garis), teks (headline / teks tambahan / teks tetap) & elemen gambar.
+ * 2. Setiap elemen diukur ulang dari piksel asli: warna & transparansi bentuk (gradasi dicari titik mulai & selesainya),
+ *    kotak ketat, warna & warna sorotan teks, ukuran huruf (diukur dengan font yang sama) & jarak baris.
+ * 3. Hasil: bentuk kode + kotak teks; logo / ikon jadi "bagian" dari gambar asli, gambar design-nya sendiri tidak digambar lagi.
+ */
+const hex2 = v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0');
+const toHex = p => ('#' + hex2(p[0]) + hex2(p[1]) + hex2(p[2])).toUpperCase();
+const cdist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2], (p[3] - q[3]) * 1.2);
+const median = arr => { const s = [...arr].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
+async function vectorize(it) {
+  const im = await loadImg('previews/overlays/' + it.file);
+  const iw = im.naturalWidth, ih = im.naturalHeight;
+  const sc = Object.assign(document.createElement('canvas'), { width: iw, height: ih }), sg = sc.getContext('2d', { willReadFrequently: true });
+  sg.drawImage(im, 0, 0);
+  const D = sg.getImageData(0, 0, iw, ih).data;
+  const px = (x, y) => { const i = (Math.max(0, Math.min(ih - 1, Math.round(y))) * iw + Math.max(0, Math.min(iw - 1, Math.round(x)))) * 4; return [D[i], D[i + 1], D[i + 2], D[i + 3]]; };
+  // Untuk AI: bagian transparan jadi abu-abu rata (dijelaskan di prompt), maks. 1600 px
+  const f = Math.min(1, 1600 / Math.max(iw, ih)), fc = Object.assign(document.createElement('canvas'), { width: Math.round(iw * f), height: Math.round(ih * f) });
+  const fg = fc.getContext('2d');
+  fg.fillStyle = '#808080'; fg.fillRect(0, 0, fc.width, fc.height); fg.drawImage(im, 0, 0, fc.width, fc.height);
+  const { elements } = await bk('vectorize', { image: fc.toDataURL('image/jpeg', 0.9), fonts: FONTS.map(F => F.k) });
+  if (!elements?.length) throw new Error('AI tidak menemukan elemen di design ini.');
+
+  // Koordinat gambar (px) → layar 1080x1920, ikut posisi & regangan gambar design di template
+  // Hasil kode dipetakan ke posisi baku: design selebar layar & rata bawah (overlay lower-third); design 9:16 = layar penuh.
+  // Posisi gambar lama tidak dipakai (sering hanya posisi bawaan 90% yang setengah keluar layar).
+  const kx = Math.min(1080 / iw, 1920 / ih), ox = (1080 - iw * kx) / 2, oy = 1920 - ih * kx;
+  const S = (x, y) => [ox + x * kx, oy + y * kx];
+  const bx = e => {
+    let [y0, x0, y1, x1] = e.box_2d.map(Number);
+    [x0, x1] = [Math.min(x0, x1), Math.max(x0, x1)].map(v => Math.max(0, Math.min(iw, v * iw / 1000)));
+    [y0, y1] = [Math.min(y0, y1), Math.max(y0, y1)].map(v => Math.max(0, Math.min(ih, v * ih / 1000)));
+    return [x0, y0, x1, y1];
+  };
+  const scr = (x0, y0, x1, y1) => { const [a, b] = S(x0, y0), [c, d] = S(x1, y1); return { x: a, y: b, w: c - a, h: d - b }; };
+  const frac = r => ({ x: r4(r.x / 1080), y: r4(r.y / 1920), w: r4(r.w / 1080), h: r4(r.h / 1920) });
+
+  // ---- Bentuk ----
+  const shapes = [], covered = [];   // covered = kotak (px gambar) yang sudah jadi bentuk
+  const addShape = (name, x0, y0, x1, y1, fill) => {
+    // Menempel ke tepi gambar kalau hampir menyentuh (kotak AI sering kurang beberapa piksel)
+    if (x0 < iw * 0.015) x0 = 0; if (x1 > iw * 0.985) x1 = iw; if (y0 < ih * 0.01) y0 = 0; if (y1 > ih * 0.99) y1 = ih;
+    if (x1 - x0 < 2 || y1 - y0 < 1) return;
+    covered.push([x0, y0, x1, y1]);
+    const S1 = { ...newShape(0), name, ...frac(scr(x0, y0, x1, y1)), ...fill };
+    // AI kadang mengembalikan bentuk yang sama dua kali (mis. dua lapis gradasi): kalau ≥60% bentuk ini sudah tertutup bentuk
+    // lain berwarna sama, digabung ke bentuk yang lebih besar (ditumpuk akan menggandakan kegelapannya & muncul garis tepi)
+    const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).concat(0);
+    const ov = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+    for (let i = 0; i < shapes.length; i++) {
+      const T = shapes[i], small = S1.w * S1.h <= T.w * T.h ? S1 : T, big = small === S1 ? T : S1;
+      if (cdist(rgb(S1.c), rgb(T.c)) < 30 && cdist(rgb(S1.c2), rgb(T.c2)) < 30 && ov(S1, T) / Math.max(1e-6, small.w * small.h) > 0.6) {
+        // Yang lebih besar dipakai; kalau sama-sama gradasi / polos, ambil rentang gabungannya
+        if (big === S1) shapes[i] = S1;
+        if (!!S1.g === !!T.g) {
+          const x = Math.min(S1.x, T.x), y = Math.min(S1.y, T.y);
+          Object.assign(shapes[i], { x, y, w: r4(Math.max(S1.x + S1.w, T.x + T.w) - x), h: r4(Math.max(S1.y + S1.h, T.y + T.h) - y) });
+        }
+        return;
+      }
+    }
+    shapes.push(S1);
+  };
+  const medPx = pts => [0, 1, 2, 3].map(c => median(pts.map(p => p[c])));
+  for (const e of elements.filter(e => e.type === 'shape')) {
+    let [x0, y0, x1, y1] = bx(e);
+    const name = (e.name || 'Bentuk').replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()).slice(0, 30);
+    // Tepi bentuk diambil dari piksel, bukan dari kotak AI: setiap sisi digeser keluar selama warna di luarnya masih sama dengan
+    // bentuk ini, atau masuk kalau ternyata bukan bagian bentuk. Gradasi: hanya sisi yang sejajar arah gradasinya.
+    {
+      const sig = (axisX, v, a0, a1) => { const s = []; for (let j = 1; j <= 7; j++) { const u = a0 + (a1 - a0) * j / 8; s.push(axisX ? px(v, u) : px(u, v)); } return s; };
+      const same = (s, t) => s.filter((p, i) => cdist(p, t[i]) < 20).length >= 5;   // teks / logo yang menimpa 1–2 titik tidak menghentikan
+      const gradV = e.fill === 'gradient' && e.direction !== 'left' && e.direction !== 'right';
+      const gradH = e.fill === 'gradient' && !gradV;
+      const st = Math.max(2, Math.round(iw / 270));
+      if (!gradH) {   // sisi kiri & kanan
+        const ref = sig(true, (x0 + x1) / 2, y0, y1);
+        while (x0 > 0 && same(sig(true, x0 - st, y0, y1), ref)) x0 -= st;
+        while (x1 < iw && same(sig(true, x1 + st - 1, y0, y1), ref)) x1 += st;
+        while (x1 - x0 > st * 4 && !same(sig(true, x0 + 1, y0, y1), ref)) x0 += st;
+        while (x1 - x0 > st * 4 && !same(sig(true, x1 - 2, y0, y1), ref)) x1 -= st;
+        x0 = Math.max(0, x0); x1 = Math.min(iw, x1);
+      }
+      if (!gradV) {   // sisi atas & bawah
+        const ref = sig(false, (y0 + y1) / 2, x0, x1);
+        while (y0 > 0 && same(sig(false, y0 - st, x0, x1), ref)) y0 -= st;
+        while (y1 < ih && same(sig(false, y1 + st - 1, x0, x1), ref)) y1 += st;
+        while (y1 - y0 > st * 4 && !same(sig(false, y0 + 1, x0, x1), ref)) y0 += st;
+        while (y1 - y0 > st * 4 && !same(sig(false, y1 - 2, x0, x1), ref)) y1 -= st;
+        y0 = Math.max(0, y0); y1 = Math.min(ih, y1);
+      }
+    }
+    const r = Math.round((e.corner_radius || 0) * kx), bw = Math.round((e.border || 0) * kx);
+    const border = bw > 0 ? { bw, bc: toHex(px(x0 + (e.border || 1) / 2, (y0 + y1) / 2)) } : {};
+    // Profil warna sepanjang satu arah (median dari 9 titik melintang, supaya teks / logo di atasnya tidak ikut)
+    const N = 48, profile = vert => Array.from({ length: N }, (_, i) => {
+      const t = (i + 0.5) / N, pts = [];
+      for (let j = 1; j <= 9; j++) {
+        const u = j / 10;
+        pts.push(vert ? px(x0 + (x1 - x0) * u, y0 + (y1 - y0) * t) : px(x0 + (x1 - x0) * t, y0 + (y1 - y0) * u));
+      }
+      return medPx(pts);
+    });
+    // Arah gradasi: dari AI kalau ada; kalau tidak, arah yang warnanya paling berubah (AI kadang menyebut gradasi sebagai polos)
+    const pv = profile(true), ph = profile(false), spanOf = p => cdist(p[0], p[N - 1]);
+    const vert = e.direction === 'down' || e.direction === 'up' ? true : e.direction === 'left' || e.direction === 'right' ? false : spanOf(pv) >= spanOf(ph);
+    let prof = vert ? pv : ph;
+    if (e.fill === 'gradient' || cdist(prof[0], prof[N - 1]) >= 40) {
+      // Kotak AI sering memotong gradasi: perpanjang ujung-ujungnya selama warnanya masih terus berubah ke arah yang sama
+      const line = v => { const pts = []; for (let j = 1; j <= 9; j++) pts.push(vert ? px(x0 + (x1 - x0) * j / 10, v) : px(v, y0 + (y1 - y0) * j / 10)); return medPx(pts); };
+      const lim = vert ? ih : iw, step = Math.max(2, lim / 400);
+      const grow = (v, dir, away) => {
+        let cur = line(v), stall = 0;
+        for (let t = v + dir * step; t >= 0 && t <= lim - 1 && stall < 3; t += dir * step) {
+          const p = line(t);
+          if (cdist(p, away) > cdist(cur, away) + 0.6) { v = t; cur = p; stall = 0; } else stall++;
+        }
+        return v;
+      };
+      const a = vert ? y0 : x0, b = vert ? y1 : x1, A0 = prof[0], B0 = prof[N - 1];
+      const na = grow(a, -1, B0), nb = grow(b - 1, 1, A0) + 1;
+      if (vert) { y0 = na; y1 = nb; } else { x0 = na; x1 = nb; }
+      prof = profile(vert);
+    }
+    const A = prof[0], B = prof[N - 1], span = cdist(A, B);
+    const col = p => ({ c: toHex(p), a: Math.round(p[3] / 2.55) });
+    if (span < (e.fill === 'gradient' ? 14 : 40)) {
+      const p = medPx(prof);
+      if (p[3] > 6) addShape(name, x0, y0, x1, y1, { ...col(p), r, ...border });
+      continue;
+    }
+    // Gradasi: cari titik mulai & selesai perubahan; bagian rata sebelum / sesudahnya jadi bentuk polos
+    const tol = span * 0.06 + 3;
+    let i0 = 0, i1 = N - 1;
+    while (i0 < N - 2 && cdist(prof[i0 + 1], A) < tol) i0++;
+    while (i1 > i0 + 1 && cdist(prof[i1 - 1], B) < tol) i1--;
+    const at = i => (i + 0.5) / N, pos = t => vert ? y0 + (y1 - y0) * t : x0 + (x1 - x0) * t;
+    const seg = (ta, tb) => vert ? [x0, pos(ta), x1, pos(tb)] : [pos(ta), y0, pos(tb), y1];
+    const P = prof[i0], Q = prof[i1];
+    // Ujung yang transparan memakai warna ujung lainnya (tanpa rona abu-abu di tengah)
+    const g = { g: vert ? 'v' : 'h', c: toHex(P[3] < 8 ? Q : P), a: Math.round(P[3] / 2.55), c2: toHex(Q[3] < 8 ? P : Q), a2: Math.round(Q[3] / 2.55) };
+    // Gradasi yang melengkung (ease): simpan opacity titik tengah kalau jauh dari garis lurus antara kedua ujung
+    const ts = i0 > 1 ? at(i0) : 0, te = i1 < N - 2 ? at(i1) : 1, mid = prof[Math.min(N - 1, Math.floor((ts + te) / 2 * N))];
+    const am = Math.round(mid[3] / 2.55);
+    if (Math.abs(am - (g.a + g.a2) / 2) > 6) g.am = am;
+    if (i0 > 1 && A[3] > 6) addShape(name, ...seg(0, at(i0)), { ...col(A) });
+    addShape(name, ...seg(ts, te), { ...g, r, ...border });
+    if (i1 < N - 2 && B[3] > 6) addShape(name + ' (rata)', ...seg(at(i1), 1), { ...col(B) });
+  }
+
+  // Cadangan dari piksel: pita latar selebar design (panel / gradasi pudar) yang terlihat tapi tidak dikembalikan AI.
+  // Tiap baris diambil median warnanya (teks & logo yang tipis tidak ikut); baris terlihat yang belum tertutup bentuk
+  // dikelompokkan, lalu dijadikan bentuk polos atau gradasi ↓ (dengan titik tengah kalau melengkung).
+  {
+    const nAi = shapes.length, step = Math.max(1, Math.floor(ih / 600));
+    const rowMed = y => { const pts = []; for (let i = 0; i <= 24; i++) pts.push(px(iw * (0.02 + 0.96 * i / 24), y)); return medPx(pts); };
+    const isCov = y => covered.some(b => y >= b[1] && y < b[3] && b[2] - b[0] >= iw * 0.8);
+    const runs = [];
+    let run = null;
+    for (let y = 0; y < ih; y += step) {
+      const p = rowMed(y), vis = p[3] > 8 && !isCov(y);
+      if (vis) { if (run && y - run.y1 <= step * 3) { run.y1 = y + step; run.rows.push(p); } else runs.push(run = { y0: y, y1: y + step, rows: [p] }); }
+    }
+    for (const R of runs) {
+      if (R.y1 - R.y0 < ih * 0.005) continue;
+      const P = R.rows, n = P.length, A = P[0], B = P[n - 1];
+      if (cdist(A, B) < 14) { const m = medPx(P); addShape('Latar', 0, R.y0, iw, Math.min(ih, R.y1), { c: toHex(m), a: Math.round(m[3] / 2.55) }); continue; }
+      const tol = cdist(A, B) * 0.06 + 3;
+      let i0 = 0, i1 = n - 1;
+      while (i0 < n - 2 && cdist(P[i0 + 1], A) < tol) i0++;
+      while (i1 > i0 + 1 && cdist(P[i1 - 1], B) < tol) i1--;
+      const yAt = i => R.y0 + i * step, Pa = P[i0], Pb = P[i1];
+      const g = { g: 'v', c: toHex(Pa[3] < 8 ? Pb : Pa), a: Math.round(Pa[3] / 2.55), c2: toHex(Pb[3] < 8 ? Pa : Pb), a2: Math.round(Pb[3] / 2.55) };
+      const am = Math.round(P[(i0 + i1) >> 1][3] / 2.55);
+      if (Math.abs(am - (g.a + g.a2) / 2) > 6) g.am = am;
+      if (i0 > 1 && A[3] > 6) addShape('Latar', 0, R.y0, iw, yAt(i0), { c: toHex(A), a: Math.round(A[3] / 2.55) });
+      addShape('Gradasi', 0, i0 > 1 ? yAt(i0) : R.y0, iw, i1 < n - 2 ? yAt(i1) : Math.min(ih, R.y1), g);
+      if (i1 < n - 2 && B[3] > 6) addShape('Latar', 0, yAt(i1), iw, Math.min(ih, R.y1), { c: toHex(B), a: Math.round(B[3] / 2.55) });
+    }
+    // Pita latar selalu paling belakang
+    shapes.unshift(...shapes.splice(nAi));
+  }
+  // Sambungan mulus: ujung gradasi yang menempel ke bentuk polos berwarna sama disamakan opacity-nya & dirapatkan tanpa celah
+  // (selisih kecil, mis. 93% vs 100%, terlihat sebagai garis)
+  for (const G of shapes.filter(s => s.g === 'v')) {
+    for (const P of shapes.filter(s => !s.g && s.c === G.c2 && Math.abs(s.x - G.x) < 0.02 && Math.abs(s.w - G.w) < 0.04)) {
+      if (Math.abs(P.y - (G.y + G.h)) < 0.012) { G.h = r4(P.y - G.y); if (Math.abs(G.a2 - P.a) <= 12) G.a2 = P.a; }
+    }
+    for (const P of shapes.filter(s => !s.g && s.c === G.c && Math.abs(s.x - G.x) < 0.02 && Math.abs(s.w - G.w) < 0.04)) {
+      if (Math.abs(P.y + P.h - G.y) < 0.012) { G.h = r4(G.y + G.h - (P.y + P.h)); G.y = r4(P.y + P.h); if (Math.abs(G.a - P.a) <= 12) G.a = P.a; }
+    }
+  }
+
+  // ---- Elemen gambar (logo, ikon): jadi bagian dari gambar asli ----
+  const parts = [], blocks = [], imgBoxes = [];
+  // Piksel "isi" (logo / ikon / garis hiasnya): cukup terlihat & warnanya beda dari semua warna bentuk di design
+  const shapeRgb = shapes.flatMap(s => [s.c, s.c2]).map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+  const isFg = p => p[3] > 14 && shapeRgb.every(c => Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]) > 70);
+  for (const e of elements.filter(e => e.type === 'image')) {
+    let [x0, y0, x1, y1] = bx(e);
+    // Kotak AI kadang memotong bagian logo (mis. garis hias di kiri-kanannya): lebarkan selama di luar tepinya masih ada isi
+    const hasFg = (ax, ay, bx2, by2) => { for (let y = ay; y < by2; y += 2) for (let x = ax; x < bx2; x += 2) if (isFg(px(x, y))) return true; return false; };
+    const capX = iw * 0.4, capY = ih * 0.15, ox0 = x0, ox1 = x1, oy0 = y0, oy1 = y1;
+    // Jendela 24 px: celah kecil antara ikon & garis hiasnya tetap dilompati; berhenti di 4 px setelah isi terakhir
+    const gap = Math.max(12, Math.round(iw / 45));
+    while (x0 > 0 && ox0 - x0 < capX && hasFg(x0 - gap, y0, x0, y1)) x0 -= 4;
+    while (x1 < iw && x1 - ox1 < capX && hasFg(x1, y0, x1 + gap, y1)) x1 += 4;
+    while (y0 > 0 && oy0 - y0 < capY && hasFg(x0, y0 - gap / 2, x1, y0)) y0 -= 4;
+    while (y1 < ih && y1 - oy1 < capY && hasFg(x0, y1, x1, y1 + gap / 2)) y1 += 4;
+    // Rapatkan lagi ke isi terakhir (jendela tadi bisa menyisakan pinggiran kosong)
+    while (x1 - x0 > 8 && !hasFg(x0, y0, x0 + 4, y1)) x0 += 2;
+    while (x1 - x0 > 8 && !hasFg(x1 - 4, y0, x1, y1)) x1 -= 2;
+    imgBoxes.push([x0, y0, x1, y1]);
+    const m = iw * 0.006;
+    [x0, y0, x1, y1] = [Math.max(0, x0 - m), Math.max(0, y0 - m), Math.min(iw, x1 + m), Math.min(ih, y1 + m)];
+    if (x1 - x0 < 4 || y1 - y0 < 4) continue;
+    // Latar di dalam potongan (panel / gradasi yang sudah jadi bentuk kode) dihapus, supaya tidak dobel gelap & berbentuk kotak
+    const behind = [px(x0, y0), px(x1 - 1, y0), px(x0, y1 - 1), px(x1 - 1, y1 - 1)].some(p => p[3] > 10);
+    const P = { sx: r4(x0 / iw), sy: r4(y0 / ih), sw: r4((x1 - x0) / iw), sh: r4((y1 - y0) / ih), hide: false, fill: false, key: behind ? 24 : 0 };
+    const R = scr(x0, y0, x1, y1);
+    Object.assign(P, { x: r4((R.x + R.w / 2) / 1080), y: r4((R.y + R.h / 2) / 1920), w: r4(R.w / 1080), h: r4(R.h / 1920) });
+    parts.push(P); blocks.push(R);
+  }
+
+  // ---- Teks ----
+  const fontKeys = new Set(FONTS.map(F => F.k));
+  const meas = document.createElement('canvas').getContext('2d');
+  const texts = [];
+  const inter = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  const alphaIn = ([x0, y0, x1, y1]) => { let s = 0, n = 0; for (let j = 1; j < 10; j++) for (let i = 1; i < 10; i++) { s += px(x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * j / 10)[3]; n++; } return s / n; };
+  for (const e of elements.filter(e => e.type === 'text')) {
+    let [x0, y0, x1, y1] = bx(e);
+    // Tulisan yang sebenarnya bagian logo / gambar (mis. tagline di bawah logo) sudah ikut di bagian gambar itu
+    const area = Math.max(1, (x1 - x0) * (y1 - y0));
+    if (imgBoxes.some(b => inter([x0, y0, x1, y1], b) / area > 0.5)) continue;
+    // Headline kosong yang diletakkan AI di area transparan (area video): abaikan, pakai cadangan di bawah
+    if (e.role === 'headline' && !(e.text || '').trim() && alphaIn([x0, y0, x1, y1]) < 60) continue;
+    const pad = iw * 0.02;
+    [x0, y0, x1, y1] = [Math.max(0, x0 - pad), Math.max(0, y0 - pad * 0.6), Math.min(iw, x1 + pad), Math.min(ih, y1 + pad * 0.6)];
+    // Latar = warna paling banyak di area; piksel teks = yang jelas beda dari latar
+    const step = Math.max(1, Math.round(Math.sqrt((x1 - x0) * (y1 - y0) / 90000)));
+    const hist = new Map();
+    for (let y = y0; y < y1; y += step) for (let x = x0; x < x1; x += step) {
+      const p = px(x, y), k = `${p[0] >> 4},${p[1] >> 4},${p[2] >> 4},${p[3] >> 6}`;
+      const h = hist.get(k) || { n: 0, s: [0, 0, 0, 0] }; h.n++; p.forEach((v, i) => h.s[i] += v); hist.set(k, h);
+    }
+    const top = [...hist.values()].sort((a, b) => b.n - a.n)[0], bg = top.s.map(v => v / top.n);
+    let tx0 = Infinity, ty0 = Infinity, tx1 = -1, ty1 = -1, cnt = 0;
+    const th = new Map();
+    for (let y = Math.floor(y0); y < y1; y++) for (let x = Math.floor(x0); x < x1; x++) {
+      const p = px(x, y);
+      const isText = bg[3] < 60 ? p[3] > 170 : p[3] > 100 && Math.hypot(p[0] - bg[0], p[1] - bg[1], p[2] - bg[2]) > 90;
+      if (!isText) continue;
+      cnt++;
+      if (x < tx0) tx0 = x; if (x > tx1) tx1 = x; if (y < ty0) ty0 = y; if (y > ty1) ty1 = y;
+      const k = `${p[0] >> 5},${p[1] >> 5},${p[2] >> 5}`;
+      const h = th.get(k) || { n: 0, s: [0, 0, 0] }; h.n++; h.s[0] += p[0]; h.s[1] += p[1]; h.s[2] += p[2]; th.set(k, h);
+    }
+    const found = cnt > 40;
+    if (!found) [tx0, ty0, tx1, ty1] = bx(e);
+    const cols = [...th.values()].sort((a, b) => b.n - a.n).map(h => [h.s[0] / h.n, h.s[1] / h.n, h.s[2] / h.n, 255, h.n]);
+    const color = cols[0] ? toHex(cols[0]) : '#FFFFFF';
+    const hi = cols.slice(1).find(c => c[4] > cnt * 0.1 && cdist(c, cols[0]) > 120);
+    // Font: pilihan AI (kalau ada di aplikasi), ketebalan terdekat yang tersedia — cadangan kalau pencocokan di bawah gagal
+    let key = fontKeys.has(e.font) ? e.font : 'montserrat';
+    const F = FONTS.find(x => x.k === key), ws = F?.w?.length ? F.w : [400, 500, 600, 700, 800, 900];
+    let weight = String(ws.reduce((a, b) => Math.abs(b - (e.weight || 700)) < Math.abs(a - (e.weight || 700)) ? b : a));
+    const lines = (e.lines?.length ? e.lines : [e.text || '']).map(l => e.uppercase ? l.toUpperCase() : l).filter(l => l.trim());
+    const n = Math.max(1, lines.length), al = e.align || 'left';
+    const R = scr(tx0, ty0, tx1 + 1, ty1 + 1);
+    let size, lh = 1.15, topOff = null;
+    // Pencocokan font: tulis teks yang sama dengan setiap font & ketebalan di aplikasi, bandingkan bentuknya dengan piksel design
+    // (IoU). Yang paling mirip menentukan font, ketebalan, ukuran huruf, jarak baris & posisi garis dasar secara presisi.
+    const best = found && lines.length ? await matchFont(lines, al, [tx0, ty0, tx1, ty1], p => bg[3] < 60 ? p[3] > 170
+      : p[3] > 100 && Math.hypot(p[0] - bg[0], p[1] - bg[1], p[2] - bg[2]) > 90, px, key) : null;
+    if (best && best.iou > 0.4) {
+      ({ k: key, w: weight } = best);
+      size = best.sz * kx;
+      if (n > 1) lh = Math.max(0.7, Math.min(2.5, best.pitch / best.sz));
+      topOff = best.asc0 * kx - 0.8 * size;   // kitDrawSlot: garis dasar baris pertama = atas kotak + 0.8 × ukuran
+    } else {
+      meas.font = (await kitFont(key, weight))(100);
+      const wide = Math.max(0, ...lines.map(l => meas.measureText(l).width));
+      size = found && wide > 0 ? R.w / wide * 100 : R.h / n / 1.2;
+      if (!found || !(size > 6)) size = Math.max(24, Math.min(90, R.h / n / 1.2));
+      size = Math.min(size, R.h / (n * 0.75));   // AI salah memecah baris: batasi dengan tinggi teks
+      if (n > 1) lh = Math.max(0.8, Math.min(2, (R.h - size * 0.95) / (n - 1) / size));
+    }
+    texts.push({ e, R, size: Math.round(size), lh: Math.round(lh * 100) / 100, topOff, color, hc: hi ? toHex(hi) : '#FFD43B', key, weight, found, iou: best?.iou });
+  }
+  // Peran: satu headline (pertama yang ditandai, atau teks terbesar), satu teks tambahan; sisanya teks tetap
+  let head = texts.find(t => t.e.role === 'headline') || [...texts].sort((a, b) => b.size * b.R.w - a.size * a.R.w).find(t => t.e.placeholder);
+  const label = texts.find(t => t !== head && t.e.role === 'label');
+  const all = [...texts.map(t => t.R), ...blocks];
+  const slots = [];
+  for (const t of texts) {
+    const src = t === head ? 'text' : t === label ? 'label' : 'static';
+    const al = t.e.align || 'left', R = t.R;
+    let x = R.x, w = R.w + 6;
+    if (src !== 'static') {
+      // Headline & teks tambahan: lebar sampai margin yang sama di sisi lain (teks clip bisa lebih panjang dari contoh)
+      if (al === 'left') w = Math.max(w, 1080 - 2 * R.x);
+      else if (al === 'right') { w = Math.max(w, 1080 - 2 * (1080 - R.x - R.w)); x = R.x + R.w - w; }
+      else { const c = R.x + R.w / 2; w = Math.max(w, 2 * Math.min(c, 1080 - c) - 120); x = c - w / 2; }
+    } else if (al === 'center') x = R.x - 3; else if (al === 'right') x = R.x - 6;
+    const y = R.y + (t.topOff ?? -0.06 * t.size);
+    let h = Math.max(R.h * 1.05, t.size * 1.25);
+    if (src === 'text') {
+      // Ruang ke bawah sampai elemen berikutnya: headline clip boleh lebih banyak baris dari contoh (maks. 3)
+      const below = all.filter(b => b !== R && b.y > R.y + R.h * 0.5 && b.x < R.x + w && b.x + b.w > R.x).map(b => b.y);
+      const avail = Math.min(1920, ...below) - y - t.size * 0.15;
+      h = Math.max(R.h * 1.05, Math.min(t.size * (1 + t.lh * 2), avail));
+    }
+    // Selalu di dalam layar (bagian design yang keluar layar ikut digeser masuk)
+    x = Math.max(0, x); w = Math.min(1080 - x, w);
+    h = Math.min(h, 1900); const yy = Math.max(0, Math.min(1920 - h, y));
+    slots.push({ src, name: src === 'text' ? 'Headline' : src === 'label' ? (t.e.name || 'Teks tambahan').slice(0, 30) : (t.e.text || 'Teks tetap').slice(0, 30),
+      x: r4(x / 1080), y: r4(yy / 1920), w: r4(w / 1080), h: r4(h / 1920),
+      font: t.key, weight: t.weight, size: t.size, lh: t.lh, pad: 0, color: t.color, hc: t.hc, align: al, valign: 'top',
+      upper: !!t.e.uppercase, shadow: false, under: false,
+      sample: src === 'text' ? (t.e.placeholder || !t.found ? '' : (t.e.text || '')) : (t.e.text || '') });
+  }
+  if (!slots.some(s => s.src === 'text')) {
+    // Tidak ada area headline yang jelas: pakai posisi headline lama (template yang sudah pernah diatur), atau ruang kosong
+    // di panel padat terbesar, di bawah logo / teks yang ada di panel itu
+    // (posisi headline lama tidak dipakai: koordinatnya ikut posisi gambar lama)
+    const prev = null;
+    let box = null;
+    // Area gelap/padat: bentuk polos ≥80% opacity + bagian gradasi vertikal yang sudah ≥80%, digabung kalau bersambung
+    const dark = shapes.map(s => {
+      if (!s.g) return s.a >= 80 ? { x: s.x, y: s.y, w: s.w, y2: s.y + s.h } : null;
+      if (s.g !== 'v' || Math.max(s.a, s.a2) < 80) return null;
+      const t = s.a2 >= s.a ? (80 - s.a) / Math.max(1, s.a2 - s.a) : 0, t2 = s.a2 >= s.a ? 1 : (s.a - 80) / Math.max(1, s.a - s.a2);
+      return { x: s.x, y: s.y + s.h * Math.max(0, t), w: s.w, y2: s.y + s.h * Math.min(1, t2) };
+    }).filter(Boolean).sort((a, b) => a.y - b.y);
+    const zones = [];
+    for (const d of dark) { const z = zones.at(-1); if (z && d.y <= z.y2 + 0.005 && Math.abs(d.x - z.x) < 0.02) z.y2 = Math.max(z.y2, d.y2); else zones.push({ ...d }); }
+    const panel = zones.sort((a, b) => b.w * (b.y2 - b.y) - a.w * (a.y2 - a.y))[0];
+    if (!box && panel) {
+      const P = { x: panel.x * 1080, y: Math.max(0, panel.y * 1920), w: panel.w * 1080, h: Math.min(1920, panel.y2 * 1920) - Math.max(0, panel.y * 1920) };
+      const inside = all.filter(b => b.x < P.x + P.w && b.x + b.w > P.x && b.y < P.y + P.h && b.y + b.h > P.y);
+      const top = Math.max(P.y, ...inside.filter(b => b.y < P.y + P.h * 0.5).map(b => b.y + b.h)) + 40;
+      const bottom = Math.min(P.y + P.h, ...inside.filter(b => b.y >= top).map(b => b.y)) - 40;
+      // Margin kiri = kanan: 50 px dari tepi panel, minimal 60 px dari tepi layar
+      const left = Math.max(P.x + 50, 60), right = Math.min(P.x + P.w - 50, 1020), w = right - left;
+      if (bottom - top > 120 && w > 200) box = { x: r4(left / 1080), y: r4(top / 1920), w: r4(w / 1080), h: r4(Math.min(bottom - top, 330) / 1920) };
+    }
+    const S0 = newSlot('text', box || { x: 0.06, y: 0.7, w: 0.88, h: 0.14 });
+    const ref = slots[0];
+    if (prev) Object.assign(S0, { font: prev.font, weight: prev.weight, size: prev.size, lh: prev.lh, color: prev.color, hc: prev.hc, align: prev.align, valign: prev.valign });
+    else if (ref) Object.assign(S0, { font: ref.font, weight: String(Math.max(700, +ref.weight || 700)), valign: 'top', size: 70 });
+    slots.unshift(S0);
+  }
+  slots.sort((a, b) => (a.src === 'text' ? -1 : 0) - (b.src === 'text' ? -1 : 0));
+  return { shapes, slots, parts, img: { x: 0.5, y: r4((oy + ih * kx / 2) / 1920), w: r4(iw * kx / 1080), off: true } };
+}
+// Cari font & ketebalan yang paling mirip dengan teks di design. box = kotak ketat teks (px gambar), isText(p) = piksel teks.
+// Hasil: { k, w, iou, sz (ukuran huruf, px gambar), asc0 (tinggi atas teks → garis dasar baris 1), pitch (jarak antar garis dasar) }
+async function matchFont(lines, al, [x0, y0, x1, y1], isText, px, prefer) {
+  const tw = x1 - x0 + 1, th = y1 - y0 + 1, n = lines.length;
+  const s = Math.min(1, 200 / Math.max(tw, th)), mw = Math.max(4, Math.round(tw * s)), mh = Math.max(4, Math.round(th * s));
+  const mask = new Uint8Array(mw * mh);
+  for (let j = 0; j < mh; j++) for (let i = 0; i < mw; i++) mask[j * mw + i] = isText(px(x0 + (i + 0.5) / s, y0 + (j + 0.5) / s)) ? 1 : 0;
+  const rc = Object.assign(document.createElement('canvas'), { width: mw, height: mh }).getContext('2d', { willReadFrequently: true });
+  const mc = document.createElement('canvas').getContext('2d');
+  const cands = [];
+  for (const F of FONTS) for (const w of (F.w?.length ? F.w : [400, 500, 600, 700, 800, 900])) cands.push([F.k, String(w)]);
+  cands.sort((a, b) => (b[0] === prefer) - (a[0] === prefer));
+  let best = null;
+  for (const [k, w] of cands) {
+    const ff = await kitFont(k, w);
+    mc.font = ff(100);
+    const ms = lines.map(l => mc.measureText(l)), wides = ms.map(m => m.actualBoundingBoxLeft + m.actualBoundingBoxRight);
+    const wmax = Math.max(...wides);
+    if (!(wmax > 0)) continue;
+    const sz = tw / wmax * 100, f = sz / 100;
+    const asc0 = ms[0].actualBoundingBoxAscent * f, descL = ms[n - 1].actualBoundingBoxDescent * f;
+    const pitch = n > 1 ? (th - asc0 - descL) / (n - 1) : 0;
+    if (n > 1 && pitch < sz * 0.6) continue;
+    rc.clearRect(0, 0, mw, mh);
+    rc.save(); rc.scale(s, s); rc.font = ff(sz); rc.fillStyle = '#fff';
+    lines.forEach((l, i) => {
+      const lw = wides[i] * f, lx = ms[i].actualBoundingBoxLeft * f;
+      rc.fillText(l, al === 'center' ? (tw - lw) / 2 + lx : al === 'right' ? tw - lw + lx : lx, asc0 + i * pitch);
+    });
+    rc.restore();
+    const d = rc.getImageData(0, 0, mw, mh).data;
+    let inter = 0, uni = 0;
+    for (let i = 0; i < mask.length; i++) { const a = d[i * 4 + 3] > 110 ? 1 : 0; inter += a & mask[i]; uni += a | mask[i]; }
+    const iou = uni ? inter / uni : 0;
+    if (!best || iou > best.iou) best = { k, w, iou, sz, asc0, pitch };
+  }
+  return best;
+}
+// Jalankan konversi pada template yang sedang dibuka (dengan tampilan proses di pratinjau)
+async function autoVector() {
+  if (!cur || isLogo() || !cur.file) return;
+  const st = $('stage'), save = $('ked-save');
+  const busy = Object.assign(document.createElement('div'), { className: 'vec-busy',
+    innerHTML: `<div class="spin"></div><b>Mengubah design jadi kode…</b><span>AI membaca panel, gradasi, teks & logo, lalu warna dan ukurannya diukur dari piksel. Bisa ±20–60 detik.</span>` });
+  st.appendChild(busy); save.disabled = true;
+  const it = cur;
+  try {
+    const r = await vectorize(it);
+    if (cur !== it) return;
+    Object.assign(it, { shapes: r.shapes, slots: r.slots, parts: r.parts });
+    if (r.parts.length) it.img = r.img;
+    else { it.file = ''; it.iw = 1080; it.ih = 1920; it.img = { x: 0.5, y: 0.5, w: 1 }; }
+    layer = 'text'; slotI = 0; shapeI = 0; partI = 0; cutting = false;
+    side(); draw();
+    toast(`Selesai: ${r.shapes.length} bentuk, ${r.slots.length} kotak teks${r.parts.length ? `, ${r.parts.length} logo / gambar` : ''}. Cek & rapikan, lalu Simpan.`);
+  } catch (err) {
+    toast('Konversi otomatis gagal: ' + err.message + ' Design tetap dipakai sebagai gambar.');
+  } finally { busy.remove(); save.disabled = false; }
+}
 
 // Ukuran logo setelah latar dihapus / tepi dipotong: rasio tinggi ikut gambar hasil
 async function syncLogoSize() {
@@ -632,11 +1068,16 @@ function side() {
   h += `<div class="f"><div class="l">Tampil di clip</div>${seg('show', it.show, [['all', 'Sepanjang clip'], ['hook', 'Detik awal saja']])}</div>
     <div class="f"><div class="l">Lapisan <small>klik juga bisa langsung di pratinjau</small></div>
     <div class="slot-tabs">
-      <button type="button" data-layer="img" class="${layer === 'img' ? 'on' : ''}">${ic('image')} Design</button>
+      ${it.file && !it.img?.off ? `<button type="button" data-layer="img" class="${layer === 'img' ? 'on' : ''}">${ic('image')} Design</button>` : ''}
+      ${it.shapes.map((x, i) => `<button type="button" data-shape="${i}" class="${layer === 'shape' && i === shapeI ? 'on' : ''}"><span class="shp" style="background:${shapeCss(x)}"></span>${esc(x.name)}</button>`).join('')}
       <button type="button" data-layer="logo" class="${layer === 'logo' ? 'on' : ''}">${ic('star')} Logo${it.logo?.on ? '' : ' (mati)'}</button>
       ${it.parts.map((x, i) => `<button type="button" data-part="${i}" class="${layer === 'part' && i === partI ? 'on' : ''}">${ic('scissors')} Bagian ${i + 1}${x.hide ? ' (disembunyikan)' : ''}</button>`).join('')}
       ${it.slots.map((x, i) => `<button type="button" data-slot="${i}" class="${layer === 'text' && i === slotI ? 'on' : ''}">${esc(x.name)}</button>`).join('')}
+      <button type="button" data-add-shape>${ic('plus')} Bentuk</button>
       ${hasLabel ? '' : `<button type="button" data-add-label>${ic('plus')} Teks tambahan</button>`}</div></div>
+    ${it.file && !it.img?.off ? `<div class="vec-cta"><b>Design ini masih dipakai sebagai gambar utuh.</b>
+      <span>Ubah otomatis jadi kode: panel, gradasi, kotak & teks bisa diedit; logo & ikon tetap gambar. Butuh internet, ±20–60 detik.</span>
+      <button class="btn sm primary" type="button" data-vec>${ic('sparkles')} Ubah jadi kode otomatis</button></div>` : ''}
     <div class="hr"></div>`;
   if (!layer) {
     h += `<div class="hint">Klik lapisan di pratinjau atau di atas untuk mengeditnya. Penanda hanya muncul di lapisan yang dipilih.</div>`;
@@ -654,7 +1095,32 @@ function side() {
       <div class="hr"></div>
       <div class="gt">Pisahkan bagian design</div>
       <div class="hint">Untuk memindah elemen yang menyatu di gambar, mis. teks <b>Source:</b> atau logo di dalam design: klik tombol ini, lalu tarik kotak di sekitar elemennya di pratinjau. Bagian itu jadi lapisan sendiri yang bisa digeser, diubah ukurannya, atau disembunyikan.</div>
-      <button class="btn sm${cutting ? ' primary' : ''}" type="button" data-cut style="margin-top:8px">${ic('scissors')} ${cutting ? 'Tarik kotak di pratinjau… (klik untuk batal)' : 'Pisahkan bagian'}</button>`;
+      <button class="btn sm${cutting ? ' primary' : ''}" type="button" data-cut style="margin-top:8px">${ic('scissors')} ${cutting ? 'Tarik kotak di pratinjau… (klik untuk batal)' : 'Pisahkan bagian'}</button>
+      <div class="hr"></div>
+      <div class="gt">Ganti dengan bentuk kode</div>
+      <div class="hint">Panel, kotak, strip & gradasi lebih baik dibuat lewat <b>+ Bentuk</b>: warnanya bisa diganti dan tetap tajam. Setelah bentuknya siap, hapus gambar design ini. Logo tetap dari lapisan Logo.</div>
+      <button class="btn sm danger" type="button" data-img-rm style="margin-top:8px">${ic('trash')} Hapus gambar design</button>`;
+  } else if (layer === 'shape') {
+    const S = it.shapes[shapeI];
+    h += `<div class="gt">Bentuk</div>
+      <div class="hint" style="margin-bottom:4px">Digambar kode, jadi warna & ukurannya bisa diubah kapan saja. Geser & tarik pojoknya di pratinjau, boleh keluar sebagian dari layar.</div>
+      <div class="f"><div class="l">Nama</div><input class="input" data-sh="name" value="${esc(S.name)}" maxlength="30"></div>
+      <div class="f"><div class="l">Isi</div>${seg('sg', S.g, [['', 'Warna polos'], ['v', 'Gradasi ↓'], ['h', 'Gradasi →']])}</div>
+      ${S.g ? `<div class="two"><div class="f"><div class="l">Warna awal</div>${colr('sh.c', S.c)}</div>
+        <div class="f"><div class="l">Warna akhir</div>${colr('sh.c2', S.c2)}</div></div>
+        <div class="f"><div class="l">Opacity awal</div>${rng('sa', S.a, 0, 100, 1, v => v + '%')}</div>
+        <div class="f"><div class="l">Opacity akhir</div>${rng('sa2', S.a2, 0, 100, 1, v => v + '%')}</div>
+        <div class="hint">Opacity 0% di salah satu ujung = memudar ke transparan, cocok untuk bayangan di atas panel.</div>`
+      : `<div class="f"><div class="l">Warna</div>${colr('sh.c', S.c)}</div>
+        <div class="f"><div class="l">Opacity</div>${rng('sa', S.a, 0, 100, 1, v => v + '%')}</div>`}
+      <div class="f"><div class="l">Sudut membulat</div>${rng('sr', S.r, 0, 200, 1, v => v + ' px')}</div>
+      <div class="f"><div class="l">Garis tepi</div>${rng('sbw', S.bw, 0, 40, 1, v => v ? v + ' px' : 'tidak ada')}</div>
+      ${S.bw ? `<div class="f"><div class="l">Warna garis</div>${colr('sh.bc', S.bc)}</div>` : ''}
+      ${it.file ? `<div class="f"><div class="l">Lapisan</div>${seg('stop', S.top ? 1 : 0, [[0, 'Di belakang design'], [1, 'Di depan design']])}</div>` : ''}
+      <div class="f"><div class="l">Posisi cepat</div><div class="pos">
+        <button type="button" data-shq="fw">Lebar penuh</button><button type="button" data-shq="h">Tengahkan ↔</button><button type="button" data-shq="bot">Tempel ke bawah</button>
+        <button type="button" data-shq="up">Naikkan lapisan</button><button type="button" data-shq="down">Turunkan lapisan</button><button type="button" data-shq="dup">Duplikat</button></div></div>
+      <button class="btn sm danger" type="button" data-shq="del" style="margin-top:12px">${ic('trash')} Hapus bentuk ini</button>`;
   } else if (layer === 'part') {
     const P = it.parts[partI];
     h += `<div class="gt">Bagian ${partI + 1}</div>
@@ -684,9 +1150,9 @@ function side() {
     const s = it.slots[slotI];
     h += `<div class="gt">Kotak teks</div>
       <div class="hint" style="margin-bottom:4px">Geser & tarik pojok kotak di pratinjau. Kotak bebas di mana saja di layar, tidak harus di atas gambar design.</div>
-      <div class="f"><div class="l">Nama kotak <small>${s.src === 'text' ? 'diisi hook / judul clip' : 'diisi manual di editor, mis. judul film'}</small></div><input class="input" data-s="name" value="${esc(s.name)}" maxlength="30"></div>
-      <div class="f"><div class="l">${s.src === 'text' ? 'Contoh teks (pratinjau)' : 'Teks bawaan'}</div><textarea class="input" data-s="sample" rows="2" maxlength="200" placeholder="${s.src === 'text' ? esc(DEMO.text) : 'mis. Agak Laen 2'}">${esc(s.sample)}</textarea>
-        ${s.src === 'text' ? '<div class="hint">Apit kata dengan *bintang* untuk warna sorotan.</div>' : '<div class="hint">Bisa diganti per clip di editor.</div>'}</div>
+      <div class="f"><div class="l">Nama kotak <small>${s.src === 'text' ? 'diisi hook / judul clip' : s.src === 'static' ? 'tulisan tetap dari design' : 'diisi manual di editor, mis. judul film'}</small></div><input class="input" data-s="name" value="${esc(s.name)}" maxlength="30"></div>
+      <div class="f"><div class="l">${s.src === 'text' ? 'Contoh teks (pratinjau)' : s.src === 'static' ? 'Teks' : 'Teks bawaan'}</div><textarea class="input" data-s="sample" rows="2" maxlength="200" placeholder="${s.src === 'text' ? esc(DEMO.text) : 'mis. Agak Laen 2'}">${esc(s.sample)}</textarea>
+        ${s.src === 'text' ? '<div class="hint">Apit kata dengan *bintang* untuk warna sorotan.</div>' : s.src === 'static' ? '<div class="hint">Selalu tampil sama di setiap clip.</div>' : '<div class="hint">Bisa diganti per clip di editor.</div>'}</div>
       <div class="f"><div class="l">Lapisan teks</div>${seg('under', s.under ? 1 : 0, [[0, 'Di depan design'], [1, 'Di belakang design']])}
         <div class="hint">"Di belakang" untuk design yang punya bagian transparan / berlubang tempat teks terlihat.</div></div>
       <div class="f"><div class="l">Posisi cepat</div><div class="pos"><button type="button" data-spos="h">Tengahkan ↔</button><button type="button" data-spos="fw">Lebar penuh</button><button type="button" data-spos="img">Pas di design</button></div></div>
@@ -701,28 +1167,38 @@ function side() {
       ${s.src === 'text' ? `<div class="f"><div class="l">Warna sorotan *kata*</div>${colr('hc', s.hc)}</div>` : ''}
       <label class="chk"><input type="checkbox" data-sb="upper" ${s.upper ? 'checked' : ''}> HURUF BESAR semua</label>
       <label class="chk"><input type="checkbox" data-sb="shadow" ${s.shadow ? 'checked' : ''}> Bayangan teks</label>
-      ${s.src === 'label' ? `<button class="btn sm danger" type="button" data-rm-label style="margin-top:14px">${ic('trash')} Hapus kotak ini</button>` : ''}`;
+      ${s.src !== 'text' ? `<button class="btn sm danger" type="button" data-rm-label style="margin-top:14px">${ic('trash')} Hapus kotak ini</button>` : ''}`;
   }
   $('ked-b').innerHTML = h;
   $('stage-note').textContent = cutting ? 'Tarik kotak di sekitar bagian design yang mau dipisah' : 'Klik & geser lapisan · tarik titik = ubah ukuran · panah = geser halus';
   $('stage').classList.toggle('cutting', cutting);
 }
+// Contoh warna bentuk di tombol lapisan
+const shapeCss = S => {
+  const c = (h, a) => { const n = parseInt(h.slice(1), 16); return `rgba(${n >> 16},${n >> 8 & 255},${n & 255},${Math.max(a, 15) / 100})`; };
+  return S.g ? `linear-gradient(${S.g === 'h' ? 'to right' : 'to bottom'},${c(S.c, S.a)},${c(S.c2, S.a2)})` : c(S.c, S.a);
+};
 function pick(l, i) {
-  const changed = l !== layer || (l === 'text' && i !== slotI) || (l === 'part' && i !== partI);
+  const changed = l !== layer || (l === 'text' && i !== slotI) || (l === 'part' && i !== partI) || (l === 'shape' && i !== shapeI);
   layer = l;
   if (l === 'text') slotI = i;
   if (l === 'part') partI = i;
+  if (l === 'shape') shapeI = i;
   if (changed) side();
 }
 
 $('ked-b').addEventListener('input', async e => {
-  const t = e.target, s = cur.slots?.[slotI];
+  const t = e.target, s = cur.slots?.[slotI], S = cur.shapes?.[shapeI];
   if (t.dataset.f) cur[t.dataset.f] = t.value;
+  else if (t.dataset.sh) { S.name = t.value; const b = document.querySelector(`[data-shape="${shapeI}"]`); if (b) b.lastChild.textContent = t.value || '…'; }
   else if (t.dataset.s && t.tagName !== 'SELECT') { s[t.dataset.s] = t.value; if (t.dataset.s === 'name') document.querySelector(`[data-slot="${slotI}"]`).textContent = t.value || '…'; }
   else if (t.dataset.r) {
     const v = +t.value, r = t.dataset.r;
-    t.nextElementSibling.textContent = { pw: v + '%', op: v + '%', iw: v + '%', ih: v + '%', ik: v + '%', qw: v + '%', qh: v + '%', lw: v + '%', lop: v + '%', lh: v.toFixed(2), pad: v + ' px' }[r] ?? v;
-    if (r === 'pw') resizeKeep(cur.place, (cur._h || cur.ih) / (cur._w || cur.iw), v / 100);   // ukuran logo (item logo)
+    t.nextElementSibling.textContent = { pw: v + '%', op: v + '%', iw: v + '%', ih: v + '%', ik: v + '%', qw: v + '%', qh: v + '%', lw: v + '%', lop: v + '%', lh: v.toFixed(2), pad: v + ' px',
+      sa: v + '%', sa2: v + '%', sr: v + ' px', sbw: v ? v + ' px' : 'tidak ada' }[r] ?? v;
+    const shk = { sa: 'a', sa2: 'a2', sr: 'r', sbw: 'bw' }[r];
+    if (shk) { S[shk] = v; if (shk === 'a' || shk === 'a2') delete S.am; const b = document.querySelector(`[data-shape="${shapeI}"] .shp`); if (b) b.style.background = shapeCss(S); }
+    else if (r === 'pw') resizeKeep(cur.place, (cur._h || cur.ih) / (cur._w || cur.iw), v / 100);   // ukuran logo (item logo)
     else if (r === 'op') cur.opacity = v;
     else if (r === 'tol') { cur._tol = v; await syncLogoSize(); }
     else if (r === 'ik') { unlockImg(); cur.img.k = v / 100; }
@@ -739,13 +1215,15 @@ $('ked-b').addEventListener('input', async e => {
   } else if (t.dataset.c || t.dataset.ch) {
     const k = t.dataset.c || t.dataset.ch, v = t.dataset.c ? t.value.toUpperCase() : ('#' + t.value.replace(/[^0-9a-f]/gi, '')).toUpperCase();
     if (!/^#[0-9A-F]{6}$/.test(v)) return;
-    s[k] = v;
+    if (k.startsWith('sh.')) { S[k.slice(3)] = v; const b = document.querySelector(`[data-shape="${shapeI}"] .shp`); if (b) b.style.background = shapeCss(S); }
+    else s[k] = v;
     const box = t.closest('.colr'); box.querySelector('[data-c]').value = v.toLowerCase(); if (t.dataset.c) box.querySelector('[data-ch]').value = v;
   }
   draw();
 });
 $('ked-b').addEventListener('change', async e => {
   const t = e.target, s = cur.slots?.[slotI];
+  if (t.dataset.r === 'sbw') return side();   // pilihan warna garis muncul / hilang setelah slider dilepas
   if (t.matches('select[data-s]')) {
     s[t.dataset.s] = t.value;
     if (t.dataset.s === 'font') { const F = FONTS.find(f => f.k === t.value); if (!F || !F.w.includes(+s.weight)) s.weight = ''; side(); }
@@ -769,10 +1247,37 @@ $('ked-b').addEventListener('click', e => {
   if (b.closest('[data-seg]')) {
     const k = b.closest('[data-seg]').dataset.seg;
     if (k === 'show') cur.show = b.dataset.v;
+    else if (k === 'sg') { cur.shapes[shapeI].g = b.dataset.v; side(); }
+    else if (k === 'stop') cur.shapes[shapeI].top = b.dataset.v === '1';
     else if (k === 'under') cur.slots[slotI].under = b.dataset.v === '1';
     else cur.slots[slotI][k] = b.dataset.v;
     b.parentElement.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
   } else if (b.dataset.slot != null) pick('text', +b.dataset.slot);
+  else if (b.dataset.shape != null) pick('shape', +b.dataset.shape);
+  else if (b.matches('[data-add-shape]')) {
+    if (cur.shapes.length >= 16) return toast('Maksimal 16 bentuk per design.');
+    cur.shapes.push(newShape(cur.shapes.length + 1));
+    layer = 'shape'; shapeI = cur.shapes.length - 1; side();
+  } else if (b.dataset.shq) {
+    const A = cur.shapes, S = A[shapeI], v = b.dataset.shq;
+    if (v === 'fw') { S.x = 0; S.w = 1; }
+    else if (v === 'h') S.x = r4((1 - S.w) / 2);
+    else if (v === 'bot') S.y = r4(1 - S.h);
+    else if (v === 'dup') { A.splice(shapeI + 1, 0, { ...S, name: S.name + ' 2', y: r4(S.y + 0.02) }); shapeI++; }
+    // Urutan lapisan: bentuk berikutnya digambar di atas yang sebelumnya
+    else if (v === 'up' && shapeI < A.length - 1) { [A[shapeI], A[shapeI + 1]] = [A[shapeI + 1], A[shapeI]]; shapeI++; }
+    else if (v === 'down' && shapeI > 0) { [A[shapeI], A[shapeI - 1]] = [A[shapeI - 1], A[shapeI]]; shapeI--; }
+    else if (v === 'del') { A.splice(shapeI, 1); shapeI = 0; layer = A.length ? 'shape' : 'text'; slotI = 0; }
+    side();
+  } else if (b.matches('[data-img-rm]')) {
+    (async () => {
+      if (!await bcConfirm({ title: 'Hapus gambar design?', text: 'Template ini lalu hanya memakai bentuk kode, kotak teks & logo. Bagian yang sudah dipisah ikut hilang. Belum tersimpan sampai kamu klik Simpan.' })) return;
+      cur.file = ''; cur.iw = 1080; cur.ih = 1920; cur.img = { x: 0.5, y: 0.5, w: 1 }; cur.parts = []; cutting = false;
+      layer = cur.shapes.length ? 'shape' : 'text'; shapeI = slotI = 0;
+      side(); draw();
+    })();
+    return;
+  }
   else if (b.dataset.part != null) pick('part', +b.dataset.part);
   else if (b.matches('[data-cut]')) { cutting = !cutting; side(); }
   else if (b.dataset.q) {
@@ -788,7 +1293,8 @@ $('ked-b').addEventListener('click', e => {
     cur.slots.push(newSlot('label', { x: m.x, y, w: r4(m.w * 0.6), h: Math.min(0.05, 0.99 - y) }));
     cur.slots.at(-1).size = 44;
     layer = 'text'; slotI = cur.slots.length - 1; side();
-  } else if (b.matches('[data-rm-label]')) { cur.slots = cur.slots.filter(x => x.src !== 'label'); slotI = 0; side(); }
+  } else if (b.matches('[data-rm-label]')) { cur.slots.splice(slotI, 1); slotI = 0; side(); }
+  else if (b.matches('[data-vec]')) { autoVector(); return; }
   else if (b.dataset.pos) logoPos(cur, b.dataset.pos);
   else if (b.dataset.lpos) placeAt(cur.logo, logoAspect(tplLogo()), b.dataset.lpos);
   else if (b.dataset.ipos) {
@@ -857,8 +1363,12 @@ async function draw() {
     html = box('itembox on', 'data-drag="item"', x, y, w, h, '');
   } else {
     g.drawImage(art, 0, 0, cv.width, cv.height);
-    const R = imgRect();
-    html += box(`itembox${layer === 'img' ? ' on' : ''}`, 'data-drag="item"', R.x, R.y, R.w, R.h, 'Design', 'ces');
+    if (cur.file && !cur.img.off) {
+      const R = imgRect();
+      html += box(`itembox${layer === 'img' ? ' on' : ''}`, 'data-drag="item"', R.x, R.y, R.w, R.h, 'Design', 'ces');
+    }
+    html += cur.shapes.map((S, i) => box(`itembox${layer === 'shape' && i === shapeI ? ' on' : ''}`, `data-drag="shape" data-i="${i}"`,
+      S.x * 1080, S.y * 1920, S.w * 1080, S.h * 1920, esc(S.name), 'free')).join('');
     html += cur.parts.map((P, i) => box(`itembox part${P.hide ? ' hid' : ''}${layer === 'part' && i === partI ? ' on' : ''}`, `data-drag="part" data-i="${i}"`,
       (P.x - P.w / 2) * 1080, (P.y - P.h / 2) * 1920, P.w * 1080, P.h * 1920, 'Bagian ' + (i + 1), 'ces')).join('');
     const L = tplLogo();
@@ -909,6 +1419,9 @@ $('stage').addEventListener('pointerdown', e => {
   } else if (kind === 'part') {
     pick('part', +el.dataset.i);
     drag = { kind, mode, sx: e.clientX, sy: e.clientY, o: { ...cur.parts[partI] }, s };
+  } else if (kind === 'shape') {
+    pick('shape', +el.dataset.i);
+    drag = { kind, mode, sx: e.clientX, sy: e.clientY, o: { ...cur.shapes[shapeI] }, s };
   } else {
     if (!isLogo()) pick(kind === 'logo' ? 'logo' : 'img');
     const p = kind === 'logo' ? cur.logo : isLogo() ? cur.place : cur.img;
@@ -938,6 +1451,16 @@ $('stage').addEventListener('pointermove', e => {
     } else {
       sl.w = r4(Math.max(0.03, Math.min(1 - o.x, o.w + dx / 1080)));
       sl.h = r4(Math.max(0.01, Math.min(1 - o.y, o.h + dy / 1920)));
+    }
+  } else if (drag.kind === 'shape') {
+    // Bentuk: bebas, boleh keluar sebagian dari layar; menempel ke tepi layar & tengah
+    const S = cur.shapes[shapeI], snap = (v, lim) => [0, lim].find(t => Math.abs(v - t) < 10) ?? v;
+    if (!m) {
+      S.x = r4(snap(snapC((o.x + o.w / 2) + dx / 1080) * 1080 - o.w * 540, 1080 - o.w * 1080) / 1080);
+      S.y = r4(snap(o.y * 1920 + dy, 1920 - o.h * 1920) / 1920);
+    } else {
+      S.w = r4(Math.max(0.002, snap(o.x * 1080 + o.w * 1080 + dx, 1080) / 1080 - o.x));
+      S.h = r4(Math.max(0.001, snap(o.y * 1920 + o.h * 1920 + dy, 1920) / 1920 - o.y));
     }
   } else {
     const p = drag.kind === 'part' ? cur.parts[partI] : drag.kind === 'logo' ? cur.logo : isLogo() ? cur.place : cur.img;
@@ -983,7 +1506,9 @@ document.addEventListener('keydown', e => {
   if (!cur || !/^Arrow/.test(e.key) || e.target.closest('input, textarea, select') || (!isLogo() && !layer)) return;
   e.preventDefault();
   const d = e.shiftKey ? 10 : 1, mx = e.key === 'ArrowLeft' ? -d : e.key === 'ArrowRight' ? d : 0, my = e.key === 'ArrowUp' ? -d : e.key === 'ArrowDown' ? d : 0;
-  const p = isLogo() ? cur.place : layer === 'text' ? cur.slots[slotI] : layer === 'logo' ? cur.logo : layer === 'part' ? cur.parts[partI] : cur.img;
+  const p = isLogo() ? cur.place : layer === 'text' ? cur.slots[slotI] : layer === 'logo' ? cur.logo : layer === 'part' ? cur.parts[partI]
+    : layer === 'shape' ? cur.shapes[shapeI] : cur.file ? cur.img : null;
+  if (!p) return;
   p.x = r4(p.x + mx / 1080); p.y = r4(p.y + my / 1920);
   draw();
 });
@@ -1061,11 +1586,11 @@ if (KIT_ID && CAN_EDIT) {
 
 paint();
 // Dari modal Buat brand kit: design headline baru langsung dibuka untuk menandai kotak teksnya
-const editQ = new URLSearchParams(location.search).get('edit');
+const editQ = new URLSearchParams(location.search).get('edit'), vec = new URLSearchParams(location.search).get('vec');
 if (KIT_ID && editQ && CAN_EDIT) {
   history.replaceState(null, '', '?kit=' + KIT_ID);
   const it = KIT.items.find(x => x.id === editQ);
-  if (it) { openEditor(structuredClone(it)).then(() => toast('Geser kotak "Headline" ke area teks di design, lalu Simpan.')); }
+  if (it) openEditor(structuredClone(it)).then(() => vec && it.file ? autoVector() : toast('Geser kotak "Headline" ke area teks di design, lalu Simpan.'));
 }
 </script>
 </body>

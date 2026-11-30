@@ -106,10 +106,134 @@ switch ($action) {
         bk_save($kit);
         bk_respond(brandkit_public());
 
+    case 'vectorize':
+        // Baca struktur gambar design headline dengan Gemini (vision): bentuk / panel / gradasi, teks, dan elemen gambar (logo,
+        // ikon). Hasilnya kasar (kotak & tebakan font); warna, transparansi, posisi & ukuran huruf diukur ulang dari piksel
+        // di browser (vectorize() di brandkit.php), lalu dijadikan lapisan kode template.
+        require_once __DIR__ . '/gemini.php';
+        $in = bk_input();
+        if (!preg_match('#^data:image/(jpeg|png);base64,([A-Za-z0-9+/=]+)$#', (string) ($in['image'] ?? ''), $m) || strlen($m[2]) > 12_000_000) {
+            bk_respond(['error' => 'Gambar design tidak valid.'], 400);
+        }
+        $fonts = implode(', ', array_map(fn($f) => preg_replace('/[^a-z0-9-]/', '', (string) $f), array_slice((array) ($in['fonts'] ?? []), 0, 60)));
+        $box = ['type' => 'ARRAY', 'items' => ['type' => 'INTEGER']];
+        $schema = ['type' => 'OBJECT', 'properties' => ['elements' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT', 'properties' => [
+            'type' => ['type' => 'STRING', 'enum' => ['shape', 'text', 'image']],
+            'name' => ['type' => 'STRING'],
+            'box_2d' => $box,
+            'fill' => ['type' => 'STRING', 'enum' => ['solid', 'gradient']],
+            'direction' => ['type' => 'STRING', 'enum' => ['down', 'up', 'right', 'left']],
+            'corner_radius' => ['type' => 'INTEGER'],
+            'border' => ['type' => 'INTEGER'],
+            'role' => ['type' => 'STRING', 'enum' => ['headline', 'label', 'static']],
+            'text' => ['type' => 'STRING'],
+            'lines' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING']],
+            'placeholder' => ['type' => 'BOOLEAN'],
+            'font' => ['type' => 'STRING'],
+            'weight' => ['type' => 'INTEGER'],
+            'uppercase' => ['type' => 'BOOLEAN'],
+            'align' => ['type' => 'STRING', 'enum' => ['left', 'center', 'right']],
+        ], 'required' => ['type', 'box_2d']]]], 'required' => ['elements']];
+        $prompt = <<<TXT
+        You are converting a social-media video HEADLINE OVERLAY design (a vertical 9:16 Reels/TikTok template) into editable layers.
+        The design is drawn on top of a video. Fully transparent areas of the design are shown as flat mid-grey (#808080) — they are NOT a shape.
+        List every visual element, ordered from BACK to FRONT. For every element give box_2d = [ymin, xmin, ymax, xmax] normalised 0-1000
+        relative to the whole image, as tight as possible.
+
+        type "shape": plain geometric fills that can be redrawn with code — panels, boxes, bars, strips, lines, frames, darkening
+          overlays / fades. fill "solid" or "gradient" (direction = where the colour goes TO, e.g. a fade from transparent at the top to dark
+          at the bottom is direction "down"). A fade into transparency IS a gradient shape. corner_radius / border in image pixels (0 if none).
+          Split a region into separate shapes when it has a gradient part and a solid part.
+        type "text": live text that should become an editable text box. role "headline" = the main hook / title text area (may contain
+          placeholder copy like "Lorem ipsum", "Headline", "Judul"; there is at most one headline; if the design has no headline text,
+          still return the empty area where the headline is meant to go with placeholder true and text "" — that area is always on a
+          solid / dark part of the design (usually the panel below or beside the logo), never on the transparent grey area). role "label" = at most one secondary line that changes
+          per video (e.g. "Film: ...", "Source: ...", movie title, episode). role "static" = any other fixed wording.
+          text = exact visible text, lines = text split exactly as the visual line breaks. placeholder = true if it is dummy copy.
+          font = the closest of: {$fonts}. weight = 100-900. uppercase = true if all caps. align = horizontal alignment.
+        type "image": logos, wordmarks, icons, illustrations, stickers, badges with complex artwork — anything that cannot be drawn as simple
+          shapes + one font. Include a logo together with its decorative lines only if they are one graphic unit.
+        IGNORE photos / video stills / screenshots — they are sample content standing in for the video and must not be returned.
+        Do not return text that is part of a logo or image element.
+        TXT;
+        // Ditunggu user: semua model dikirim bersamaan (server Google sering sibuk / lambat per model). Jawaban valid pertama dari
+        // model flash dipakai; jawaban model lite (kurang teliti) hanya dipakai kalau 20 dtk setelahnya belum ada jawaban flash.
+        set_time_limit(200);
+        $payload = json_encode(['contents' => [['role' => 'user', 'parts' => [['text' => $prompt], ['inline_data' => ['mime_type' => "image/$m[1]", 'data' => $m[2]]]]]],
+            'generationConfig' => ['responseMimeType' => 'application/json', 'responseSchema' => $schema, 'temperature' => 0.2]], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $blocked = gemini_quota_blocked();
+        $codes = [];
+        $lite = null;
+        $liteAt = 0;
+        foreach ([array_values(array_filter(GEMINI_MODELS, fn($x) => !isset($blocked[$x])))] as $wave) {
+            $mh = curl_multi_init();
+            $hs = [];
+            foreach ($wave as $model) {
+                $ch = curl_init(GEMINI_BASE . "/v1beta/models/$model:generateContent");
+                curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $payload, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 150,
+                    CURLOPT_CONNECTTIMEOUT => 20, CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . gemini_key(), 'Content-Type: application/json']]);
+                curl_multi_add_handle($mh, $ch);
+                $hs[(int) $ch] = [$ch, $model];
+            }
+            $win = null;
+            do {
+                curl_multi_exec($mh, $running);
+                while ($done = curl_multi_info_read($mh)) {
+                    [$ch, $model] = $hs[(int) $done['handle']];
+                    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                    $res = json_decode((string) curl_multi_getcontent($ch), true);
+                    if ($done['result'] !== CURLE_OK) {
+                        $codes[] = is_net_error(curl_error($ch) . ' cURL error ' . $done['result']) ? 'net' : 'err';
+                        continue;
+                    }
+                    $codes[] = $code;
+                    if ($code !== 200) {
+                        error_log("brandkit vectorize $model: $code " . substr((string) ($res['error']['message'] ?? ''), 0, 200));
+                        if ($code === 429 && gemini_429_info($res)[0]) {
+                            gemini_quota_block($model, time() + 3600);
+                        }
+                        continue;
+                    }
+                    $text = '';
+                    foreach ($res['candidates'][0]['content']['parts'] ?? [] as $p) {
+                        $text .= empty($p['thought']) ? ($p['text'] ?? '') : '';
+                    }
+                    $data = json_decode($text, true);
+                    if (is_array($data['elements'] ?? null)) {
+                        if (str_contains($model, 'lite')) {
+                            [$lite, $liteAt] = [[$model, $data['elements']], time()];
+                            continue;
+                        }
+                        $win = [$model, $data['elements']];
+                        break 2;
+                    }
+                }
+                if ($lite && time() - $liteAt >= 20) {
+                    $win = $lite;
+                    break;
+                }
+                if ($running) {
+                    curl_multi_select($mh, 1.0);
+                }
+            } while ($running);
+            foreach ($hs as [$ch]) {
+                curl_multi_remove_handle($mh, $ch);
+                curl_close($ch);
+            }
+            curl_multi_close($mh);
+            $win ??= $lite;
+            if ($win) {
+                bk_respond(['model' => $win[0], 'elements' => array_values(array_filter($win[1],
+                    fn($e) => is_array($e) && count((array) ($e['box_2d'] ?? [])) === 4))]);
+            }
+        }
+        bk_respond(['error' => in_array('net', $codes, true) && !in_array(200, $codes, true) ? NET_ERROR_MSG
+            : (in_array(429, $codes, true) ? 'Kuota AI (Gemini) sedang habis. Coba lagi beberapa saat lagi.' : 'Layanan AI sedang sibuk. Coba lagi beberapa menit lagi.')], 502);
+
     case 'save':
         $kit = brandkit_read();
         $item = brandkit_clean((array) (bk_input()['item'] ?? []), bk_kit_ids($kit));
-        if (!$item || !is_file(OVERLAY_DIR . '/' . $item['file'])) {
+        if (!$item || ($item['file'] !== '' && !is_file(OVERLAY_DIR . '/' . $item['file']))) {
             bk_respond(['error' => 'Data belum lengkap: unggah gambarnya dan buat minimal satu kotak teks.'], 400);
         }
         $kit['items'] = array_values(array_filter($kit['items'], fn($it) => ($it['id'] ?? '') !== $item['id']));
@@ -142,7 +266,7 @@ switch ($action) {
         }
         $zip->addFromString('brandkit.json', json_encode(['app' => 'bisaclip-brandkit', 'v' => 2, 'kits' => [$k], 'items' => $items],
             JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
-        foreach (array_unique(array_column($items, 'file')) as $file) {
+        foreach (array_filter(array_unique(array_column($items, 'file'))) as $file) {   // '' = template tanpa gambar design
             $zip->addFile(OVERLAY_DIR . "/$file", "overlays/$file");
         }
         $zip->close();
@@ -213,7 +337,7 @@ switch ($action) {
         [$added, $updated] = [0, 0];
         foreach ((array) ($data['items'] ?? []) as $raw) {
             $raw['kit'] = $map[$raw['kit'] ?? 'import'] ?? reset($map);
-            if (!isset($ok[$raw['file'] ?? '']) || !($item = brandkit_clean((array) $raw, bk_kit_ids($kit)))) {
+            if ((($raw['file'] ?? '') !== '' && !isset($ok[$raw['file']])) || !($item = brandkit_clean((array) $raw, bk_kit_ids($kit)))) {
                 continue;
             }
             $item['updated'] = (int) ($raw['updated'] ?? time());

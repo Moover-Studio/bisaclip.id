@@ -110,14 +110,14 @@ function gemini_http(string $method, string $url, array $headers, ?string $body,
  * $onStatus menerima teks status untuk ditampilkan di UI.
  * Mengembalikan [data_array, model_yang_dipakai, usage].
  */
-function gemini_generate(array $parts, array $schema, string $cancelFlag, ?callable $onStatus = null): array
+function gemini_generate(array $parts, array $schema, string $cancelFlag, ?callable $onStatus = null, float $temperature = 0.7): array
 {
     $payload = json_encode([
         'contents' => [['role' => 'user', 'parts' => $parts]],
         'generationConfig' => [
             'responseMimeType' => 'application/json',
             'responseSchema' => $schema,
-            'temperature' => 0.7,
+            'temperature' => $temperature,
         ],
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 

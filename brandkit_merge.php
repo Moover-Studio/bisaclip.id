@@ -57,7 +57,8 @@ function brandkit_merge_shipped(string $app): ?array
         }
     }
     foreach ((array) ($from['items'] ?? []) as $it) {
-        if (!isset($map[$it['kit'] ?? '']) || !is_file("$app/previews/overlays/" . ($it['file'] ?? ''))) {
+        // file '' = template tanpa gambar design (semua visual dari kode)
+        if (!isset($map[$it['kit'] ?? '']) || (($it['file'] ?? '') !== '' && !is_file("$app/previews/overlays/" . $it['file']))) {
             continue;
         }
         $it['kit'] = $map[$it['kit']];
