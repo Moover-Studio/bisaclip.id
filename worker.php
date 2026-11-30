@@ -412,6 +412,23 @@ if (in_array($job['kind'] ?? '', ['analyze', 'analyze_more', 'source'], true) ||
     exit;
 }
 
+// Postingan foto (TikTok / Instagram / YouTube) & thumbnail: jalur sendiri tanpa yt-dlp / ffmpeg
+if (($job['mode'] ?? '') === 'images') {
+    require_once __DIR__ . '/image_dl_lib.php';
+    try {
+        run_image_download($id, $job, $tmpDir, $cancelFlag);
+    } catch (Cancelled $e) {
+        rrmdir($tmpDir);
+        update_job($id, ['status' => 'cancelled', 'stage' => 'Dibatalkan', 'speed' => '', 'eta' => '']);
+    } catch (Throwable $e) {
+        rrmdir($tmpDir);
+        update_job($id, ['status' => 'error', 'stage' => 'Gagal', 'error' => $e->getMessage(), 'speed' => '', 'eta' => '']);
+    } finally {
+        @unlink($cancelFlag);
+    }
+    exit;
+}
+
 try {
     $mode = $job['mode'];
     $height = (int) $job['height'];
@@ -486,9 +503,9 @@ try {
     }
     $blocked = (bool) preg_match('/HTTP Error (403|429|5\d\d)|unable to download video data|Got error|timed out|Connection reset/i', $error);
     if (!$blocked || $attempt >= 3) {
-        throw new RuntimeException($blocked
+        throw new RuntimeException(is_net_error($error) ? NET_ERROR_MSG : ($blocked
             ? 'YouTube menolak unduhan (' . (preg_match('/HTTP Error \d+/', $error, $m) ? $m[0] : 'koneksi terputus') . ') setelah 3 kali percobaan. Tunggu beberapa menit lalu klik Coba lagi.'
-            : $error);
+            : $error));
     }
     foreach (glob($tmpDir . '/source.*') as $f) {
         @unlink($f); // sisa unduhan setengah jadi dibuang, mulai bersih dengan link baru

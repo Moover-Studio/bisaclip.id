@@ -157,6 +157,8 @@ const MODES = [
     'original' => ['label' => 'Original (tanpa konversi)', 'ext' => null, 'type' => 'video'],
     'audio_wav' => ['label' => 'Audio WAV', 'ext' => 'wav', 'type' => 'audio'],
     'audio_mp3' => ['label' => 'Audio MP3 320kbps', 'ext' => 'mp3', 'type' => 'audio'],
+    // Postingan foto (TikTok slideshow, foto / carousel Instagram, postingan YouTube) & thumbnail video. Lihat image_dl_lib.php
+    'images' => ['label' => 'Foto', 'ext' => null, 'type' => 'image'],
 ];
 
 function setup_env(): void
@@ -322,8 +324,33 @@ function write_job(array $job): void
     rename($tmp, $path);
 }
 
+// Pesan untuk semua error karena internet (sinyal Wi-Fi lemah, koneksi putus, DNS gagal, waktu habis), pengganti pesan teknis
+// dari yt-dlp / curl / Gemini. Dipakai respond() di api.php (+ tanda 'net' supaya halaman memunculkan dialog) & update_job().
+const NET_ERROR_MSG = 'Koneksi internet bermasalah (sinyal lemah atau terputus). Cek koneksi Wi-Fi kamu, lalu coba lagi.';
+
+function is_net_error(string $msg): bool
+{
+    if (preg_match('/HTTP Error [45]\d\d|HTTP [45]\d\d\b/i', $msg) && !preg_match('/HTTP Error 5\d\d|HTTP 5\d\d/i', $msg)) {
+        return false;   // ditolak situsnya (403/404/429), bukan masalah koneksi
+    }
+    return (bool) preg_match('/Could not resolve|resolve host|nodename nor servname|Name or service not known|name resolution|getaddrinfo'
+        . '|Network is unreachable|No route to host|network is down|Connection (timed out|reset|refused|aborted|broken)|connection was reset'
+        . '|Operation timed out|Read timed out|timed out after|urlopen error|Failed to connect|SSL_ERROR_SYSCALL|EOF occurred in violation'
+        . '|Remote end closed|RemoteDisconnected|IncompleteRead|Max retries exceeded|HTTPSConnectionPool|cURL error (6|7|28|35|52|56)\b'
+        . '|Errno (8|50|51|54|60|61|64|65)\b|Software caused connection abort|Empty reply from server|Recv failure|Send failure'
+        . '|transfer closed with|Connection closed abruptly|ERR_INTERNET_DISCONNECTED/i', $msg);
+}
+
+function friendly_error(string $msg): string
+{
+    return is_net_error($msg) ? NET_ERROR_MSG : $msg;
+}
+
 function update_job(string $id, array $changes): array
 {
+    if (isset($changes['error']) && is_string($changes['error'])) {
+        $changes['error'] = friendly_error($changes['error']);
+    }
     $job = read_job($id) ?? ['id' => $id];
     $job = array_merge($job, $changes, ['updated_at' => time()]);
     write_job($job);

@@ -3,6 +3,7 @@ require __DIR__ . '/config.php';
 require_once __DIR__ . '/editor_lib.php';
 require_once __DIR__ . '/source.php';
 require_once __DIR__ . '/holidays.php';
+require_once __DIR__ . '/image_dl_lib.php';
 
 require_local();
 ensure_dirs();
@@ -11,6 +12,10 @@ header('Content-Type: application/json; charset=utf-8');
 
 function respond(array $data, int $code = 200): void
 {
+    if (isset($data['error']) && is_string($data['error']) && is_net_error($data['error'])) {
+        $data['error'] = NET_ERROR_MSG;
+        $data['net'] = true;   // halaman memunculkan dialog "cek koneksi lalu coba lagi"
+    }
     http_response_code($code);
     echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
@@ -968,13 +973,23 @@ switch ($action) {
     case 'info':
         set_time_limit(120);
         $url = trim((string) (input()['url'] ?? ''));
+        // Postingan foto yang tidak dibaca yt-dlp: TikTok /photo/…, YouTube /post/… (postingan komunitas)
+        if (preg_match('#^https?://#i', $url) && ($imgUrl = img_post_url($url))) {
+            try {
+                respond(['kind' => 'images'] + img_post_info($imgUrl));
+            } catch (Throwable $e) {
+                respond(['error' => $e->getMessage()], 422);
+            }
+        }
         $url = require_video_url($url);
+        $isInsta = (bool) preg_match('/(^|\.)instagram\.com$/', strtolower((string) parse_url($url, PHP_URL_HOST)));
 
-        $cmd = ytdlp_cmd() . ' --dump-single-json --no-playlist --no-warnings --socket-timeout 20 -- '
-            . escapeshellarg($url);
+        // Instagram: postingan foto tidak punya format video; tetap ambil info-nya (daftar foto ada di thumbnails)
+        $cmd = ytdlp_cmd() . ' --dump-single-json --no-playlist --no-warnings --socket-timeout 20 '
+            . ($isInsta ? '--ignore-no-formats-error ' : '') . '-- ' . escapeshellarg($url);
         [$code, $raw, $timedOut] = run_with_timeout($cmd, 60);
         if ($timedOut) {
-            respond(['error' => 'Waktu habis (60 detik) saat membaca video. Periksa koneksi internet lalu coba lagi.'], 504);
+            respond(['error' => NET_ERROR_MSG, 'net' => true], 504);
         }
         $info = null;
         foreach (explode("\n", $raw) as $line) {
@@ -985,6 +1000,20 @@ switch ($action) {
         if ($code !== 0 || !is_array($info)) {
             $msg = trim(preg_replace('/^.*ERROR:\s*/s', '', $raw));
             respond(['error' => 'Gagal membaca video: ' . mb_substr(ytdlp_error($msg), 0, 300)], 422);
+        }
+        if ($isInsta && ($media = img_instagram_media($info))) {
+            $user = (string) ($info['channel'] ?? $info['uploader_id'] ?? '');
+            $desc = trim(preg_replace('/\s+/', ' ', (string) ($info['description'] ?? '')));
+            respond([
+                'kind' => 'images',
+                'url' => $info['webpage_url'] ?? $url,
+                'title' => mb_substr($desc ?: "Postingan Instagram $user", 0, 120),
+                'uploader' => $user,
+                'thumbnail' => $media[0]['thumb'],
+                'media' => $media,
+                'audio' => '',
+                'audio_title' => '',
+            ]);
         }
 
         // Kelompokkan format video per resolusi, ambil bitrate tertinggi tiap resolusi
@@ -1027,18 +1056,56 @@ switch ($action) {
             'uploader' => $info['uploader'] ?? $info['channel'] ?? '',
             'duration' => (int) ($info['duration'] ?? 0),
             'thumbnail' => $info['thumbnail'] ?? '',
+            'thumb_hd' => img_best_thumb($info),   // gambar thumbnail / cover resolusi tertinggi (opsi download "Thumbnail")
             'is_live' => (bool) ($info['is_live'] ?? false),
             'language' => strtolower(explode('-', (string) ($info['language'] ?? ''))[0]),
             'style' => detect_clip_style($info),   // jenis clip terdeteksi otomatis: podcast / gaming
             'qualities' => $qualities,
         ]);
 
+    case 'img_proxy':
+        // Pratinjau foto postingan TikTok / Instagram / YouTube (CDN-nya menolak ditampilkan langsung di halaman lain)
+        $u = (string) ($_GET['u'] ?? '');
+        $h = strtolower((string) parse_url($u, PHP_URL_HOST));
+        if (!preg_match('#^https://#i', $u)
+            || !preg_match('/(^|\.)(cdninstagram\.com|fbcdn\.net|tiktokcdn(-[a-z]+)?\.com|tiktokcdn\.[a-z.]+|ibyteimg\.com|ggpht\.com|ytimg\.com|googleusercontent\.com)$/', $h)) {
+            http_response_code(400);
+            exit;
+        }
+        try {
+            [$body, , $type] = img_http($u, 20);
+        } catch (Throwable) {
+            http_response_code(502);
+            exit;
+        }
+        header('Content-Type: ' . (str_starts_with($type, 'image/') ? $type : 'image/jpeg'));
+        header('Cache-Control: private, max-age=3600');
+        echo $body;
+        exit;
+
     case 'start':
         $in = input();
         $url = trim((string) ($in['url'] ?? ''));
         $mode = (string) ($in['mode'] ?? 'edit_h264');
         $height = (int) ($in['height'] ?? 0); // 0 = terbaik
-        $url = require_video_url($url);
+        // Foto: daftar file dari hasil "Cek" (info). Link postingan foto YouTube (/post/) bukan link video, jadi tidak dicek di sini.
+        $media = [];
+        if ($mode === 'images') {
+            foreach (array_slice((array) ($in['media'] ?? []), 0, 60) as $m) {
+                $mu = (string) ($m['url'] ?? '');
+                if (preg_match('#^https://#i', $mu) && filter_var($mu, FILTER_VALIDATE_URL)) {
+                    $media[] = ['type' => ($m['type'] ?? '') === 'video' ? 'video' : 'image', 'url' => $mu, 'i' => (int) ($m['i'] ?? count($media))];
+                }
+            }
+            if (!$media) {
+                respond(['error' => 'Pilih minimal satu foto.'], 400);
+            }
+            if (!preg_match('#^https?://#i', $url) || !filter_var($url, FILTER_VALIDATE_URL)) {
+                respond(['error' => 'Link tidak valid.'], 400);
+            }
+        } else {
+            $url = require_video_url($url);
+        }
         if (!isset(MODES[$mode])) {
             respond(['error' => 'Mode tidak dikenal.'], 400);
         }
@@ -1048,11 +1115,16 @@ switch ($action) {
             'id' => $id,
             'url' => $url,
             'mode' => $mode,
-            'mode_label' => MODES[$mode]['label'],
+            'mode_label' => $mode === 'images' && ($in['media_src'] ?? '') === 'thumb' ? 'Thumbnail' : MODES[$mode]['label'],
             'analysis_id' => valid_job_id((string) ($in['analysis_id'] ?? '')) ? $in['analysis_id'] : '',
             'height' => $height,
             'title' => mb_substr((string) ($in['title'] ?? ''), 0, 300),
             'thumbnail' => (string) ($in['thumbnail'] ?? ''),
+        ] + ($mode === 'images' ? [
+            'media' => $media,
+            'media_src' => ($in['media_src'] ?? '') === 'thumb' ? 'thumb' : 'post',   // thumb = thumbnail video
+            'audio' => preg_match('#^https://#i', (string) ($in['audio'] ?? '')) ? (string) $in['audio'] : '',
+        ] : []) + [
             'status' => 'queued',
             'stage' => 'Menunggu…',
             'progress' => 0,

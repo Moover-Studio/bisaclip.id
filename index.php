@@ -50,6 +50,20 @@ ensure_dirs();
   .dl-panel .label { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 8px; text-transform: uppercase; letter-spacing: .04em; }
   .dl-row + .dl-row { margin-top: 16px; }
   .dl-foot { display: flex; justify-content: flex-end; margin-top: 16px; }
+  /* Postingan foto: pilih foto yang diunduh */
+  .dl-panel .label.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .dl-panel .label .link { font: inherit; font-size: 12px; text-transform: none; letter-spacing: 0; background: none; border: 0; color: var(--accent-fg); cursor: pointer; padding: 0; }
+  .media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; max-height: 300px; overflow: auto; }
+  .mtile { position: relative; aspect-ratio: 3/4; border-radius: 9px; overflow: hidden; border: 2px solid transparent; background: var(--surface); cursor: pointer; padding: 0; }
+  .mtile img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .45; transition: opacity .12s; }
+  .mtile.on { border-color: var(--accent); }
+  .mtile.on img { opacity: 1; }
+  .mtile .n { position: absolute; top: 5px; left: 5px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px; font-size: 11px; font-weight: 600;
+    display: grid; place-items: center; background: rgba(0, 0, 0, .6); color: #fff; }
+  .mtile.on .n { background: var(--accent); }
+  .mtile .vid { position: absolute; bottom: 5px; right: 5px; padding: 1px 6px; border-radius: 5px; font-size: 10.5px; background: rgba(0, 0, 0, .65); color: #fff; }
+  .audio-opt { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--muted); cursor: pointer; }
+  .audio-opt input { accent-color: var(--accent); }
 
   /* Section bawah */
   .section { margin-top: 52px; }
@@ -470,9 +484,9 @@ ensure_dirs();
   <!-- More tools: alat pendukung -->
   <div class="home-label">More tools</div>
   <div class="tools">
-    <button class="tool" type="button" data-open="download" data-site="youtube"><span class="ic"><?= icon('download') ?></span><span class="tx"><b>YouTube</b><small>Download video</small></span></button>
-    <button class="tool" type="button" data-open="download" data-site="tiktok"><span class="ic"><?= icon('download') ?></span><span class="tx"><b>TikTok</b><small>Download video</small></span></button>
-    <button class="tool" type="button" data-open="download" data-site="instagram"><span class="ic"><?= icon('download') ?></span><span class="tx"><b>Instagram</b><small>Download video</small></span></button>
+    <button class="tool" type="button" data-open="download" data-site="youtube"><span class="ic"><?= icon('download') ?></span><span class="tx"><b>YouTube</b><small>Download postingan</small></span></button>
+    <button class="tool" type="button" data-open="download" data-site="tiktok"><span class="ic"><?= icon('download') ?></span><span class="tx"><b>TikTok</b><small>Download postingan</small></span></button>
+    <button class="tool" type="button" data-open="download" data-site="instagram"><span class="ic"><?= icon('download') ?></span><span class="tx"><b>Instagram</b><small>Download postingan</small></span></button>
     <a class="tool" href="upscale.php"><span class="ic"><?= icon('maximize') ?></span><span class="tx"><b>Upscale</b><small>Gambar & video</small></span></a>
     <a class="tool" href="compress.php"><span class="ic"><?= icon('minimize') ?></span><span class="tx"><b>Compress</b><small>Gambar & video</small></span></a>
     <a class="tool" href="convert.php"><span class="ic"><?= icon('refresh') ?></span><span class="tx"><b>Convert</b><small>Ubah format gambar</small></span></a>
@@ -517,9 +531,14 @@ ensure_dirs();
         <div class="label">Kualitas</div>
         <div class="chips" id="qualities"></div>
       </div>
-      <div class="dl-row">
+      <div class="dl-row" id="format-row">
         <div class="label">Format</div>
         <div class="formats" id="formats"></div>
+      </div>
+      <div class="dl-row" id="media-row" hidden>
+        <div class="label row"><span id="media-count"></span><button type="button" class="link" id="media-all"></button></div>
+        <div class="media-grid" id="media-grid"></div>
+        <label class="audio-opt" id="audio-opt" hidden><input type="checkbox" id="audio-on" checked> <span id="audio-name">Sertakan musik slideshow (MP3)</span></label>
       </div>
       <div class="dl-foot"><button class="btn primary" id="start"><?= icon('download') ?> Mulai Download</button></div>
     </div>
@@ -673,8 +692,8 @@ let tab = ['downloads', 'projects'].includes(store.get('tab')) ? store.get('tab'
 // Download: situs sumber (judul, contoh link, cek domain link yang ditempel)
 const DL_SITES = {
   youtube: { name: 'YouTube', ph: 'https://youtube.com/watch?v=…', re: /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/ },
-  tiktok: { name: 'TikTok', ph: 'https://www.tiktok.com/@akun/video/…', re: /(^|\.)tiktok\.com$/ },
-  instagram: { name: 'Instagram', ph: 'https://www.instagram.com/reel/…', re: /(^|\.)instagram\.com$/ },
+  tiktok: { name: 'TikTok', ph: 'https://www.tiktok.com/@akun/video/… atau /photo/…', re: /(^|\.)tiktok\.com$/ },
+  instagram: { name: 'Instagram', ph: 'https://www.instagram.com/reel/… atau /p/…', re: /(^|\.)instagram\.com$/ },
 };
 let urlMode = 'clip', urlSite = 'youtube';
 function openUrl(mode, site = 'youtube') {
@@ -684,8 +703,8 @@ function openUrl(mode, site = 'youtube') {
   $('url').placeholder = S.ph;
   $('um-title').textContent = mode === 'clip' ? 'Buat clip dari YouTube' : `Download dari ${S.name}`;
   $('um-sub').textContent = mode === 'clip' ? 'Tempel link video, lalu klik Proses. Berikutnya kamu bisa mengatur jenis & jumlah clip.'
-    : `Tempel link video ${S.name}, lalu pilih kualitas & format.`;
-  $('check').innerHTML = `${ic(mode === 'clip' ? 'scissors' : 'search')} ${mode === 'clip' ? 'Proses' : 'Cek video'}`;
+    : `Tempel link video atau postingan foto ${S.name}, lalu pilih yang mau diunduh.`;
+  $('check').innerHTML = `${ic(mode === 'clip' ? 'scissors' : 'search')} ${mode === 'clip' ? 'Proses' : 'Cek link'}`;
   $('video').hidden = true;
   $('msg').textContent = '';
   $('url-modal').hidden = false;
@@ -722,16 +741,17 @@ $('form').onsubmit = async e => {
     try { host = new URL(url).hostname.toLowerCase(); } catch {}
     if (host && !DL_SITES[urlSite].re.test(host)) {
       $('msg').className = 'search-msg err-text';
-      $('msg').textContent = `Ini bukan link ${DL_SITES[urlSite].name}. Tempel link video ${DL_SITES[urlSite].name}.`;
+      $('msg').textContent = `Ini bukan link ${DL_SITES[urlSite].name}. Tempel link video atau postingan ${DL_SITES[urlSite].name}.`;
       return;
     }
   }
   $('check').disabled = true;
   $('msg').className = 'search-msg muted';
-  $('msg').innerHTML = '<span class="spin"></span> Membaca info video…';
+  $('msg').innerHTML = `<span class="spin"></span> ${urlMode === 'clip' ? 'Membaca info video…' : 'Membaca info postingan…'}`;
   $('video').hidden = true;
   try {
     video = await api('info', { url });
+    if (urlMode === 'clip' && video.kind === 'images') throw new Error('Ini postingan foto, bukan video. Postingan foto bisa diunduh lewat menu Download.');
     $('msg').textContent = '';
     $('url').value = ''; // kembali ke kondisi awal, siap untuk link berikutnya
     // Buat clip: langsung ke pengaturan clip; Download: tampilkan pilihan kualitas & format
@@ -740,17 +760,38 @@ $('form').onsubmit = async e => {
     $('msg').className = 'search-msg err-text';
     // Instagram: banyak post hanya bisa diambil saat login (yt-dlp minta cookies)
     $('msg').textContent = urlSite === 'instagram' && urlMode === 'download' && /cookies|login|empty media/i.test(err.message)
-      ? 'Video Instagram ini tidak bisa diambil tanpa login (akun private atau dibatasi Instagram). Coba link reel publik lain.'
+      ? 'Postingan Instagram ini tidak bisa diambil tanpa login (akun private, dibatasi umur/wilayah, atau Instagram sedang membatasi akses). Tunggu beberapa menit lalu coba lagi, atau coba postingan publik lain.'
       : err.message;
   } finally {
     syncCheck();
   }
 };
 
+// Gambar dari CDN TikTok / Instagram ditampilkan lewat server (CDN menolak ditampilkan langsung di halaman lain)
+const imgSrc = u => !u ? '' : /(cdninstagram|fbcdn|tiktokcdn|ibyteimg)/.test(u) ? 'api.php?action=img_proxy&u=' + encodeURIComponent(u) : u;
+let mediaPick = new Set();
+
 function showVideo() {
-  $('v-thumb').src = video.thumbnail;
+  $('v-thumb').src = imgSrc(video.thumbnail);
   $('v-title').textContent = video.title;
   $('v-title').title = video.title;
+  const isImg = video.kind === 'images';
+  $('media-row').hidden = !isImg;
+  $('format-row').hidden = isImg;
+  if (isImg) {
+    const nImg = video.media.filter(m => m.type === 'image').length, nVid = video.media.length - nImg;
+    $('v-meta').textContent = [video.uploader, [nImg ? nImg + ' foto' : '', nVid ? nVid + ' video' : ''].filter(Boolean).join(' + ')].filter(Boolean).join(' · ');
+    mediaPick = new Set(video.media.map((_, i) => i));
+    $('audio-opt').hidden = !video.audio;
+    $('audio-on').checked = true;
+    $('audio-name').textContent = 'Sertakan musik slideshow' + (video.audio_title ? ` (${video.audio_title})` : '');
+    $('video').hidden = false;
+    $('video').querySelector('.choices').hidden = true;
+    $('dl-panel').hidden = false;
+    $('quality-row').hidden = true;
+    renderMedia();
+    return;
+  }
   const best = video.qualities[0];
   $('v-meta').textContent = [video.uploader, video.duration ? fmtDur(video.duration) : '',
     best ? 'maks ' + qName(best.height) + (best.fps > 30 ? best.fps : '') : ''].filter(Boolean).join(' · ');
@@ -771,6 +812,27 @@ $('go-download').onclick = () => {
   if (open) { renderQualities(); renderFormats(); }
 };
 
+function renderMedia() {
+  const n = mediaPick.size, all = n === video.media.length;
+  $('media-count').textContent = `${n} dari ${video.media.length} dipilih`;
+  $('media-all').textContent = all ? 'Kosongkan' : 'Pilih semua';
+  $('media-grid').innerHTML = video.media.map((m, i) => `<button type="button" class="mtile ${mediaPick.has(i) ? 'on' : ''}" data-i="${i}" title="${m.w ? m.w + '×' + m.h : ''}">
+    <img src="${esc(imgSrc(m.thumb))}" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="n">${i + 1}</span>${m.type === 'video' ? '<span class="vid">Video</span>' : ''}</button>`).join('');
+  $('start').innerHTML = `${ic('download')} ${n ? `Download ${n} ${video.media.every(m => m.type === 'image') ? 'foto' : 'file'}` : 'Pilih foto dulu'}`;
+  $('start').disabled = !n;
+}
+$('media-grid').onclick = e => {
+  const t = e.target.closest('[data-i]');
+  if (!t) return;
+  const i = +t.dataset.i;
+  mediaPick.has(i) ? mediaPick.delete(i) : mediaPick.add(i);
+  renderMedia();
+};
+$('media-all').onclick = () => {
+  mediaPick = mediaPick.size === video.media.length ? new Set() : new Set(video.media.map((_, i) => i));
+  renderMedia();
+};
+
 function renderQualities() {
   const chips = [{ h: 0, label: 'Terbaik', sub: '' }].concat(video.qualities.map(q => ({
     h: q.height, label: qName(q.height) + (q.fps > 30 ? q.fps : ''), sub: q.size ? '~' + fmtSize(q.size) : '',
@@ -783,17 +845,30 @@ $('qualities').onclick = e => {
   if (b) { height = +b.dataset.h; renderQualities(); }
 };
 
+// Download video: format biasa + "Thumbnail" (gambar cover video resolusi tertinggi)
+const dlFormats = () => FORMATS.concat(video?.thumb_hd ? [{ id: 'thumb', name: 'Thumbnail', desc: 'Gambar cover video, resolusi tertinggi (JPG)' }] : []);
 function renderFormats() {
-  $('formats').innerHTML = FORMATS.map(f => `<label class="format ${f.id === mode ? 'on' : ''}">
+  if (mode === 'thumb' && !video?.thumb_hd) mode = 'edit_h264';
+  $('start').innerHTML = `${ic('download')} Mulai Download`;
+  $('start').disabled = false;
+  $('formats').innerHTML = dlFormats().map(f => `<label class="format ${f.id === mode ? 'on' : ''}">
     <input type="radio" name="fmt" value="${f.id}" ${f.id === mode ? 'checked' : ''}>
     <div><b>${esc(f.name)}</b><span>${esc(f.desc)}</span></div></label>`).join('');
-  $('quality-row').hidden = mode.startsWith('audio');
+  $('quality-row').hidden = mode.startsWith('audio') || mode === 'thumb';
 }
 $('formats').onchange = e => { mode = e.target.value; renderFormats(); };
 
 $('start').onclick = async () => {
   $('start').disabled = true;
   try {
+    if (video.kind === 'images') {
+      await api('start', { url: video.url, mode: 'images', media_src: 'post', title: video.title, thumbnail: imgSrc(video.thumbnail),
+        media: [...mediaPick].sort((a, b) => a - b).map(i => ({ ...video.media[i], i })),
+        audio: video.audio && $('audio-on').checked ? video.audio : '' });
+    } else if (mode === 'thumb') {
+      await api('start', { url: video.url, mode: 'images', media_src: 'thumb', title: video.title + ' (thumbnail)', thumbnail: video.thumbnail,
+        media: [{ type: 'image', url: video.thumb_hd, i: 0 }] });
+    } else
     await api('start', { url: video.url, mode, height: mode.startsWith('audio') ? 0 : height,
       title: video.title, thumbnail: video.thumbnail });
     $('video').hidden = true;

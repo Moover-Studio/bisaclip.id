@@ -46,7 +46,7 @@ const fmtTs = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Mat
   return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + x; };
 const parseTs = v => { const p = String(v).trim().split(':').map(Number); if (!p.length || p.some(isNaN)) return NaN;
   return p.reduce((a, b) => a * 60 + b, 0); };
-const fmtSize = b => !b ? '' : b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : (b / 1048576).toFixed(0) + ' MB';
+const fmtSize = b => !b ? '' : b < 1048576 ? Math.max(1, Math.round(b / 1024)) + ' KB' : b >= 1073741824 ? (b / 1073741824).toFixed(2) + ' GB' : (b / 1048576).toFixed(0) + ' MB';
 const fmtDate = t => new Date(t * 1000).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
 // Format download (dipakai di beranda & room)
@@ -73,15 +73,25 @@ async function api(action, body, query = '') {
       ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
     });
   } catch (err) {
-    throw new Error(err.name === 'AbortError'
-      ? `Server tidak merespons dalam ${limit} detik. Periksa koneksi internet lalu coba lagi.`
-      : 'Tidak bisa terhubung ke server. Pastikan Apache XAMPP menyala.');
+    if (err.name === 'AbortError') { netAlert(); throw new Error(NET_MSG); }
+    throw new Error('Tidak bisa terhubung ke aplikasi. Pastikan XAMPP (Apache) menyala, lalu muat ulang halaman.');
   } finally {
     clearTimeout(timer);
   }
-  const data = await res.json().catch(() => ({ error: 'Respons server tidak valid.' }));
+  const data = await res.json().catch(() => ({ error: 'Terjadi kesalahan di aplikasi. Muat ulang halaman lalu coba lagi.' }));
+  if (data.net) netAlert();
   if (!res.ok || data.error) throw new Error(data.error || 'Terjadi kesalahan.');
   return data;
+}
+
+/* ---------- Error karena internet (sinyal lemah / terputus): satu dialog sederhana, bukan pesan teknis ---------- */
+const NET_MSG = 'Koneksi internet bermasalah (sinyal lemah atau terputus). Cek koneksi Wi-Fi kamu, lalu coba lagi.';
+let netAlertOpen = false;
+function netAlert() {
+  if (netAlertOpen) return;
+  netAlertOpen = true;
+  bcDialog({ title: 'Koneksi internet bermasalah', text: 'Sinyal internet lemah atau terputus. Cek koneksi Wi-Fi kamu, lalu coba lagi.',
+    ok: 'Oke', cancel: null }).finally(() => { netAlertOpen = false; });
 }
 
 let toastTimer;
@@ -106,7 +116,7 @@ function jobRow(j) {
   const r = j.result || {};
   let meta;
   if (j.status === 'done') {
-    meta = `<span class="ok">Selesai</span>` + [r.resolution, r.fps ? Math.round(r.fps) + 'fps' : '',
+    meta = `<span class="ok">Selesai</span>` + [r.count, r.resolution, r.fps ? Math.round(r.fps) + 'fps' : '',
       j.mode === 'clip' && r.duration ? r.duration.toFixed(1) + 's' : '', fmtSize(j.size)]
       .filter(Boolean).map(x => `<span>· ${esc(x)}</span>`).join('')
       + (j.music_lib ? `<span class="ok">· ${ic('music')} Di library musik</span>` : '');
@@ -308,7 +318,7 @@ function bcDialog({ title = 'Yakin?', text = '', ok = 'Lanjut', cancel = 'Batal'
       <div class="bc-top">${danger ? `<span class="bc-ico">${ic('trash')}</span>` : ''}
         <div class="bc-txt"><h3 id="bc-t">${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}</div></div>
       ${input ? `<input class="input bc-in" maxlength="${input.max || 100}" placeholder="${esc(input.placeholder || '')}" value="${esc(input.value || '')}">` : ''}
-      <div class="np-foot bc-foot"><button type="button" class="btn ghost" data-bc="no">${esc(cancel)}</button>
+      <div class="np-foot bc-foot">${cancel ? `<button type="button" class="btn ghost" data-bc="no">${esc(cancel)}</button>` : ''}
         <button type="submit" class="btn ${danger ? 'del' : 'primary'}">${danger ? ic('trash') + ' ' : ''}${esc(ok)}</button></div>
     </form>`;
     const prev = document.activeElement;
@@ -340,7 +350,7 @@ function bcDialog({ title = 'Yakin?', text = '', ok = 'Lanjut', cancel = 'Batal'
     });
     document.body.appendChild(m);
     requestAnimationFrame(() => m.classList.add('show'));
-    setTimeout(() => { if (inp) { inp.focus(); inp.select(); } else m.querySelector(danger ? '[data-bc="no"]' : '[type=submit]').focus(); }, 40);
+    setTimeout(() => { if (inp) { inp.focus(); inp.select(); } else m.querySelector(danger && cancel ? '[data-bc="no"]' : '[type=submit]').focus(); }, 40);
   });
 }
 const bcConfirm = o => bcDialog({ ok: 'Hapus', danger: true, ...o });
