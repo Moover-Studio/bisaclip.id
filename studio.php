@@ -19,9 +19,9 @@ if (!valid_job_id($id)) {
 <title>Clip Studio · BisaClip</title>
 <link rel="stylesheet" href="assets/app.css?v=<?= filemtime(__DIR__ . '/assets/app.css') ?>">
 <style>
-  /* Header room: thumbnail | label + akun, judul, ringkasan | tombol */
-  .head { display: grid; grid-template-columns: 208px minmax(0, 1fr) auto; grid-template-areas: "thumb main actions";
-    gap: 22px; align-items: center; padding: 18px 22px 18px 18px; background: linear-gradient(120deg, rgba(0, 88, 211, .14), transparent 55%), var(--surface); }
+  /* Header room: thumbnail | label + akun, judul, ringkasan; di bawahnya toolbar aksi selebar kartu */
+  .head { display: grid; grid-template-columns: 176px minmax(0, 1fr); grid-template-areas: "thumb main" "actions actions";
+    gap: 16px 20px; align-items: center; padding: 18px 20px 14px; background: linear-gradient(120deg, rgba(0, 88, 211, .14), transparent 55%), var(--surface); }
   .h-thumb { grid-area: thumb; position: relative; aspect-ratio: 16/9; border-radius: 10px; overflow: hidden; background: var(--surface-2);
     box-shadow: inset 0 0 0 1px var(--border); }
   .h-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -30,9 +30,25 @@ if (!valid_job_id($id)) {
   .eyebrow { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
   .head h1 { font-size: 18px; line-height: 1.38; margin: 0; overflow-wrap: anywhere;
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-  .head-actions { grid-area: actions; display: flex; flex-direction: column; gap: 6px; min-width: 150px; }
-  .head-actions .btn { justify-content: center; padding: 7px 14px; font-size: 13px; }
+  .head-actions { grid-area: actions; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 -20px; padding: 12px 20px 0; border-top: 1px solid var(--border); }
+  .head-actions .btn { height: 34px; padding: 0 14px; font-size: 13px; white-space: nowrap; }
   .head-actions .btn .i { width: 14px; height: 14px; }
+  .head-actions .sp { flex: 1; }
+  .head-actions .btn.ghost { background: none; box-shadow: none; color: var(--text-2); }
+  .head-actions .btn.ghost:hover { background: var(--surface-2); color: var(--text); }
+  /* Menu kecil (Drive) */
+  .hmenu { position: relative; }
+  .hmenu > summary { list-style: none; }
+  .hmenu > summary::-webkit-details-marker { display: none; }
+  .hmenu > summary .chev { width: 12px; height: 12px; margin-left: 2px; opacity: .7; transition: transform .15s; }
+  .hmenu[open] > summary .chev { transform: rotate(180deg); }
+  .hmenu-list { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; min-width: 280px; padding: 5px; border-radius: 12px;
+    background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: 0 12px 32px rgba(0, 0, 0, .45); }
+  .hmenu-list > * { display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none;
+    color: var(--text); font: inherit; font-size: 13px; text-align: left; text-decoration: none; cursor: pointer; }
+  .hmenu-list > *:hover { background: var(--surface-3); }
+  .hmenu-list .i { width: 15px; height: 15px; color: var(--text-2); flex: none; }
+  .hmenu-list small { display: block; font-size: 11.5px; color: var(--muted); }
   /* Selesaikan room: hijau bergaris supaya terlihat tapi tidak menyaingi tombol utama */
   .btn.finish { background: rgba(31, 157, 92, .1); color: #4fd28a; box-shadow: inset 0 0 0 1px rgba(79, 210, 138, .38); font-weight: 600; }
   .btn.finish:hover { background: rgba(31, 157, 92, .2); color: #6be3a0; }
@@ -60,8 +76,7 @@ if (!valid_job_id($id)) {
   .dl-two { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .dl-two .btn { min-width: 0; padding-left: 6px; padding-right: 6px; }
   @media (max-width: 1024px) {
-    .head { grid-template-columns: 168px minmax(0, 1fr); grid-template-areas: "thumb main" "actions actions"; }
-    .head-actions { flex-direction: row; min-width: 0; }
+    .head { grid-template-columns: 150px minmax(0, 1fr); }
   }
   /* Akun pemilik room (dipilih saat membuat clip, hanya ditampilkan di sini) */
   .acc-line { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 2px 10px 2px 3px; border-radius: 999px;
@@ -424,8 +439,8 @@ if (!valid_job_id($id)) {
 
   @media (max-width: 560px) {
     .head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "thumb" "main" "actions"; padding: 14px; gap: 14px; }
-    .head-actions { flex-direction: row; min-width: 0; }
-    .head-actions .btn { flex: 1; }
+    .head-actions { margin: 0 -14px; padding: 12px 14px 0; }
+    .head-actions .sp { display: none; }
     .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   }
 </style>
@@ -716,12 +731,16 @@ function render() {
   const moreBusy = D.more && ACTIVE.includes(D.more.status);
     // Room campaign (footage lokal) tidak punya link YouTube: tambah clip dibuat dari halaman campaign
   const camp = D.analysis?.campaign_id;
-  setHTML($('head-actions'), `${camp ? `<a class="btn" href="campaign.php?id=${camp}" title="Kembali ke campaign untuk menyusun clip lain">${ic('film')} Campaign</a>` : `<button class="btn" data-a="more-open" ${moreBusy || D.analysis?.status !== 'done' ? 'disabled' : ''}
+  // Toolbar: aksi utama di kiri (editor → jadwal → Drive → tambah clip), status room di kanan
+  const driveMenu = done || D.drive_sync ? `<details class="hmenu"><summary class="btn">${ic('upload')} Google Drive<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
+      <div class="hmenu-list">${done ? `<button type="button" data-a="drive-all">${ic('upload')}<span>Kirim semua ke Drive<small>Salin clip yang sudah dirender ke bisaclip/hari-N/</small></span></button>` : ''}
+        ${D.drive_sync ? `<a href="${esc(D.drive_sync.url)}" target="_blank" rel="noopener">${ic('external')}<span>Buka folder Drive<small>Folder experiment di Google Drive</small></span></a>` : ''}</div></details>` : '';
+  setHTML($('head-actions'), `<a class="btn primary" href="editor.php?project=${project.id}&item=${project.items[0]?.iid || ''}">${ic('pencil')} Buka editor</a>
+    ${done ? `<button class="btn" data-a="rpz-all" title="Jadwalkan semua clip yang sudah dirender ke TikTok / Reels / Shorts lewat Repliz">${ic('calendar')} Jadwalkan semua</button>` : ''}
+    ${driveMenu}
+    ${camp ? `<a class="btn ghost" href="campaign.php?id=${camp}" title="Kembali ke campaign untuk menyusun clip lain">${ic('film')} Campaign</a>` : `<button class="btn ghost" data-a="more-open" ${moreBusy || D.analysis?.status !== 'done' ? 'disabled' : ''}
       title="AI mencari momen baru di luar clip yang sudah ada">${ic('plus')} Tambah clip</button>`}
-    <a class="btn primary" href="editor.php?project=${project.id}&item=${project.items[0]?.iid || ''}">${ic('pencil')} Buka editor</a>
-    ${done ? `<button class="btn" data-a="drive-all" title="Salin semua clip yang sudah dirender ke Google Drive (bisaclip/hari-N/)">${ic('upload')} Kirim semua ke Drive</button>` : ''}
-    ${done ? `<button class="btn" data-a="rpz-all" title="Jadwalkan semua clip yang sudah dirender ke TikTok / Reels / Shorts lewat Repliz, satu clip per slot jam upload">${ic('calendar')} Jadwalkan semua</button>` : ''}
-    ${D.drive_sync ? `<a class="btn" href="${esc(D.drive_sync.url)}" target="_blank" rel="noopener" title="Buka folder experiment di Google Drive">${ic('external')} Folder Drive</a>` : ''}
+    <span class="sp"></span>
     ${project.finished
       ? `<button class="btn reopen" data-a="finish" data-done="0" title="Kembalikan room ke daftar aktif di beranda">${ic('refresh')} Aktifkan lagi</button>`
       : `<button class="btn finish" data-a="finish" data-done="1" title="Room dianggap selesai & dipindah ke bagian Room selesai di beranda">${ic('check')} Selesaikan room</button>`}`);
@@ -1368,6 +1387,10 @@ function cardHtml(it, i) {
 
 /* ---------- Aksi kartu ---------- */
 
+// Menu header (Drive): tutup saat klik di luar atau setelah memilih
+document.addEventListener('click', e => {
+  document.querySelectorAll('details.hmenu[open]').forEach(d => { if (!d.contains(e.target) || e.target.closest('.hmenu-list > *')) d.open = false; });
+});
 $('app').addEventListener('click', async e => {
   const b = e.target.closest('[data-a]');
   if (!b) return;
