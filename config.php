@@ -567,3 +567,9 @@ function brand_clean(array $in): ?array
         'tags' => array_slice(array_values(array_unique(array_map(fn($t) => rtrim($t, '.'), $m[0]))), 0, 10),
     ];
 }
+
+// Experiment produksi: biaya Gemini per panggilan & antrian kirim ke Google Drive
+require_once __DIR__ . '/usage_lib.php';
+
+// Jadwal posting ke media sosial lewat Repliz
+require_once __DIR__ . '/repliz_lib.php';

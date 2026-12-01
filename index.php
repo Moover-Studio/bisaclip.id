@@ -495,6 +495,9 @@ ensure_dirs();
   <a class="camp-cta" href="brandkit.php"><span class="ic"><?= icon('gfx') ?></span>
     <span><b>Brand kit tim</b><small>Logo & template headline tim</small></span>
     <?= icon('arrow-right') ?></a>
+  <a class="camp-cta" href="modal.php"><span class="ic"><?= icon('chart') ?></span>
+    <span><b>Modal & produksi</b><small>Clip per hari, modal per clip & kirim ke Drive</small></span>
+    <?= icon('arrow-right') ?></a>
   <a class="camp-cta" href="panduan.php"><span class="ic"><?= icon('book-open') ?></span>
     <span><b>Baru pakai BisaClip?</b><small>Panduan & tips singkat</small></span>
     <?= icon('arrow-right') ?></a>

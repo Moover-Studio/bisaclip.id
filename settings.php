@@ -83,6 +83,7 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys'], true) ? $_GET['tab'] :
   .key .kd a { color: var(--accent-fg); }
   .key .kf { display: flex; gap: 8px; margin-top: 12px; }
   .key .kf .input { flex: 1; min-width: 0; }
+  @media (max-width: 640px) { .key .kf { flex-wrap: wrap; } .key .kf .input { flex-basis: 100%; } }
   .key .pill.ok { background: rgba(79, 210, 138, .14); color: #4fd28a; }
   .key .pill.no { background: rgba(245, 165, 36, .14); color: #f5a524; }
   @media (max-width: 640px) { .act { grid-template-columns: 44px minmax(0, 1fr); } .act .btn.go { grid-column: 1 / -1; } .act details { grid-column: 1 / -1; } }
@@ -132,6 +133,12 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys'], true) ? $_GET['tab'] :
         <div class="kh"><b>ElevenLabs</b><span class="pill" data-st>…</span></div>
         <div class="kd">Opsional, untuk membuat sound effect dengan AI. Ambil di <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener">elevenlabs.io</a></div>
         <div class="kf"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Tempel API key ElevenLabs"><button class="btn primary" data-save>Simpan</button><button class="btn" data-del hidden>Hapus</button></div>
+      </div>
+      <div class="key" data-key="repliz">
+        <div class="kh"><b>Repliz</b><span class="pill" data-st>…</span></div>
+        <div class="kd">Opsional, untuk menjadwalkan clip ke TikTok, Instagram, YouTube &amp; Facebook lewat <a href="https://repliz.com" target="_blank" rel="noopener">repliz.com</a> (paket Premium / Gold).
+          Ambil di Repliz → Settings → Public API → buat Access Key &amp; Secret Key.</div>
+        <div class="kf"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Access Key" data-part="access"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Secret Key" data-part="secret"><button class="btn primary" data-save>Simpan</button><button class="btn" data-del hidden>Hapus</button></div>
       </div>
     </div>
   </section>
@@ -216,14 +223,15 @@ if (TAB === 'keys') {
   document.querySelector('.keys').addEventListener('click', async e => {
     const b = e.target.closest('[data-save],[data-del]'), el = b?.closest('.key');
     if (!b || b.disabled) return;
-    const inp = el.querySelector('input'), del = 'del' in b.dataset;
-    if (del ? !await bcConfirm({ title: 'Hapus API key ini?', text: 'Fitur AI yang memakai key ini berhenti sampai key baru diisi.' }) : !inp.value.trim()) return inp.focus();
+    // Repliz punya dua kolom (Access Key & Secret Key): keduanya wajib, dikirim sebagai "access:secret"
+    const inps = [...el.querySelectorAll('input')], del = 'del' in b.dataset, empty = inps.find(i => !i.value.trim());
+    if (del ? !await bcConfirm({ title: 'Hapus API key ini?', text: 'Fitur yang memakai key ini berhenti sampai key baru diisi.' }) : empty) return empty?.focus();
     const label = b.textContent;
     b.disabled = true;
     b.innerHTML = '<span class="spin"></span>';
     try {
-      await api('keys_save', { name: el.dataset.key, key: del ? '' : inp.value });
-      inp.value = '';
+      await api('keys_save', { name: el.dataset.key, key: del ? '' : inps.map(i => i.value.trim()).join(':') });
+      inps.forEach(i => { i.value = ''; });
       toast(del ? 'API key dihapus' : 'API key valid & disimpan');
       await loadKeys();
     } catch (err) { toast(err.message); }

@@ -932,6 +932,8 @@ function run_analysis(string $id, array $job, string $tmpDir, string $cancelFlag
     ];
     file_put_contents(ANALYSES_DIR . "/$id.json", json_encode($analysis, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     @chmod(ANALYSES_DIR . "/$id.json", 0666);
+    // Catatan produksi permanen (rekap modal & hasil experiment)
+    production_log(['type' => 'link', 'analysis' => $id, 'title' => $analysis['video']['title'], 'url' => $analysis['video']['url'], 'clips' => count($kept)]);
 
     update_job($id, [
         'status' => 'done',

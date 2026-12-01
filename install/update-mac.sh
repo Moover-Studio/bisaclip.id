@@ -94,3 +94,7 @@ if [[ -f brandkit/brandkit.json ]]; then
   /Applications/XAMPP/xamppfiles/bin/php install/merge-brandkit.php "$APP_DIR" \
     || printf '    ! Brand kit belum terpasang dari sini; aplikasi akan memasangnya otomatis saat menu Brand kit / editor dibuka\n'
 fi
+
+# ---------- 5. rclone untuk "Kirim ke Drive" (upload clip langsung ke Google Drive) ----------
+say "Memeriksa rclone (Kirim ke Drive)…"
+bash install/rclone-mac.sh || printf '    ! rclone belum terpasang; jalankan: bash install/rclone-mac.sh\n'

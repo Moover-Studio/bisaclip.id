@@ -99,6 +99,35 @@ if (!valid_job_id($id)) {
   /* Status upload: tombol Done upload, badge & baris tanggal di bagian "Sudah diupload" */
   .btn.done-up { background: var(--ok-soft); color: var(--ok); font-weight: 600; }
   .btn.done-up:hover { background: rgba(31, 157, 92, .28); }
+  .btn.drv.ok { color: var(--ok); }
+  .btn.drv.err { color: #f87171; }
+  /* Jadwal posting Repliz di kartu clip */
+  .rz-box { display: grid; gap: 4px; }
+  .rz-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 8px; border-radius: 8px; background: var(--surface-2); font-size: 11.5px; }
+  .rz-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rz-row b { font-weight: 700; }
+  .rz-acc { color: var(--muted); }
+  .rz-st { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .rz-row.posted .rz-st { color: var(--ok); }
+  .rz-row.error .rz-st { color: #f87171; }
+  .rz-row.process .rz-st, .rz-row.queued .rz-st { color: #8fb8ff; }
+  .rz-x, .rz-a { display: inline-grid; place-items: center; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 0; font: inherit; }
+  .rz-x .i { width: 12px; height: 12px; }
+  .rz-a { color: #8fb8ff; text-decoration: underline; }
+  .rz-x:hover { color: var(--text); }
+  .rz-accs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .rz-acc-opt { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); cursor: pointer; font-size: 13px; min-width: 0; }
+  .rz-acc-opt span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rz-acc-opt:has(input:checked) { border-color: #5B9BFF; background: var(--accent-soft); }
+  .rz-def { display: flex; align-items: center; gap: 7px; margin: 10px 0 2px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
+  .rz-slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
+  .rz-slot { display: grid; gap: 2px; padding: 8px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: center; }
+  .rz-slot small { font-size: 10.5px; font-weight: 500; color: var(--muted); }
+  .rz-slot.on { border-color: #5B9BFF; background: var(--accent-soft); color: var(--accent-fg); }
+  .rz-card textarea { resize: vertical; font-size: 13px; line-height: 1.45; }
+  @media (max-width: 560px) { .rz-accs, .rz-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* Sedang diunggah: isi tombol terisi sesuai persen */
+  .btn.drv.up { opacity: 1; color: var(--text); background: linear-gradient(90deg, rgba(91, 155, 255, .28) var(--p), transparent var(--p)), var(--surface-2); }
   .screen .upl { position: absolute; left: 10px; top: 36px; display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 700;
     line-height: 1.4; color: #fff; padding: 2px 7px; border-radius: 5px; background: var(--ok); pointer-events: none; }
   .screen .upl .i { width: 10px; height: 10px; stroke-width: 3; }
@@ -356,6 +385,8 @@ const FRAMINGS = [
 const framingName = l => (FRAMINGS.find(f => f[0] === l) || [, l])[1];
 
 let capLang = 'id', capBusy = false, autoEnTried = false;
+let drive = {};   // status Kirim ke Drive per job render
+let rpz = {};     // jadwal posting Repliz per job render: [{ id, account, status, at, error, pct }]
 let D = null, project = null, jobs = {}, edited = {}, renders = {}, missing = {}, cleanInfo = null, histIid = null, polling = null, moreSeen = null;
 
 async function load() {
@@ -381,6 +412,13 @@ async function load() {
     }
   }
   missing = D.missing || {};
+  drive = D.drive || {};
+  rpz = D.repliz || {};
+  clearTimeout(window.__rpzT);
+  window.__rpzT = setTimeout(pollRpz, 15000);
+  // Selama ada clip yang sedang diunggah ke Drive: progres tombol diperbarui berkala
+  clearTimeout(window.__driveT);
+  window.__driveT = setTimeout(pollDrive, 4000);
   paintHistBtn();
   if (!$('hist-modal').hidden) renderHistory();
   // Proyek sudah dibuat dari analisa: pakai id proyek di URL supaya tautan editor & beranda konsisten
@@ -551,6 +589,9 @@ function render() {
   setHTML($('head-actions'), `${camp ? `<a class="btn" href="campaign.php?id=${camp}" title="Kembali ke campaign untuk menyusun clip lain">${ic('film')} Campaign</a>` : `<button class="btn" data-a="more-open" ${moreBusy || D.analysis?.status !== 'done' ? 'disabled' : ''}
       title="AI mencari momen baru di luar clip yang sudah ada">${ic('plus')} Tambah clip</button>`}
     <a class="btn primary" href="editor.php?project=${project.id}&item=${project.items[0]?.iid || ''}">${ic('pencil')} Buka editor</a>
+    ${done ? `<button class="btn" data-a="drive-all" title="Salin semua clip yang sudah dirender ke Google Drive (bisaclip/hari-N/)">${ic('upload')} Kirim semua ke Drive</button>` : ''}
+    ${done ? `<button class="btn" data-a="rpz-all" title="Jadwalkan semua clip yang sudah dirender ke TikTok / Reels / Shorts lewat Repliz, satu clip per slot jam upload">${ic('calendar')} Jadwalkan semua</button>` : ''}
+    ${D.drive_sync ? `<a class="btn" href="${esc(D.drive_sync.url)}" target="_blank" rel="noopener" title="Buka folder experiment di Google Drive">${ic('external')} Folder Drive</a>` : ''}
     ${project.finished
       ? `<button class="btn reopen" data-a="finish" data-done="0" title="Kembalikan room ke daftar aktif di beranda">${ic('refresh')} Aktifkan lagi</button>`
       : `<button class="btn finish" data-a="finish" data-done="1" title="Room dianggap selesai & dipindah ke bagian Room selesai di beranda">${ic('check')} Selesaikan room</button>`}`);
@@ -558,6 +599,8 @@ function render() {
   paintLangBar();
   setHTML($('stats'), `${project.finished ? `<span class="pill ok">${ic('check')} Room selesai · ${new Date(project.finished * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</span>` : ''}
     <span class="pill">${project.items.length} clip</span>
+    ${D.drive_sync && !D.drive_sync.ready && Object.keys(drive).length ? `<a class="pill warn" href="modal.php" title="Buka halaman Modal & produksi untuk menghubungkan Google Drive">⚠ Google Drive belum terhubung · hubungkan</a>`
+      : D.drive_sync?.errors && Object.values(drive).some(s => s.error) ? `<span class="pill warn" title="${esc(D.drive_sync.error || '')}">⚠ Ada clip gagal diunggah ke Drive</span>` : ''}
     ${done ? `<span class="pill ok">${done} selesai</span>` : ''}
     ${running ? `<span class="pill warn"><span class="spin" style="width:11px;height:11px"></span> ${running} diproses</span>` : ''}
     ${failed ? `<span class="pill" style="color:var(--err)">${failed} gagal</span>` : ''}
@@ -746,6 +789,152 @@ const dateLabel = s => { const [y, m, d] = s.split('-').map(Number);
 // Render selesai lewat jalur AI upscale 2K (dicatat di keterangan hasil render)
 const upscaled = j => j.status === 'done' && /AI upscale 2K/.test(j.note || '');
 
+// Tombol Kirim ke Drive per clip: status antrian unggah (drive_lib.php drive_status_by_job)
+function driveBtn(it, j) {
+  const s = drive[j.id], ready = D.drive_sync?.ready, at = `data-drv="${j.id}"`;
+  if (s?.pending) return !ready
+    ? `<a class="btn sm ghost drv err" ${at} href="modal.php" title="Hubungkan Google Drive dulu di halaman Modal & produksi">${ic('upload')} Menunggu · hubungkan Drive</a>`
+    : s.pct != null
+      // Sedang diunggah: persen + bar di dalam tombol
+      ? `<button class="btn sm ghost drv up" ${at} disabled title="Sedang diunggah ke Google Drive" style="--p:${s.pct}%">${ic('upload')} Mengunggah ke Drive · ${s.pct}%</button>`
+      : `<button class="btn sm ghost drv" ${at} disabled title="Menunggu giliran diunggah ke Google Drive">${ic('upload')} Antri ke Drive…</button>`;
+  if (s?.error) return `<button class="btn sm ghost drv err" ${at} data-a="drive" data-iid="${it.iid}" data-again="1" title="${esc(s.error)}">${ic('refresh')} Drive gagal · coba lagi</button>`;
+  if (s?.uploaded) return `<button class="btn sm ghost drv ok" ${at} data-a="drive" data-iid="${it.iid}" data-again="1" title="Sudah di Google Drive: ${esc(s.dest)} · klik untuk unggah ulang">${ic('check')} Di Drive</button>`;
+  return `<button class="btn sm ghost drv" ${at} data-a="drive" data-iid="${it.iid}" title="Unggah clip ini ke Google Drive (bisaclip/hari-N/)">${ic('upload')} Kirim ke Drive</button>`;
+}
+// Selama ada clip di antrian Drive: perbarui tombol Drive tiap 4 detik tanpa memuat ulang kartu (video tidak terganggu)
+/* ---------- Jadwal posting lewat Repliz ---------- */
+const RPZ_NAME = { tiktok: 'TikTok', instagram: 'IG Reels', youtube: 'YT Shorts', facebook: 'FB Reels' };
+const rpzWhen = at => new Date(at * 1000).toLocaleString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':');
+// Kotak jadwal di kartu clip: satu baris per akun tujuan (status, waktu tayang, batal / kirim ulang) + tombol jadwalkan
+function rpzBox(it, j) {
+  const list = (rpz[j.id] || []).slice().sort((a, b) => a.at - b.at);
+  const row = t => {
+    const nm = `<b>${RPZ_NAME[t.account.type] || t.account.type}</b> <span class="rz-acc">${esc(t.account.name || '')}</span>`;
+    const st = {
+      queued: t.pct != null ? `Mengunggah ke Repliz ${t.pct}%` : 'Menyiapkan…',
+      scheduled: `📅 ${rpzWhen(t.at)}`, process: 'Sedang tayang…', posted: `✓ Tayang ${t.posted_at ? rpzWhen(t.posted_at) : ''}`,
+      error: 'Gagal',
+    }[t.status] || t.status;
+    const act = t.status === 'error' ? `<button class="rz-a" data-a="rpz-retry" data-t="${t.id}" title="${esc(t.error || '')}">Coba lagi</button>` : '';
+    const x = ['queued', 'scheduled', 'error'].includes(t.status) ? `<button class="rz-x" data-a="rpz-cancel" data-t="${t.id}" title="Batalkan jadwal">${ic('x')}</button>` : '';
+    return `<div class="rz-row ${t.status}" title="${esc(t.error || '')}"><span>${nm}</span><span class="rz-st">${st}${act}${x}</span></div>`;
+  };
+  return `<div class="rz-box" data-rpz="${j.id}">${list.map(row).join('')}
+    <button class="btn sm ghost" data-a="rpz" data-iid="${it.iid}" title="Jadwalkan posting ke TikTok / Reels / Shorts lewat Repliz">${ic('calendar')} ${list.length ? 'Jadwalkan lagi' : 'Jadwalkan posting'}</button></div>`;
+}
+function paintRpz() {
+  document.querySelectorAll('[data-rpz]').forEach(el => {
+    const it = project.items.find(x => x.job_id === el.dataset.rpz);
+    if (it && jobs[it.job_id]) el.outerHTML = rpzBox(it, jobs[it.job_id]);
+  });
+}
+// Status jadwal diperbarui berkala selama ada yang belum selesai (antri / terjadwal / sedang tayang)
+async function pollRpz() {
+  clearTimeout(window.__rpzT);
+  const live = Object.values(rpz).flat().filter(t => ['queued', 'scheduled', 'process'].includes(t.status));
+  if (!project || !live.length) return;
+  if (!document.hidden) {
+    try {
+      const r = await api('repliz_status');
+      for (const k of Object.keys(rpz)) rpz[k] = r.repliz[k] || [];
+      paintRpz();
+      if (r.posted) { toast(`${r.posted} posting sudah tayang · ditandai "Sudah upload"`); return load(); }
+    } catch {}
+  }
+  const uploading = Object.values(rpz).flat().some(t => t.status === 'queued');
+  window.__rpzT = setTimeout(pollRpz, uploading ? 3000 : 30000);
+}
+// Dialog Jadwalkan: satu clip (it) atau semua clip yang belum dijadwalkan (it = null)
+async function openRpz(it) {
+  let info;
+  try { info = await api('repliz_info', null, '&n=8'); } catch (e) { return toast(e.message); }
+  if (!info.key) {
+    if (await bcDialog({ title: 'Hubungkan Repliz dulu', text: 'Isi Access Key & Secret Key Repliz di Pengaturan → API key (Repliz → Settings → Public API).', ok: 'Buka Pengaturan' })) location.href = 'settings.php?tab=keys';
+    return;
+  }
+  if (info.error) return toast(info.error);
+  if (!info.accounts.length) return toast('Belum ada akun TikTok / Instagram / YouTube / Facebook yang terhubung di Repliz.');
+  const targets = info.settings.targets.length ? info.settings.targets : info.accounts.map(a => a.id);
+  const cap = it ? (capLang === 'en' && it.en ? it.en : it) : null;
+  const full = cap ? [cap.title, cap.caption, (cap.hashtags || []).join(' ')].filter(Boolean).join('\n\n') : '';
+  const ytDesc = cap ? [cap.caption, (cap.hashtags || []).join(' ')].filter(Boolean).join('\n\n') : '';
+  const local = ts => { const d = new Date(ts * 1000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+  const todo = it ? 1 : project.items.filter(x => jobs[x.job_id]?.status === 'done' && !(rpz[x.job_id] || []).some(t => t.status !== 'error')).length;
+  if (!it && !todo) return toast('Semua clip yang sudah dirender sudah dijadwalkan.');
+  let m = document.getElementById('rz-modal');
+  m?.remove();
+  m = document.createElement('div');
+  m.id = 'rz-modal';
+  m.className = 'np-modal';
+  m.innerHTML = `<form class="np-card rz-card" role="dialog" aria-modal="true" autocomplete="off">
+    <div class="np-head"><div><h3>${it ? 'Jadwalkan posting' : `Jadwalkan ${todo} clip`}</h3>
+      <p>${it ? esc(cap.title || 'Clip') : 'Satu clip per slot jam upload kosong, berurutan mulai waktu di bawah. Caption memakai judul, caption & hashtag AI tiap clip.'}</p></div>
+      <button type="button" class="np-x" data-close aria-label="Tutup">${ic('x')}</button></div>
+    <div class="np-lbl">Akun tujuan</div>
+    <div class="rz-accs">${info.accounts.map(a => `<label class="rz-acc-opt"><input type="checkbox" value="${a.id}" ${targets.includes(a.id) ? 'checked' : ''}>
+      <b>${RPZ_NAME[a.type] || a.type}</b><span>${esc(a.name || a.username)}</span></label>`).join('')}</div>
+    <label class="chk rz-def"><input type="checkbox" id="rz-def"> Jadikan akun tujuan bawaan</label>
+    <label class="chk rz-def"><input type="checkbox" id="rz-auto" ${info.settings.auto ? 'checked' : ''}> Jadwalkan otomatis setiap clip baru selesai render (ke akun bawaan, slot jam upload kosong berikutnya)</label>
+    <div class="np-lbl">${it ? 'Waktu tayang' : 'Mulai dari'}</div>
+    <div class="rz-slots">${info.slots.slice(0, 4).map((s, i) => `<button type="button" class="rz-slot${i ? '' : ' on'}" data-at="${s.at}">${rpzWhen(s.at)}<small>${esc(s.label)}</small></button>`).join('')}</div>
+    <input class="input" type="datetime-local" id="rz-at" value="${info.slots[0] ? local(info.slots[0].at) : ''}">
+    ${it ? `<div class="np-lbl">Caption <small>(TikTok, Reels)</small></div><textarea class="input" id="rz-desc" rows="6" maxlength="2200">${esc(full)}</textarea>
+      <div class="rz-yt"><div class="np-lbl">Judul YouTube Shorts</div><input class="input" id="rz-yt" maxlength="100" value="${esc(cap.title || '')}"></div>` : ''}
+    <div class="np-foot"><button type="button" class="btn ghost" data-close>Batal</button>
+      <button type="submit" class="btn primary" id="rz-go">${ic('calendar')} Jadwalkan</button></div>
+  </form>`;
+  document.body.appendChild(m);
+  const close = () => { m.classList.remove('show'); setTimeout(() => m.remove(), 200); };
+  const sel = () => [...m.querySelectorAll('.rz-accs input:checked')].map(i => i.value);
+  const ytVis = () => { const y = m.querySelector('.rz-yt'); if (y) y.hidden = !info.accounts.some(a => a.type === 'youtube' && sel().includes(a.id)); };
+  ytVis();
+  m.addEventListener('change', e => { if (e.target.closest('.rz-accs')) ytVis(); if (e.target.id === 'rz-at') m.querySelectorAll('.rz-slot').forEach(b => b.classList.remove('on')); });
+  m.addEventListener('click', e => {
+    if (e.target === m || e.target.closest('[data-close]')) return close();
+    const s = e.target.closest('.rz-slot');
+    if (s) { m.querySelector('#rz-at').value = local(+s.dataset.at); m.querySelectorAll('.rz-slot').forEach(b => b.classList.toggle('on', b === s)); }
+  });
+  m.querySelector('form').addEventListener('submit', async e => {
+    e.preventDefault();
+    const accounts = sel();
+    if (!accounts.length) return toast('Pilih minimal satu akun tujuan.');
+    const at = Math.floor(new Date(m.querySelector('#rz-at').value).getTime() / 1000);
+    if (!at || at < Date.now() / 1000) return toast('Pilih waktu tayang yang belum lewat.');
+    const go = m.querySelector('#rz-go');
+    go.disabled = true; go.innerHTML = '<span class="spin"></span> Menjadwalkan…';
+    try {
+      const auto = m.querySelector('#rz-auto').checked, def = m.querySelector('#rz-def').checked;
+      // Otomatis butuh akun bawaan: kalau belum ada, akun yang dipilih sekarang dijadikan bawaan
+      if (def || auto !== info.settings.auto || (auto && !info.settings.targets.length))
+        await api('repliz_settings', { settings: { ...info.settings, auto, targets: def || !info.settings.targets.length ? accounts : info.settings.targets } });
+      const texts = it ? { [it.job_id]: { description: m.querySelector('#rz-desc').value.trim(), title: m.querySelector('#rz-yt').value.trim(), yt_description: ytDesc } } : {};
+      const r = await api('repliz_schedule', it ? { jobs: [it.job_id], project: project.id, accounts, at, texts } : { project: project.id, accounts, at });
+      Object.assign(rpz, r.repliz || {});
+      close(); paintRpz(); pollRpz();
+      toast(it ? `Dijadwalkan ke ${accounts.length} akun · ${rpzWhen(r.plan[0].at)}` : `${r.plan.length} clip dijadwalkan ke ${accounts.length} akun, mulai ${rpzWhen(r.plan[0].at)}`);
+    } catch (err) { toast(err.message); go.disabled = false; go.innerHTML = `${ic('calendar')} Jadwalkan`; }
+  });
+  m.hidden = false;
+  requestAnimationFrame(() => m.classList.add('show'));
+}
+async function pollDrive() {
+  clearTimeout(window.__driveT);
+  if (!project || !D.drive_sync?.ready || !Object.values(drive).some(s => s.pending)) return;
+  if (!document.hidden) {
+    try {
+      const r = await api('drive_status');
+      D.drive_sync = r.sync;
+      for (const [jid, st] of Object.entries(r.jobs || {})) if (jid in drive || jobs[jid]) drive[jid] = st;
+      document.querySelectorAll('[data-drv]').forEach(el => {
+        const it = project.items.find(x => x.job_id === el.dataset.drv);
+        if (it && jobs[it.job_id]) el.outerHTML = driveBtn(it, jobs[it.job_id]);
+      });
+    } catch {}
+  }
+  window.__driveT = setTimeout(pollDrive, 4000);
+}
+
 function cardHtml(it, i) {
   const j = itemState(it);
   const thumb = `api.php?action=frame&id=${project.analysis_id}&t=${Math.round((it.start + it.end) / 2 * 10) / 10}`;
@@ -787,6 +976,8 @@ function cardHtml(it, i) {
           ? `<div class="dl-two"><a class="btn sm ${it.uploaded ? 'ghost' : 'primary'}" href="downloads/${encodeURIComponent(j.file_music)}" download title="Dengan musik · ${fmtSize(j.size_music)}">${ic('music')} Musik</a>
               <a class="btn sm ${it.uploaded ? 'ghost' : 'primary'}" href="downloads/${encodeURIComponent(j.file)}" download title="Tanpa musik · ${fmtSize(j.size)}">${ic('volume')} Tanpa musik</a></div>`
           : `<a class="btn sm ${it.uploaded ? 'ghost' : 'primary'}" href="downloads/${encodeURIComponent(j.file)}" download>${ic('download')} Download</a>`) : ''}
+        ${j.status === 'done' && !missing[it.iid] ? driveBtn(it, j) : ''}
+        ${j.status === 'done' && !missing[it.iid] ? rpzBox(it, j) : ''}
         ${j.status === 'done' && !it.uploaded ? `<button class="btn sm done-up" data-a="upload" data-iid="${it.iid}" title="Tandai clip ini sudah diupload hari ini">${ic('check')} Sudah upload</button>` : ''}
         <div class="cp-row"><button class="btn sm ghost" data-a="copy-title" data-iid="${it.iid}" title="Salin judul${capLang === 'en' ? ' (English)' : ''}">${ic('copy')} Judul</button>
           <button class="btn sm ghost" data-a="caption" data-iid="${it.iid}" title="Salin caption + hashtag${capLang === 'en' ? ' (English)' : ''}">${ic('caption')} Caption</button></div>
@@ -817,6 +1008,25 @@ $('app').addEventListener('click', async e => {
       return load();
     }
     if (b.dataset.a === 'slim-open') return openSlim();
+    if (b.dataset.a === 'rpz' || b.dataset.a === 'rpz-all') return openRpz(b.dataset.a === 'rpz' ? project.items.find(x => x.iid === b.dataset.iid) : null);
+    if (b.dataset.a === 'rpz-cancel') {
+      if (!await bcConfirm({ title: 'Batalkan jadwal ini?', text: 'Posting tidak akan tayang di akun itu. Clip tetap ada di BisaClip.', ok: 'Batalkan jadwal' })) return;
+      b.disabled = true;
+      const r = await api('repliz_cancel', { ticket: b.dataset.t });
+      rpz = r.repliz || {}; paintRpz(); return toast('Jadwal dibatalkan');
+    }
+    if (b.dataset.a === 'rpz-retry') { b.disabled = true; const r = await api('repliz_retry', { ticket: b.dataset.t }); rpz = r.repliz || {}; paintRpz(); return toast('Dikirim ulang ke Repliz'); }
+    if (b.dataset.a === 'drive' || b.dataset.a === 'drive-all') {
+      b.disabled = true;
+      const one = b.dataset.a === 'drive' ? project.items.find(x => x.iid === b.dataset.iid) : null;
+      const r = await api('drive_send', one ? { jobs: [one.job_id], again: b.dataset.again === '1' } : { project: project.id });
+      Object.assign(drive, r.drive_status || {});
+      toast(!r.ready ? 'Masuk antrian. Hubungkan Google Drive dulu di halaman Modal & produksi, lalu clip terunggah otomatis.'
+        : r.queued ? `${r.queued} file sedang diunggah ke Google Drive (bisaclip/hari-N)` : 'Semua clip sudah ada di Drive.');
+      render();
+      pollDrive();   // progres unggah diperbarui berkala
+      return;
+    }
     if (b.dataset.a === 'more-cancel') { b.disabled = true; await api('cancel', { id: D.more.id }); return load(); }
     const it = project.items.find(x => x.iid === b.dataset.iid);
     if (b.dataset.a === 'caption') { const c = tx(it); return copyText((c.caption + '\n\n' + (c.hashtags || []).join(' ')).trim(), capLang === 'en' && it.en ? 'English caption copied' : 'Caption disalin'); }

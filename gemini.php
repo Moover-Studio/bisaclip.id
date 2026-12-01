@@ -101,6 +101,10 @@ function gemini_http(string $method, string $url, array $headers, ?string $body,
     if ($res === false) {
         throw new RuntimeException('Koneksi ke layanan AI gagal. Periksa internet lalu coba lagi.');
     }
+    // Catat token & biaya setiap jawaban yang berhasil (modal per link / per clip, lihat usage_lib.php)
+    if ($code === 200 && str_contains($url, ':generateContent') && function_exists('usage_log_gemini')) {
+        usage_log_gemini($url, json_decode((string) $res, true));
+    }
     return [$code, (string) $res, $respHeaders];
 }
 

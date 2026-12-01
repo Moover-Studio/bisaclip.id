@@ -1,0 +1,498 @@
+<?php
+// Jadwalkan clip ke media sosial lewat Repliz (repliz.com, Public API — paket Premium+ untuk Schedule, Storage = add-on).
+// Dimuat oleh config.php.
+//
+// Alur satu clip:
+//   1. Antri: storage/repliz/queue/<id>.json per (job render, akun tujuan) — status queued.
+//   2. Pengirim latar (tools/repliz_send.php): file clip diunggah SEKALI per job ke Repliz Storage (init → PUT ke URL presigned →
+//      complete; hasil di storage/repliz/files/<job>.json), lalu satu jadwal dibuat per akun → status scheduled (+ scheduleId).
+//   3. Sinkron status (repliz_sync(), dipanggil Studio / halaman Modal): status jadwal dari Repliz — pending / process / success / error.
+//      success = sudah tayang → clip ditandai "Sudah upload" (tanggal tayang) & dicatat sebagai clip dipakai di catatan produksi.
+// Waktu tayang bawaan: slot jam upload kosong berikutnya dari Kalender upload (repliz_next_slot()).
+
+const REPLIZ_BASE = 'https://api.repliz.com';
+const REPLIZ_DIR = STORAGE_DIR . '/repliz';
+const REPLIZ_QUEUE = REPLIZ_DIR . '/queue';
+const REPLIZ_KEY_FILE = STORAGE_DIR . '/repliz.key';
+const REPLIZ_TYPES = ['tiktok', 'instagram', 'youtube', 'facebook'];   // platform video yang dipakai BisaClip
+
+/* ---------------- Kunci & HTTP ---------------- */
+
+/** Access Key & Secret Key Repliz (Settings → Public API di repliz.com). null = belum diisi. */
+function repliz_key(): ?array
+{
+    $k = json_decode((string) @file_get_contents(REPLIZ_KEY_FILE), true);
+    return !empty($k['access']) && !empty($k['secret']) ? $k : null;
+}
+
+function repliz_key_save(string $access, string $secret): void
+{
+    $access = trim($access);
+    $secret = trim($secret);
+    if ($access === '' && $secret === '') {
+        @unlink(REPLIZ_KEY_FILE);
+        return;
+    }
+    if (!preg_match('/^[\w.\-]{6,200}$/', $access) || !preg_match('/^[\w.\-]{6,300}$/', $secret)) {
+        throw new RuntimeException('Access Key / Secret Key Repliz tidak valid.');
+    }
+    file_put_contents(REPLIZ_KEY_FILE, json_encode(['access' => $access, 'secret' => $secret]));
+    @chmod(REPLIZ_KEY_FILE, 0600);
+}
+
+/**
+ * Panggil Public API Repliz. Hasil: [kode HTTP, data JSON|null]. Error jaringan → RuntimeException (NET_ERROR_MSG).
+ */
+function repliz_http(string $method, string $path, ?array $body = null, int $timeout = 30): array
+{
+    $k = repliz_key();
+    if (!$k) {
+        throw new RuntimeException('API key Repliz belum diisi. Buka Pengaturan → API key.');
+    }
+    $ch = curl_init(REPLIZ_BASE . $path);
+    curl_setopt_array($ch, [
+        CURLOPT_CUSTOMREQUEST => $method,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => $timeout,
+        CURLOPT_CONNECTTIMEOUT => 15,
+        CURLOPT_HTTPHEADER => array_merge(['Authorization: Basic ' . base64_encode($k['access'] . ':' . $k['secret']), 'Accept: application/json'],
+            $body !== null ? ['Content-Type: application/json'] : []),
+    ]);
+    if ($body !== null) {
+        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    }
+    $res = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    if ($res === false) {
+        throw new RuntimeException(function_exists('is_net_error') && is_net_error($err) ? NET_ERROR_MSG : 'Repliz tidak bisa dihubungi: ' . $err);
+    }
+    return [$code, json_decode((string) $res, true)];
+}
+
+/** Pesan error Repliz yang mudah dipahami. */
+function repliz_error_text(int $code, $data): string
+{
+    $msg = is_array($data) ? (string) ($data['message'] ?? '') : '';
+    return match (true) {
+        $code === 401 => 'API key Repliz salah atau sudah dicabut. Periksa di Pengaturan → API key.',
+        $code === 402 => 'Penyimpanan Repliz kosong / penuh. Beli add-on Storage di repliz.com (Rp 39.000 per 5 GB), lalu klik Coba lagi.',
+        $code === 403 => 'Paket Repliz tidak mencakup fitur ini (jadwal posting butuh Premium / Gold).',
+        default => 'Repliz: ' . ($msg ?: "error $code"),
+    };
+}
+
+function repliz_write_json(string $path, array $data): void
+{
+    @mkdir(dirname($path), 0777, true);
+    $tmp = $path . '.tmp' . getmypid();
+    file_put_contents($tmp, json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+    @chmod($tmp, 0666);
+    rename($tmp, $path);
+}
+
+/* ---------------- Akun & pengaturan ---------------- */
+
+/** Akun Repliz yang terhubung (hanya platform video BisaClip), di-cache 10 menit. $fresh = ambil ulang. */
+function repliz_accounts(bool $fresh = false): array
+{
+    $cache = REPLIZ_DIR . '/accounts.json';
+    $c = json_decode((string) @file_get_contents($cache), true);
+    if (!$fresh && is_array($c) && ($c['at'] ?? 0) > time() - 600) {
+        return $c['list'];
+    }
+    $q = 'page=1&limit=100&status=connected&' . implode('&', array_map(fn($t) => 'types[]=' . $t, REPLIZ_TYPES));
+    [$code, $d] = repliz_http('GET', '/public/account?' . $q);
+    if ($code < 200 || $code >= 300) {
+        throw new RuntimeException(repliz_error_text($code, $d));
+    }
+    $list = array_map(fn($a) => ['id' => (string) $a['_id'], 'type' => (string) $a['type'], 'name' => (string) ($a['name'] ?? ''),
+        'username' => (string) ($a['username'] ?? ''), 'picture' => (string) ($a['picture'] ?? '')], (array) ($d['docs'] ?? []));
+    repliz_write_json($cache, ['at' => time(), 'list' => $list]);
+    return $list;
+}
+
+/** Pengaturan: akun tujuan bawaan (id), jadwalkan otomatis setelah render, privasi YouTube, label konten AI. */
+function repliz_settings(?array $set = null): array
+{
+    $f = REPLIZ_DIR . '/settings.json';
+    $cur = (json_decode((string) @file_get_contents($f), true) ?: []) + ['targets' => [], 'auto' => false, 'yt_privacy' => 'public', 'ai_label' => false];
+    if ($set !== null) {
+        $cur = [
+            'targets' => array_values(array_unique(array_filter(array_map('strval', (array) ($set['targets'] ?? $cur['targets'])), fn($id) => preg_match('/^[a-f0-9]{24}$/', $id)))),
+            'auto' => !empty($set['auto'] ?? $cur['auto']),
+            'yt_privacy' => in_array($set['yt_privacy'] ?? $cur['yt_privacy'], ['public', 'unlisted', 'private'], true) ? ($set['yt_privacy'] ?? $cur['yt_privacy']) : 'public',
+            'ai_label' => !empty($set['ai_label'] ?? $cur['ai_label']),
+        ];
+        repliz_write_json($f, $cur);
+    }
+    return $cur;
+}
+
+/* ---------------- Antrian ---------------- */
+
+function repliz_tickets(): array
+{
+    $out = [];
+    foreach (glob(REPLIZ_QUEUE . '/*.json') ?: [] as $f) {
+        if (is_array($t = json_decode((string) @file_get_contents($f), true))) {
+            $out[$t['id']] = $t;
+        }
+    }
+    return $out;
+}
+
+function repliz_ticket_path(string $id): string
+{
+    return REPLIZ_QUEUE . '/' . preg_replace('/[^a-f0-9]/', '', $id) . '.json';
+}
+
+/** Teks posting: judul + caption + hashtag (YouTube: judul jadi judul video, deskripsi = caption + hashtag). */
+function repliz_caption(array $item, string $lang = 'id'): array
+{
+    $src = $lang === 'en' && !empty($item['en']) ? (array) $item['en'] + $item : $item;
+    $title = trim((string) ($src['title'] ?? ''));
+    $caption = trim((string) ($src['caption'] ?? ''));
+    $tags = trim(implode(' ', array_map(fn($h) => '#' . ltrim((string) $h, '#'), (array) ($src['hashtags'] ?? []))));
+    return ['title' => mb_substr($title, 0, 100), 'caption' => trim($caption . ($tags !== '' ? "\n\n" . $tags : '')),
+        'full' => trim(($title !== '' ? $title . "\n\n" : '') . $caption . ($tags !== '' ? "\n\n" . $tags : ''))];
+}
+
+/**
+ * Antrikan satu clip (job render) ke beberapa akun pada waktu $at (timestamp). $text = ['title', 'description'] (opsional:
+ * bawaan dari repliz_caption). Satu tiket per akun; tiket yang sama (job + akun) yang belum tayang diganti.
+ * Hasil: jumlah tiket dibuat.
+ */
+function repliz_enqueue(array $job, array $item, array $accounts, int $at, ?array $text = null): int
+{
+    if (($job['status'] ?? '') !== 'done' || empty($job['file']) || !is_file(DOWNLOAD_DIR . '/' . $job['file'])) {
+        throw new RuntimeException('Clip belum selesai dirender atau file-nya sudah dihapus.');
+    }
+    $cap = repliz_caption($item);
+    $n = 0;
+    foreach ($accounts as $a) {
+        $id = substr(sha1($job['id'] . '|' . $a['id'] . '|' . $at), 0, 16);
+        // Jadwal lama clip ini ke akun yang sama yang belum dikirim: ganti dengan yang baru
+        foreach (repliz_tickets() as $old) {
+            if ($old['job'] === $job['id'] && $old['account']['id'] === $a['id'] && in_array($old['status'], ['queued', 'error'], true)) {
+                @unlink(repliz_ticket_path($old['id']));
+            }
+        }
+        $isYt = $a['type'] === 'youtube';
+        repliz_write_json(repliz_ticket_path($id), [
+            'id' => $id, 'job' => (string) $job['id'], 'project' => (string) ($job['project_id'] ?? ''), 'item' => (string) ($item['iid'] ?? ''),
+            'account' => ['id' => $a['id'], 'type' => $a['type'], 'name' => $a['name'] ?: $a['username']],
+            'at' => $at,
+            'title' => $isYt ? ($text['title'] ?? $cap['title']) : '',
+            'description' => $isYt ? ($text['yt_description'] ?? $cap['caption']) : ($text['description'] ?? $cap['full']),
+            'status' => 'queued', 'queued_at' => time(),
+        ]);
+        $n++;
+    }
+    repliz_spawn_sender();
+    return $n;
+}
+
+function repliz_spawn_sender(): void
+{
+    if (repliz_key()) {
+        exec(escapeshellarg(PHP_CLI) . ' ' . escapeshellarg(APP_DIR . '/tools/repliz_send.php')
+            . ' < /dev/null >> ' . escapeshellarg(REPLIZ_DIR . '/send.log') . ' 2>&1 &');
+    }
+}
+
+/* ---------------- Unggah file & buat jadwal (dipakai tools/repliz_send.php) ---------------- */
+
+/** Unggah satu file ke Repliz Storage (init → PUT ke URL presigned → complete). Hasil: [id file, URL publik]. */
+function repliz_put_file(string $path, string $filename, string $mime, ?callable $onProgress = null): array
+{
+    $size = (int) filesize($path);
+    [$code, $init] = repliz_http('POST', '/public/storage/file/init', ['filename' => $filename, 'size' => $size, 'mimetype' => $mime]);
+    if (($code < 200 || $code >= 300) || empty($init['upload'])) {
+        throw new RuntimeException(repliz_error_text($code, $init));
+    }
+    $fh = fopen($path, 'rb');
+    $ch = curl_init($init['upload']);
+    curl_setopt_array($ch, [
+        CURLOPT_PUT => true, CURLOPT_INFILE => $fh, CURLOPT_INFILESIZE => $size, CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_HTTPHEADER => ['Content-Type: ' . $mime], CURLOPT_TIMEOUT => 3600, CURLOPT_CONNECTTIMEOUT => 20,
+        CURLOPT_NOPROGRESS => false,
+        CURLOPT_XFERINFOFUNCTION => function ($ch, $dlT, $dl, $ulT, $ul) use ($onProgress, $size) {
+            static $last = 0;
+            if ($onProgress && $size > 0 && microtime(true) - $last >= 1) {
+                $last = microtime(true);
+                $onProgress((int) floor($ul / $size * 100));
+            }
+            return 0;
+        },
+    ]);
+    $res = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    fclose($fh);
+    if ($res === false || $code < 200 || $code >= 300) {
+        // Sesi unggah yang gagal dibuang supaya tidak memakan kuota penyimpanan
+        try { repliz_http('DELETE', '/public/storage/file/' . rawurlencode($init['id']), null, 15); } catch (Throwable) {}
+        throw new RuntimeException($res === false && function_exists('is_net_error') && is_net_error($err) ? NET_ERROR_MSG
+            : 'Upload ke Repliz gagal' . ($err ? ": $err" : " (HTTP $code)"));
+    }
+    [$code, $d] = repliz_http('POST', '/public/storage/file/' . rawurlencode($init['id']) . '/complete');
+    if ($code >= 300) {
+        throw new RuntimeException(repliz_error_text($code, $d));
+    }
+    return [(string) $init['id'], (string) $init['url']];
+}
+
+/**
+ * Unggah file clip ke Repliz Storage sekali per job (dipakai ulang untuk semua akun). Hasil: URL publik file.
+ * $onProgress(persen) selama unggah.
+ */
+function repliz_upload_file(string $jobId, string $path, ?callable $onProgress = null): string
+{
+    $cacheF = REPLIZ_DIR . "/files/$jobId.json";
+    $c = json_decode((string) @file_get_contents($cacheF), true);
+    if (!empty($c['url']) && ($c['size'] ?? 0) === filesize($path)) {
+        return $c['url'];
+    }
+    $name = preg_replace('/[^\w.\- ]+/u', '', pathinfo($path, PATHINFO_FILENAME));
+    $name = trim(mb_substr(preg_replace('/\s+/', '-', $name), 0, 80), '-') ?: 'clip';
+    [$id, $url] = repliz_put_file($path, "$name.mp4", 'video/mp4', $onProgress);
+    repliz_write_json($cacheF, ['id' => $id, 'url' => $url, 'size' => (int) filesize($path), 'at' => time()] + array_intersect_key((array) $c, ['thumb_id' => 1, 'thumb' => 1]));
+    return $url;
+}
+
+/**
+ * Thumbnail clip (gambar sampul untuk pratinjau di Repliz, dan untuk WhatsApp / Telegram / Pinterest): frame detik ke-1,5
+ * (hook & subtitle sudah tampil), 720 px, diunggah sekali per job. Hasil: URL, atau '' kalau gagal (jadwal tetap jalan).
+ */
+function repliz_upload_thumb(string $jobId, string $videoPath): string
+{
+    $cacheF = REPLIZ_DIR . "/files/$jobId.json";
+    $c = json_decode((string) @file_get_contents($cacheF), true) ?: [];
+    if (!empty($c['thumb'])) {
+        return $c['thumb'];
+    }
+    @mkdir(TMP_DIR, 0777, true);
+    $jpg = TMP_DIR . "/rz-thumb-$jobId.jpg";
+    exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -ss 1.5 -i ' . escapeshellarg($videoPath)
+        . " -frames:v 1 -vf 'scale=720:-2' -q:v 3 " . escapeshellarg($jpg) . ' 2>&1', $o, $code);
+    if ($code !== 0 || !is_file($jpg) || filesize($jpg) < 1000) {
+        return '';
+    }
+    try {
+        [$id, $url] = repliz_put_file($jpg, "thumb-$jobId.jpg", 'image/jpeg');
+    } catch (Throwable) {
+        return '';
+    } finally {
+        @unlink($jpg);
+    }
+    $c = json_decode((string) @file_get_contents($cacheF), true) ?: [];
+    repliz_write_json($cacheF, ['thumb_id' => $id, 'thumb' => $url] + $c);
+    return $url;
+}
+
+/** Isi jadwal Repliz untuk satu tiket (sama untuk buat & ubah jadwal). */
+function repliz_schedule_body(array $t, string $url, string $thumb = ''): array
+{
+    $s = repliz_settings();
+    $type = $t['account']['type'];
+    return [
+        'title' => $type === 'youtube' ? mb_substr($t['title'] ?: 'Clip', 0, 100) : '',
+        'description' => $t['description'],
+        // Instagram & Facebook: Reel; TikTok & YouTube: video (YouTube vertikal ≤ 3 menit otomatis jadi Shorts)
+        'type' => in_array($type, ['instagram', 'facebook'], true) ? 'reel' : 'video',
+        // thumbnail = pratinjau di Repliz; customThumbnail false = platform tetap memilih sampulnya sendiri
+        'medias' => [['type' => 'video', 'url' => $url, 'thumbnail' => $thumb, 'customThumbnail' => false, 'alt' => '']],
+        'additionalInfo' => array_filter([
+            'isAiGenerated' => $s['ai_label'],
+            'isShareToFeed' => $type === 'instagram' ? true : null,
+            'privacy' => $type === 'youtube' ? $s['yt_privacy'] : null,
+            'tags' => $type === 'youtube' ? array_slice(array_values(array_filter(array_map(fn($w) => ltrim($w, '#'),
+                preg_split('/\s+/', (string) (preg_match_all('/#[\p{L}\p{N}_]+/u', $t['description'], $m) ? implode(' ', $m[0]) : ''))))), 0, 15) : null,
+        ], fn($v) => $v !== null),
+        'replies' => [],
+        'topic' => '',
+        'scheduleAt' => gmdate('Y-m-d\TH:i:s.000\Z', max(time() + 60, (int) $t['at'])),
+    ];
+}
+
+/** Buat jadwal untuk satu tiket (file sudah di Repliz). Hasil: scheduleId. */
+function repliz_create_schedule(array $t, string $url, string $thumb = ''): string
+{
+    [$code, $d] = repliz_http('POST', '/public/schedule', repliz_schedule_body($t, $url, $thumb) + ['accountId' => $t['account']['id']]);
+    if (($code < 200 || $code >= 300) || empty($d['scheduleId'])) {
+        throw new RuntimeException(repliz_error_text($code, $d));
+    }
+    return (string) $d['scheduleId'];
+}
+
+/** Ubah jadwal yang sudah ada (mis. menambahkan thumbnail). */
+function repliz_update_schedule(array $t, string $url, string $thumb = ''): void
+{
+    [$code, $d] = repliz_http('PUT', '/public/schedule/' . rawurlencode($t['schedule_id']), repliz_schedule_body($t, $url, $thumb));
+    if ($code < 200 || $code >= 300) {
+        throw new RuntimeException(repliz_error_text($code, $d));
+    }
+}
+
+/* ---------------- Status ---------------- */
+
+/** Status jadwal per job render: job id => [ [akun, status, at, error, pct] ... ] untuk tampilan Studio & Rekap. */
+function repliz_status_by_job(): array
+{
+    $out = [];
+    $run = json_decode((string) @file_get_contents(REPLIZ_DIR . '/run.json'), true) ?: [];
+    foreach (repliz_tickets() as $t) {
+        $out[$t['job']][] = ['id' => $t['id'], 'account' => $t['account'], 'status' => $t['status'], 'at' => (int) $t['at'],
+            'error' => $t['error'] ?? null, 'posted_at' => $t['posted_at'] ?? null, 'url' => $t['post_url'] ?? null,
+            'pct' => ($run['job'] ?? '') === $t['job'] && !empty($run['running']) ? (int) ($run['pct'] ?? 0) : null];
+    }
+    return $out;
+}
+
+/* ---------------- Slot jam upload (sama dengan Kalender upload, assets/common.js UPLOAD_SLOTS "general") ---------------- */
+
+/** Slot jam upload satu tanggal (WIB): [[jam 'HH:MM', nama slot]]. Hari libur = tanda manual / libur nasional / akhir pekan. */
+function repliz_day_slots(string $date): array
+{
+    require_once APP_DIR . '/holidays.php';
+    static $hol = null, $ovr = null;
+    $hol ??= id_holidays();
+    $ovr ??= day_overrides();
+    $dow = (int) (new DateTime($date, new DateTimeZone(APP_TZ)))->format('w');
+    $libur = ($ovr[$date] ?? '') === 'libur' ? true : (($ovr[$date] ?? '') === 'kerja' ? false : (isset($hol[$date]) || $dow === 0 || $dow === 6));
+    if ($libur) {
+        return [['09:00', 'Pagi santai'], ['19:30', 'Prime time']];
+    }
+    // Jumat siang banyak penonton pria sedang Jumatan: slot siang digeser ke 13.30
+    return [['07:00', 'Pagi'], $dow === 5 ? ['13:30', 'Setelah Jumatan'] : ['12:00', 'Istirahat siang'], ['19:30', 'Prime time']];
+}
+
+/**
+ * $n slot jam upload berikutnya yang masih kosong (belum dipakai jadwal BisaClip ke akun-akun $accountIds), mulai ≥ 15 menit lagi.
+ * Hasil: [['at' => timestamp, 'label' => 'Prime time', 'date' => 'YYYY-MM-DD', 'time' => '19:30']].
+ */
+function repliz_next_slots(int $n, array $accountIds = [], ?int $after = null): array
+{
+    $taken = [];
+    foreach (repliz_tickets() as $t) {
+        if (!$accountIds || in_array($t['account']['id'], $accountIds, true)) {
+            $taken[(int) $t['at']] = true;
+        }
+    }
+    $tz = new DateTimeZone(APP_TZ);
+    $min = max(time() + 900, (int) $after);
+    $out = [];
+    $d = new DateTime('today', $tz);
+    for ($i = 0; $i < 60 && count($out) < $n; $i++, $d->modify('+1 day')) {
+        $date = $d->format('Y-m-d');
+        foreach (repliz_day_slots($date) as [$time, $label]) {
+            $ts = (new DateTime("$date $time:00", $tz))->getTimestamp();
+            if ($ts >= $min && !isset($taken[$ts]) && count($out) < $n) {
+                $out[] = ['at' => $ts, 'label' => $label, 'date' => $date, 'time' => $time];
+            }
+        }
+    }
+    return $out;
+}
+
+/**
+ * Perbarui status jadwal dari Repliz (paling sering tiap 2 menit per tiket, maks. 20 tiket sekali jalan).
+ * scheduled → process (sedang dipublikasikan) → posted (tayang) / error. Hasil: tiket yang baru tayang (untuk ditandai "Sudah upload").
+ */
+function repliz_sync(): array
+{
+    if (!repliz_key()) {
+        return [];
+    }
+    $posted = [];
+    $n = 0;
+    foreach (repliz_tickets() as $t) {
+        if (!in_array($t['status'], ['scheduled', 'process'], true) || empty($t['schedule_id']) || $n >= 20) {
+            continue;
+        }
+        // Belum waktunya tayang: tidak perlu dicek
+        if ($t['status'] === 'scheduled' && $t['at'] > time() + 60) {
+            continue;
+        }
+        if (($t['checked_at'] ?? 0) > time() - 120) {
+            continue;
+        }
+        $n++;
+        try {
+            [$code, $d] = repliz_http('GET', '/public/schedule/' . rawurlencode($t['schedule_id']), null, 15);
+        } catch (Throwable) {
+            break;   // internet putus: coba lagi nanti
+        }
+        $t['checked_at'] = time();
+        if ($code === 404) {
+            $t = ['status' => 'error', 'error' => 'Jadwal dihapus di Repliz.'] + $t;
+        } elseif ($code >= 200 && $code < 300) {
+            $st = (string) ($d['status'] ?? '');
+            if ($st === 'success') {
+                $t = ['status' => 'posted', 'posted_at' => strtotime((string) ($d['updatedAt'] ?? '')) ?: time(), 'post_id' => (string) ($d['postId'] ?? '')] + $t;
+                $posted[] = $t;
+            } elseif ($st === 'error') {
+                $t = ['status' => 'error', 'error' => 'Gagal tayang: ' . ((string) ($d['errorMessage'] ?? '') ?: 'ditolak platform')] + $t;
+            } elseif ($st === 'process') {
+                $t['status'] = 'process';
+            }
+        }
+        repliz_write_json(repliz_ticket_path($t['id']), $t);
+    }
+    repliz_cleanup_files();
+    return $posted;
+}
+
+/**
+ * Hemat penyimpanan Repliz (add-on berbayar): file clip dihapus dari Repliz Storage setelah semua jadwalnya selesai
+ * (tayang / gagal, tidak ada yang masih antri / terjadwal / sedang tayang). Postingan yang sudah tayang tidak terpengaruh.
+ * Kalau clip dijadwalkan lagi nanti, file diunggah ulang otomatis.
+ */
+function repliz_cleanup_files(): void
+{
+    $byJob = [];
+    foreach (repliz_tickets() as $t) {
+        $byJob[$t['job']][] = $t['status'];
+    }
+    foreach (glob(REPLIZ_DIR . '/files/*.json') ?: [] as $f) {
+        $jid = basename($f, '.json');
+        $st = $byJob[$jid] ?? [];
+        if (!in_array('posted', $st, true) || array_intersect($st, ['queued', 'scheduled', 'process'])) {
+            continue;
+        }
+        $c = json_decode((string) @file_get_contents($f), true);
+        try {
+            [$code] = !empty($c['id']) ? repliz_http('DELETE', '/public/storage/file/' . rawurlencode($c['id']), null, 15) : [204];
+            if (!empty($c['thumb_id'])) {
+                repliz_http('DELETE', '/public/storage/file/' . rawurlencode($c['thumb_id']), null, 15);   // thumbnail juga
+            }
+        } catch (Throwable) {
+            return;   // internet putus: coba lagi nanti
+        }
+        if ($code < 300 || $code === 404) {
+            @unlink($f);
+        }
+    }
+}
+
+/** Batalkan satu jadwal (hapus di Repliz kalau sudah terkirim) & hapus tiketnya. */
+function repliz_cancel(string $ticketId): void
+{
+    $t = repliz_tickets()[$ticketId] ?? null;
+    if (!$t) {
+        return;
+    }
+    if (in_array($t['status'], ['posted', 'process'], true)) {
+        throw new RuntimeException('Sudah / sedang tayang, tidak bisa dibatalkan dari sini.');
+    }
+    if (!empty($t['schedule_id'])) {
+        [$code, $d] = repliz_http('DELETE', '/public/schedule/' . rawurlencode($t['schedule_id']));
+        if ($code >= 300 && $code !== 404) {
+            throw new RuntimeException(repliz_error_text($code, $d));
+        }
+    }
+    @unlink(repliz_ticket_path($ticketId));
+}

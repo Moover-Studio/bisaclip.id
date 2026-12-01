@@ -21,6 +21,11 @@ if (!valid_job_id($id) || !($job = read_job($id))) {
 $tmpDir = TMP_DIR . '/' . $id;
 $cancelFlag = JOBS_DIR . "/$id.cancel";
 
+// Konteks biaya Gemini untuk job ini (modal per link podcast & per clip). Job analisa = id analisanya sendiri.
+usage_ctx(['flow' => (string) ($job['kind'] ?? '') ?: (string) ($job['mode'] ?? 'job'), 'job' => $id,
+    'analysis' => ($job['kind'] ?? '') === 'analyze' ? $id : (string) ($job['analysis_id'] ?? ''),
+    'project' => (string) ($job['project_id'] ?? ''), 'item' => (string) ($job['item_id'] ?? '')]);
+
 class Cancelled extends Exception {}
 
 /**

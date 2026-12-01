@@ -1,0 +1,440 @@
+<?php
+// Modal & produksi (experiment): ringkasan kuantiti & modal, rekap setiap clip (hari, podcast, modal, Drive, dipakai),
+// tabel per hari / per podcast / biaya AI per fitur, plus pengaturan experiment & Kirim ke Drive.
+// Data: api.php?action=experiment (experiment_report() di usage_lib.php).
+require __DIR__ . '/config.php';
+require_local();
+ensure_dirs();
+?>
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0b0d">
+<link rel="icon" type="image/png" href="assets/favicon-32.png">
+<title>Modal & produksi · BisaClip</title>
+<link rel="stylesheet" href="assets/app.css?v=<?= filemtime(__DIR__ . '/assets/app.css') ?>">
+<style>
+  .wrap.mid { max-width: 1040px; }
+  .eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 4px; }
+  /* Kepala */
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 18px 20px;
+    background: linear-gradient(120deg, rgba(0, 88, 211, .14), transparent 55%), var(--surface); }
+  .head h1 { font-size: 20px; margin: 0 0 4px; }
+  .head p { margin: 0; font-size: 13px; color: var(--muted); }
+  .head-r { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .pill { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px;
+    background: var(--surface-2); font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+  .pill .tgl { margin-left: 2px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #f87171; flex: none; }
+  .dot.ok { background: #34d399; }
+  .tgl { flex: none; width: 34px; height: 20px; border-radius: 999px; border: 0; padding: 2px; background: var(--surface-3); cursor: pointer; transition: background .15s; }
+  .tgl i { display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+  .tgl[aria-pressed="true"] { background: var(--accent); }
+  .tgl[aria-pressed="true"] i { transform: translateX(14px); }
+  /* Ringkasan */
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
+  .kpi { padding: 16px 18px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); min-width: 0; }
+  .kpi.hi { border-color: #5B9BFF55; background: linear-gradient(150deg, rgba(91, 155, 255, .13), transparent 70%), var(--surface); }
+  .kpi small { display: block; font-size: 12px; color: var(--muted); }
+  .kpi b { display: block; margin: 6px 0 2px; font-size: 26px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .kpi span { display: block; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar { height: 6px; margin-top: 10px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+  .bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #34d399, #5B9BFF); }
+  .strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+  .strip > div { padding: 12px 16px; min-width: 0; }
+  .strip > div + div { border-left: 1px solid var(--border); }
+  .strip small { display: block; font-size: 11.5px; color: var(--muted); }
+  .strip b { display: block; margin-top: 3px; font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .strip b em { font-style: normal; font-weight: 500; font-size: 12.5px; color: var(--muted); }
+  /* Tab */
+  .panel { margin-top: 16px; padding: 0; overflow: hidden; }
+  .tabs { display: flex; gap: 4px; padding: 10px 12px 0; border-bottom: 1px solid var(--border); overflow-x: auto; }
+  .tabs button { flex: none; padding: 10px 14px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+  .tabs button i { font-style: normal; margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: var(--surface-3); font-size: 11.5px; color: var(--muted); }
+  .pane { padding: 16px 20px 20px; }
+  .pane > p.sub { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+  .bar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+  .seg { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); flex-wrap: wrap; }
+  .seg button { padding: 6px 11px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .seg button.on { background: var(--accent-soft); color: var(--accent-fg); }
+  /* Tabel */
+  .scroll { overflow-x: auto; }
+  .tbl { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .tbl th { text-align: left; font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 7px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  .tbl td { padding: 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .tbl tr:last-child td { border-bottom: 0; }
+  .tbl tbody tr:hover td { background: rgba(255, 255, 255, .02); }
+  .tbl .n { text-align: right; white-space: nowrap; }
+  .tbl .dim { color: var(--muted); white-space: nowrap; }
+  .tbl tfoot td { border-top: 1px solid var(--border-strong); border-bottom: 0; font-weight: 700; }
+  .ttl { max-width: 380px; min-width: 200px; }
+  .ttl a { display: block; color: var(--text); text-decoration: none; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ttl a:hover { text-decoration: underline; }
+  .ttl small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 7px; font-size: 11.5px; font-weight: 600; white-space: nowrap;
+    background: var(--surface-3); color: var(--muted); }
+  .tag.ok { background: rgba(52, 211, 153, .12); color: #34d399; }
+  .tag.run { background: rgba(91, 155, 255, .14); color: #8fb8ff; }
+  .tag.bad { background: rgba(248, 113, 113, .12); color: #f87171; }
+  .tag.est { margin-left: 5px; padding: 1px 6px; font-size: 10.5px; }
+  .empty { padding: 26px 10px; text-align: center; font-size: 13px; color: var(--muted); }
+  .warn-box { margin-top: 12px; padding: 12px 16px; border-radius: 14px; font-size: 13px; line-height: 1.5; background: rgba(248, 113, 113, .08); border: 1px solid rgba(248, 113, 113, .3); }
+  .warn-box b { color: #fca5a5; }
+  .warn-box.info { background: rgba(91, 155, 255, .08); border-color: rgba(91, 155, 255, .3); }
+  .warn-box.info b { color: #a9c8ff; }
+  .up-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .up-pct { font-size: 18px; font-weight: 800; color: #a9c8ff; font-variant-numeric: tabular-nums; }
+  .up-bar { height: 8px; margin: 8px 0 10px; border-radius: 99px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+  .up-bar.sm { height: 4px; margin: 6px 0 8px; }
+  .up-bar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #5B9BFF, #34d399); transition: width .6s ease; }
+  .up-file { display: flex; justify-content: space-between; gap: 12px; font-size: 12.5px; color: var(--text-2); }
+  .up-file span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .up-file span:last-child { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .wb-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
+  .wb-row .btn { flex: none; }
+  .warn-box small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+  .note { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 12.5px; line-height: 1.5; background: rgba(250, 204, 21, .07); border: 1px solid rgba(250, 204, 21, .22); }
+  /* Pengaturan (dialog) */
+  .dlg { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, .6); }
+  .dlg[hidden] { display: none; }
+  .dlg-box { width: min(620px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding: 20px 22px; border: 1px solid var(--border-strong); border-radius: 18px; background: var(--surface); }
+  .dlg-box h2 { margin: 0 0 4px; font-size: 17px; }
+  .dlg-box > p { margin: 0 0 16px; font-size: 12.5px; color: var(--muted); }
+  .grp { margin-top: 18px; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; margin-top: 10px; }
+  .form label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+  .form .hint { margin-top: 4px; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+  .row b { display: block; font-size: 13.5px; }
+  .row small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  code.cmd { display: block; margin-top: 8px; padding: 9px 11px; border-radius: 9px; background: var(--bg, #0a0b0d); border: 1px solid var(--border); font-size: 11.5px; user-select: all; overflow-x: auto; white-space: nowrap; }
+  .dlg-f { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  @media (max-width: 860px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .strip > div:nth-child(3) { border-left: 0; } .strip > div:nth-child(n+3) { border-top: 1px solid var(--border); } }
+  @media (max-width: 560px) { .form { grid-template-columns: 1fr; } .kpi b { font-size: 22px; } }
+</style>
+</head>
+<body>
+<div class="wrap mid">
+  <header class="topbar">
+    <a class="back" href="index.php" title="Kembali ke Beranda" aria-label="Kembali ke Beranda"><?= icon('arrow-left') ?></a>
+    <a class="brand" href="index.php"><img src="assets/logo-96.png" alt=""><span><b>Bisa</b>Clip</span></a>
+  </header>
+
+  <div class="card head">
+    <div>
+      <div class="eyebrow"><span class="grad-text">Experiment</span></div>
+      <h1>Modal & produksi</h1>
+      <p id="head-sub">Memuat…</p>
+    </div>
+    <div class="head-r">
+      <span class="pill" id="drive-pill" title="Kirim otomatis ke Google Drive setiap clip selesai render"><span class="dot" id="drive-dot"></span>Auto ke Drive
+        <button type="button" class="tgl" id="drive-auto" aria-pressed="false" aria-label="Kirim otomatis ke Drive"><i></i></button></span>
+      <a class="btn" id="drive-link" href="https://drive.google.com/" target="_blank" rel="noopener" title="Buka folder experiment di Google Drive"><?= icon('external') ?> Folder Drive</a>
+      <button class="btn" type="button" id="open-set"><?= icon('settings') ?> Pengaturan</button>
+    </div>
+  </div>
+  <div class="warn-box" id="sync-warn" hidden></div>
+
+  <div class="kpis" id="kpis"></div>
+  <div class="strip" id="strip"></div>
+
+  <div class="card panel">
+    <div class="tabs" role="tablist" id="tabs">
+      <button type="button" data-tab="clips" class="on">Rekap clip<i id="n-clips">0</i></button>
+      <button type="button" data-tab="days">Per hari</button>
+      <button type="button" data-tab="pods">Per podcast<i id="n-pods">0</i></button>
+      <button type="button" data-tab="ai">Biaya AI</button>
+    </div>
+    <div class="pane" data-pane="clips">
+      <div class="bar-row">
+        <div class="seg" id="clip-filter">
+          <button type="button" data-f="all" class="on">Semua</button>
+          <button type="button" data-f="unused">Belum dipakai</button>
+          <button type="button" data-f="used">Sudah dipakai</button>
+          <button type="button" data-f="nodrive">Belum di Drive</button>
+        </div>
+        <button class="btn sm ghost" type="button" id="csv"><?= icon('download') ?> Unduh CSV</button>
+      </div>
+      <div class="scroll"><table class="tbl" id="t-clips"></table></div>
+      <p class="sub" style="margin:12px 0 0">Dipakai = ditandai <b>Sudah upload</b> di Studio. Modal per clip = biaya AI podcast asalnya dibagi rata ke semua clip dari podcast itu.</p>
+    </div>
+    <div class="pane" data-pane="days" hidden>
+      <p class="sub">Clip = clip unik yang selesai dirender (render ulang clip yang sama tidak dihitung lagi). Biaya = pemakaian Gemini API hari itu.</p>
+      <div class="scroll"><table class="tbl" id="t-days"></table></div>
+    </div>
+    <div class="pane" data-pane="pods" hidden>
+      <p class="sub">Biaya analisa AI + fitur AI lain di proyek itu (caption English, voice over hook, dll), dibagi jumlah clip yang dihasilkan.</p>
+      <div class="scroll"><table class="tbl" id="t-pods"></table></div>
+    </div>
+    <div class="pane" data-pane="ai" hidden>
+      <p class="sub">Transkrip (whisper), download & render berjalan di laptop sendiri, jadi tidak ada biaya API di sana. Bandingkan totalnya dengan halaman Spend di Google AI Studio.</p>
+      <div class="scroll"><table class="tbl" id="t-flows"></table></div>
+      <div id="notes"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Pengaturan experiment & Drive -->
+<div class="dlg" id="dlg" hidden>
+  <div class="dlg-box" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+    <h2 id="dlg-t">Pengaturan experiment</h2>
+    <p>Dipakai untuk menghitung hari ke-N, rupiah, sisa saldo, proyeksi & folder Drive.</p>
+    <div class="grp">Perhitungan</div>
+    <form class="form" id="f" onsubmit="return false">
+      <div><label for="f-start">Tanggal mulai (hari ke-1)</label><input class="input" type="date" id="f-start" required></div>
+      <div><label for="f-rate">Kurs (Rp per 1 USD)</label><input class="input" type="number" id="f-rate" min="1" step="1" required>
+        <div class="hint">Samakan dengan kurs di tagihan Google.</div></div>
+      <div><label for="f-topup">Saldo / kredit yang diisi (Rp)</label><input class="input" type="number" id="f-topup" min="0" step="1000"></div>
+      <div><label for="f-fixed">Biaya tetap per bulan (Rp, opsional)</label><input class="input" type="number" id="f-fixed" min="0" step="1000">
+        <div class="hint">Listrik, internet, dll. Ikut dibagi ke modal per clip.</div></div>
+    </form>
+    <div class="grp">Google Drive</div>
+    <form class="form" onsubmit="return false">
+      <div><label for="f-root">Nama folder di My Drive</label><input class="input" id="f-root" maxlength="60">
+        <div class="hint">Clip masuk ke <b id="d-path">bisaclip/hari-N/</b></div></div>
+    </form>
+    <div class="row"><span><b>Akun Google Drive</b><small id="acct"></small></span><span id="acct-btns"></span></div>
+    <div class="note" id="client-note" hidden><b>Disarankan:</b> akun ini memakai ID aplikasi Google bawaan rclone, yang sedang dipensiunkan Google dan bisa berhenti
+      sewaktu-waktu. Buat client ID sendiri (gratis, ±10 menit) mengikuti <a href="https://rclone.org/drive/#making-your-own-client-id" target="_blank" rel="noopener">panduan rclone</a>,
+      isi di bawah, lalu klik <b>Ganti akun</b> untuk menghubungkan ulang.</div>
+    <form class="form" onsubmit="return false">
+      <div><label for="f-cid">Client ID Google (opsional)</label><input class="input" id="f-cid" placeholder="….apps.googleusercontent.com" autocomplete="off"></div>
+      <div><label for="f-csec">Client secret</label><input class="input" id="f-csec" type="password" placeholder="tersimpan" autocomplete="off"></div>
+    </form>
+    <div class="dlg-f"><button class="btn" type="button" id="dlg-x">Batal</button><button class="btn primary" type="button" id="save"><?= icon('check') ?> Simpan</button></div>
+  </div>
+</div>
+
+<script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
+<script>
+const nf = new Intl.NumberFormat('id-ID');
+// Rupiah: bilangan bulat, nilai kecil (< Rp 100) 1 desimal supaya tidak jadi "Rp 0"
+const rp = v => v == null ? '–' : 'Rp ' + (Math.abs(v) < 100 && v !== 0 ? v.toLocaleString('id-ID', { maximumFractionDigits: 1 }) : nf.format(Math.round(v)));
+const usd = v => '$' + (v > 0 && v < 0.01 ? v.toFixed(4) : v.toFixed(2));
+const num = (v, d = 0) => v == null ? '–' : v.toLocaleString('id-ID', { maximumFractionDigits: d });
+const dur = s => s == null ? '–' : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+const dLabel = (iso, o = { day: 'numeric', month: 'short' }) => new Date(iso + 'T00:00:00').toLocaleDateString('id-ID', o);
+const FLOW = { analyze: 'Analisa podcast (cari clip)', analyze_more: 'Cari clip tambahan', 'analyze (perkiraan)': 'Analisa podcast (sebelum pencatatan)',
+  captions_en: 'Caption English', hook_voice: 'Voice over hook', tts_script: 'Naskah voice over', hook_tts: 'Voice over hook', clip: 'Render (voice over hook)',
+  brand_suggest: 'Ide topik brand', brandkit: 'Brand kit: ubah jadi kode', campaign_file: 'Campaign: baca footage', campaign_plan: 'Campaign: rencana',
+  film_build: 'Clip film', article_build: 'Clip artikel', article_fetch: 'Clip artikel: baca artikel' };
+// done = sudah di cloud Google Drive; copied = sudah disalin ke folder Drive di Mac, menunggu diunggah Google Drive
+const DRIVE = { done: ['ok', 'Di Drive'], copied: ['run', 'Mengunggah…'], pending: ['run', 'Mengunggah…'], error: ['bad', 'Gagal'], none: ['', 'Belum'] };
+let D = null, S = null, tab = 'clips', filter = 'all';
+
+function render(d) {
+  D = d; S = d.settings;
+  const R = d.report, T = R.total, Y = d.sync;
+  $('head-sub').textContent = `Hari ke-${R.today} · mulai ${dLabel(S.start, { day: 'numeric', month: 'long', year: 'numeric' })} · ${num(T.links)} link podcast, ${num(T.clips)} clip`;
+  $('drive-auto').setAttribute('aria-pressed', String(!!S.drive_auto));
+  $('drive-dot').classList.toggle('ok', !!Y.ready);
+  $('drive-pill').title = Y.ready ? `Terhubung ke Google Drive ${Y.email}. Saklar: kirim otomatis setiap clip selesai render.` : 'Google Drive belum terhubung — klik Hubungkan Google Drive.';
+  $('drive-link').href = Y.url;
+  paintSync(Y);
+
+  const usedPct = S.topup ? Math.min(100, T.idr / S.topup * 100) : 0;
+  $('kpis').innerHTML = [
+    ['hi', 'Clip dihasilkan', num(T.clips), `${num(T.clips_per_day, 1)} clip / hari`],
+    ['hi', 'Modal per clip', rp(T.idr_per_clip), T.fixed_idr ? `${rp(T.idr_per_clip_all)} dengan biaya tetap` : 'biaya Gemini API'],
+    ['', 'Modal per link podcast', rp(T.idr_per_link), `${num(T.links_per_day, 1)} link / hari`],
+    ['', 'Sisa saldo', rp(T.balance_idr), `terpakai ${rp(T.idr)} dari ${rp(S.topup)}`, `<div class="bar"><i style="width:${Math.max(usedPct, T.idr > 0 ? 1 : 0)}%"></i></div>`],
+  ].map(([c, l, v, s, x = '']) => `<div class="kpi ${c}"><small>${l}</small><b>${v}</b><span>${s}</span>${x}</div>`).join('');
+  $('strip').innerHTML = [
+    ['Clip dipakai (diupload)', `${num(T.used)} <em>/ ${num(T.clips)}</em>`],
+    ['Modal per clip dipakai', rp(T.idr_per_used)],
+    ['Sudah di Drive', `${num(T.clips_drive)} <em>/ ${num(T.clips)} clip</em>`],
+    ['Proyeksi 30 hari', `${num(T.month_clips)} clip <em>· ±${rp(T.month_idr)}</em>`],
+  ].map(([l, v]) => `<div><small>${l}</small><b>${v}</b></div>`).join('');
+
+  $('n-clips').textContent = R.clips.length;
+  $('n-pods').textContent = R.podcasts.length;
+  paintClips();
+
+  $('t-days').innerHTML = `<thead><tr><th>Hari</th><th>Tanggal</th><th class="n">Link</th><th class="n">Clip</th><th class="n">Render</th><th class="n">Dipakai</th><th class="n">Ke Drive</th><th class="n">Biaya</th><th class="n">Per clip</th></tr></thead><tbody>`
+    + [...R.days].reverse().map(x => `<tr><td><b>hari-${x.day}</b></td><td class="dim">${dLabel(x.date, { weekday: 'short', day: 'numeric', month: 'short' })}</td>
+      <td class="n">${x.links}</td><td class="n"><b>${x.clips}</b></td><td class="n dim">${x.renders}</td><td class="n">${x.used}</td><td class="n">${x.drive}</td>
+      <td class="n">${rp(x.idr)}</td><td class="n">${x.clips ? rp(x.idr / x.clips) : '–'}</td></tr>`).join('')
+    + `</tbody><tfoot><tr><td colspan="2">Total</td><td class="n">${T.links}</td><td class="n">${T.clips}</td><td class="n">${T.renders}</td><td class="n">${T.used}</td><td class="n">${T.drive}</td><td class="n">${rp(T.idr)}</td><td class="n">${rp(T.idr_per_clip)}</td></tr></tfoot>`;
+
+  $('t-pods').innerHTML = R.podcasts.length ? `<thead><tr><th>Podcast</th><th>Hari</th><th class="n">Clip</th><th class="n">Analisa</th><th class="n">AI lain</th><th class="n">Total</th><th class="n">Per clip</th></tr></thead><tbody>`
+    + R.podcasts.map(p => `<tr><td class="ttl"><a href="studio.php?id=${esc(p.id)}" title="${esc(p.title)}">${esc(p.title || p.url || p.id)}</a></td>
+      <td class="dim">${p.day ? 'hari-' + p.day : '–'}</td><td class="n"><b>${p.clips}</b></td>
+      <td class="n">${rp(p.usd_analyze * S.rate)}${p.est ? '<span class="tag est">perkiraan</span>' : ''}</td><td class="n">${rp(p.usd_other * S.rate)}</td>
+      <td class="n">${rp(p.idr)}</td><td class="n"><b>${rp(p.idr_per_clip)}</b></td></tr>`).join('') + '</tbody>'
+    : '<tr><td class="empty">Belum ada link podcast yang dianalisa sejak tanggal mulai.</td></tr>';
+
+  $('t-flows').innerHTML = R.flows.length ? `<thead><tr><th>Fitur</th><th class="n">Panggilan</th><th class="n">Token input</th><th class="n">Token output</th><th class="n">Biaya</th></tr></thead><tbody>`
+    + R.flows.map(f => `<tr><td>${esc(FLOW[f.flow] || f.flow)}</td><td class="n">${f.calls}</td><td class="n dim">${nf.format(f.in)}</td><td class="n dim">${nf.format(f.out)}</td><td class="n">${rp(f.idr)}</td></tr>`).join('')
+    + `</tbody><tfoot><tr><td>Total</td><td class="n">${R.flows.reduce((a, f) => a + f.calls, 0)}</td><td></td><td></td><td class="n">${rp(T.idr)} <span class="dim">(${usd(T.usd)})</span></td></tr></tfoot>`
+    : '<tr><td class="empty">Belum ada pemakaian Gemini sejak tanggal mulai.</td></tr>';
+  const notes = [];
+  if (R.price_change) notes.push('<b>Perhatian:</b> harga Gemini 3.8 Flash & 3.6 Flash (model utama analisa) masih harga perkenalan sampai <b>31 Desember 2026</b>; mulai <b>1 Januari 2027 naik 2×</b> ($0,75 → $1,50 per 1 juta token input, $3,75 → $7,50 output). Biaya sesudah tanggal itu otomatis memakai harga baru.');
+  if (R.estimated) notes.push('Label <b>perkiraan</b>: analisa sebelum pencatatan biaya aktif dihitung dari total token di hasil analisanya (dikalibrasi dengan tagihan AI Studio), atau model yang harganya tidak tercantum di halaman harga Google.');
+  $('notes').innerHTML = notes.map(n => `<div class="note">${n}</div>`).join('');
+
+  // Dialog pengaturan (tidak ditimpa saat sedang diisi)
+  if ($('dlg').hidden) fillSettings();
+}
+
+function clipRows() {
+  return D.report.clips.filter(c => filter === 'all' || (filter === 'used' ? c.uploaded : filter === 'unused' ? !c.uploaded : c.drive !== 'done'));
+}
+function paintClips() {
+  const rows = clipRows();
+  document.querySelectorAll('#clip-filter button').forEach(b => b.classList.toggle('on', b.dataset.f === filter));
+  if (!D.report.clips.length) { $('t-clips').innerHTML = '<tr><td class="empty">Belum ada clip yang dirender sejak tanggal mulai experiment.</td></tr>'; return; }
+  if (!rows.length) { $('t-clips').innerHTML = '<tr><td class="empty">Tidak ada clip untuk filter ini.</td></tr>'; return; }
+  $('t-clips').innerHTML = `<thead><tr><th>Clip</th><th>Hari</th><th class="n">Durasi</th><th class="n">Modal</th><th>Drive</th><th>Dipakai</th></tr></thead><tbody>`
+    + rows.map(c => {
+      const [dc, dt] = (c.drive === 'pending' || c.drive === 'copied') && !D.sync.ready ? ['', 'Menunggu'] : DRIVE[c.drive] || DRIVE.none;
+      return `<tr><td class="ttl"><a href="studio.php?id=${esc(c.project)}" title="${esc(c.title)}">${esc(c.title)}</a>
+          <small title="${esc(c.podcast)}">${esc(c.podcast || '–')}${c.renders > 1 ? ` · ${c.renders}× render` : ''}</small></td>
+        <td class="dim">hari-${c.day}</td><td class="n dim">${dur(c.dur)}</td><td class="n">${rp(c.idr)}</td>
+        <td><span class="tag ${dc}">${dt}</span></td>
+        <td>${c.uploaded ? `<span class="tag ok">✓ ${dLabel(c.uploaded)}</span>` : '<span class="tag">Belum</span>'}</td></tr>`;
+    }).join('') + `</tbody><tfoot><tr><td>${rows.length} clip</td><td></td><td class="n">${dur(rows.reduce((a, c) => a + (c.dur || 0), 0))}</td>
+      <td class="n">${rp(rows.reduce((a, c) => a + (c.idr || 0), 0))}</td><td>${rows.filter(c => c.drive === 'done').length} di Drive</td><td>${rows.filter(c => c.uploaded).length} dipakai</td></tr></tfoot>`;
+}
+
+// CSV rekap clip (sesuai filter yang aktif) — untuk laporan experiment
+$('csv').onclick = () => {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['Hari', 'Tanggal render', 'Judul clip', 'Podcast', 'Durasi (detik)', 'Modal (Rp)', 'Drive', 'Diupload', 'Render'].join(',')]
+    .concat(clipRows().map(c => [`hari-${c.day}`, new Date(c.ts * 1000).toLocaleString('id-ID'), c.title, c.podcast, c.dur ?? '', c.idr != null ? Math.round(c.idr) : '',
+      (DRIVE[c.drive] || DRIVE.none)[1], c.uploaded || '', c.renders].map(q).join(',')));
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' })),
+    download: `rekap-clip-hari-${D.report.today}.csv` });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+$('clip-filter').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { filter = b.dataset.f; paintClips(); } };
+$('tabs').onclick = e => {
+  const b = e.target.closest('[data-tab]');
+  if (!b) return;
+  tab = b.dataset.tab;
+  document.querySelectorAll('#tabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== tab; });
+};
+
+// Banner status Google Drive: belum terhubung / ada yang gagal / sedang mengunggah
+function paintSync(Y) {
+  const box = $('sync-warn');
+  let html = '', cls = 'warn-box';
+  if (!Y.rclone) html = `<b>⚠ Kirim ke Drive belum siap di Mac ini.</b><small>Jalankan sekali di Terminal:</small><code class="cmd">bash /Applications/XAMPP/xamppfiles/htdocs/bisaclip/install/rclone-mac.sh</code>`;
+  else if (!Y.ready) html = `<div class="wb-row"><span><b>${Y.pending ? `⚠ ${Y.pending} file menunggu diunggah — ` : ''}Google Drive belum terhubung.</b>
+      <small>Hubungkan sekali: login akun Google di browser, lalu BisaClip mengunggah clip langsung ke <b>My Drive/${esc(S.drive_root)}/hari-N/</b>.</small></span>
+      <button class="btn primary" type="button" data-connect>${Y.connecting ? 'Menunggu login…' : 'Hubungkan Google Drive'}</button></div>`;
+  else if (Y.errors) html = `<div class="wb-row"><span><b>⚠ ${Y.errors} file gagal diunggah ke Google Drive.</b><small>${esc(Y.error || '')}</small></span>
+      <button class="btn" type="button" data-retry>Coba lagi</button></div>`;
+  else if (Y.pending || Y.run?.running) {
+    cls = 'warn-box info';
+    const R = Y.run || {}, c = R.current, total = Math.max(R.total || 0, (R.done || 0) + Y.pending);
+    // Progres keseluruhan = file selesai + bagian file yang sedang diunggah
+    const pct = total ? Math.min(100, ((R.done || 0) + (c ? c.pct / 100 : 0)) / total * 100) : 0;
+    html = `<div class="up-head"><b>⬆ Mengunggah ke Google Drive · ${c ? `file ${Math.min(total, (R.done || 0) + (R.failed || 0) + 1)} dari ${total}` : `${Y.pending} file antri`}</b>
+        <span class="up-pct">${Math.floor(pct)}%</span></div>
+      <div class="up-bar"><i style="width:${pct}%"></i></div>
+      ${c ? `<div class="up-file"><span title="${esc(c.name)}">${esc(c.name)}</span><span>${c.pct}% · ${mb(c.size * c.pct / 100)} / ${mb(c.size)}${c.speed ? ` · ${mb(c.speed)}/dtk` : ''}${c.eta != null ? ` · sisa ${secs(c.eta)}` : ''}</span></div>
+        <div class="up-bar sm"><i style="width:${c.pct}%"></i></div>` : '<small>Menyiapkan unggahan…</small>'}
+      <small>${R.done ? `${R.done} selesai${R.failed ? ` · ${R.failed} gagal` : ''} · ` : ''}Berjalan di latar, halaman ini boleh ditutup.</small>`;
+  }
+  box.className = cls;
+  box.hidden = !html;
+  box.innerHTML = html;
+  // Selama mengunggah: progres diperbarui tiap 3 detik (ringan, hanya status Drive)
+  clearTimeout(window.__upT);
+  if (Y.ready && (Y.pending || Y.run?.running)) window.__upT = setTimeout(pollUpload, 3000);
+}
+const mb = b => (b >= 1073741824 ? (b / 1073741824).toLocaleString('id-ID', { maximumFractionDigits: 2 }) + ' GB' : (b / 1048576).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' MB');
+const secs = s => s >= 60 ? `${Math.floor(s / 60)} mnt ${s % 60} dtk` : `${s} dtk`;
+let upWas = 0;
+async function pollUpload() {
+  if (document.hidden) { window.__upT = setTimeout(pollUpload, 3000); return; }
+  try {
+    const { sync } = await api('drive_status');
+    D.sync = sync;
+    const done = sync.run?.done || 0;
+    // Ada file yang baru selesai (atau unggahan selesai semua): muat ulang rekap supaya status clip ikut berubah
+    if (done !== upWas || (!sync.pending && !sync.run?.running)) { upWas = done; return load(); }
+    paintSync(sync);
+  } catch { window.__upT = setTimeout(pollUpload, 5000); }
+}
+// Hubungkan Google Drive: buka halaman login Google (tab baru), lalu tunggu sampai rclone menerima izin
+let connectTimer = null;
+async function connectDrive(btn) {
+  const win = window.open('about:blank', '_blank');   // dibuka langsung saat klik supaya tidak diblokir browser
+  if (btn) btn.disabled = true;
+  try {
+    const { url } = await api('drive_connect', {});
+    if (win) win.location = url; else location.href = url;
+    toast('Login dengan akun Google di tab baru, lalu klik Izinkan.');
+    clearInterval(connectTimer);
+    const t0 = Date.now();
+    connectTimer = setInterval(async () => {
+      const { sync } = await api('drive_status').catch(() => ({}));
+      if (sync?.ready) { clearInterval(connectTimer); toast(`Google Drive terhubung${sync.email ? ' · ' + sync.email : ''}. Clip yang menunggu mulai diunggah.`); load(); }
+      else if (Date.now() - t0 > 5 * 60000 || (sync && !sync.connecting)) { clearInterval(connectTimer); if (!sync?.ready) toast('Login Google Drive belum selesai. Coba hubungkan lagi.'); load(); }
+    }, 2500);
+  } catch (e) { win?.close(); toast(e.message); if (btn) btn.disabled = false; }
+}
+document.addEventListener('click', async e => {
+  if (e.target.closest('[data-connect]')) return connectDrive(e.target.closest('[data-connect]'));
+  if (e.target.closest('[data-retry]')) { const { sync } = await api('drive_retry', {}); paintSync(sync); toast('Mengunggah ulang file yang gagal…'); }
+  if (e.target.closest('[data-disconnect]')) {
+    if (!await bcConfirm({ title: 'Putuskan Google Drive?', text: 'Clip berikutnya tidak akan diunggah sampai Google Drive dihubungkan lagi. File yang sudah ada di Drive tidak terhapus.', ok: 'Putuskan' })) return;
+    await api('drive_disconnect', {}); toast('Google Drive diputuskan.'); load();
+  }
+});
+
+function fillSettings() {
+  const Y = D.sync;
+  $('f-start').value = S.start; $('f-rate').value = S.rate; $('f-topup').value = S.topup; $('f-fixed').value = S.fixed_month; $('f-root').value = S.drive_root;
+  $('d-path').textContent = `${S.drive_root}/hari-N/`;
+  $('acct').innerHTML = Y.ready
+    ? `<span class="dot ok" style="display:inline-block;margin-right:6px"></span>Terhubung${Y.email ? ' · ' + esc(Y.email) : ''} · clip diunggah langsung oleh BisaClip`
+    : (Y.rclone ? 'Belum terhubung.' : 'rclone belum terpasang: jalankan <code>bash install/rclone-mac.sh</code>');
+  $('acct-btns').innerHTML = Y.ready
+    ? `<button class="btn sm ghost" type="button" data-connect>Ganti akun</button> <button class="btn sm ghost" type="button" data-disconnect>Putuskan</button>`
+    : (Y.rclone ? `<button class="btn sm primary" type="button" data-connect>Hubungkan</button>` : '');
+  $('client-note').hidden = !Y.shared_client;
+  $('f-cid').value = ''; $('f-csec').value = '';
+  $('f-cid').placeholder = Y.has_client ? 'tersimpan (isi untuk mengganti)' : '….apps.googleusercontent.com';
+  $('f-csec').placeholder = Y.has_client ? 'tersimpan' : 'GOCSPX-…';
+}
+const openSet = () => { fillSettings(); $('dlg').hidden = false; setTimeout(() => $('f-start').focus(), 30); };
+const closeSet = () => { $('dlg').hidden = true; };
+$('open-set').onclick = openSet;
+$('dlg-x').onclick = closeSet;
+$('dlg').addEventListener('click', e => { if (e.target === $('dlg')) closeSet(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('dlg').hidden) closeSet(); });
+
+async function load() { try { render(await api('experiment')); } catch (e) { toast(e.message); } }
+async function save(patch, msg = 'Tersimpan.') {
+  try { render(await api('experiment_save', { settings: { ...S, ...patch } })); toast(msg); } catch (e) { toast(e.message); }
+}
+$('save').onclick = async () => {
+  // Client ID Google sendiri (opsional): disimpan dulu, berlaku setelah Hubungkan / Ganti akun
+  const cid = $('f-cid').value.trim(), csec = $('f-csec').value.trim();
+  if (cid || csec) {
+    try { await api('drive_client', { id: cid, secret: csec }); }
+    catch (e) { return toast(e.message); }
+  }
+  await save({ start: $('f-start').value, rate: +$('f-rate').value, topup: +$('f-topup').value, fixed_month: +$('f-fixed').value,
+    drive_root: $('f-root').value.trim() }, cid ? 'Tersimpan. Klik "Ganti akun" untuk menghubungkan ulang dengan client ID baru.' : 'Tersimpan.');
+  closeSet();
+};
+$('drive-auto').onclick = () => {
+  const on = $('drive-auto').getAttribute('aria-pressed') !== 'true';
+  save({ drive_auto: on }, on ? 'Clip baru otomatis dikirim ke Drive setiap selesai render.' : 'Kirim otomatis ke Drive dimatikan.');
+};
+load();
+setInterval(() => { if (!document.hidden && $('dlg').hidden) api('experiment').then(render).catch(() => {}); }, 30000);
+</script>
+</body>
+</html>

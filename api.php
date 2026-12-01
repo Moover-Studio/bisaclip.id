@@ -672,6 +672,7 @@ function project_item_or_fail(array $in): array
     }
     foreach ($project['items'] as $k => $item) {
         if ($item['iid'] === (string) ($in['iid'] ?? '')) {
+            usage_ctx(['project' => $pid, 'item' => $item['iid'], 'analysis' => (string) ($project['analysis_id'] ?? '')]);
             return [$project, $k];
         }
     }
@@ -968,6 +969,8 @@ function write_media_library(string $pid, array $lib): void
 }
 
 $action = $_GET['action'] ?? '';
+// Konteks biaya Gemini untuk permintaan ini (proyek / item diisi di aksi yang tahu proyeknya)
+usage_ctx(['flow' => (string) $action]);
 
 switch ($action) {
     case 'info':
@@ -1490,8 +1493,212 @@ switch ($action) {
                     $out['missing'][$item['iid']] = true;
                 }
             }
+            // Kirim ke Drive: status per job render, saklar otomatis, akun & link folder Drive
+            $out['drive'] = array_intersect_key(drive_status_by_job(), $out['jobs']);
+            $out['drive_auto'] = experiment_settings()['drive_auto'];
+            $out['drive_sync'] = drive_sync_info();
+            // Jadwal posting Repliz per job render
+            $out['repliz'] = array_intersect_key(repliz_status_by_job(), $out['jobs']);
+            $out['repliz_key'] = (bool) repliz_key();
         }
         respond($out);
+
+    case 'drive_send':
+        // Kirim clip hasil render ke Google Drive (bisaclip/hari-N/): satu job, atau semua clip yang sudah dirender di satu proyek.
+        // again = kirim ulang walau sudah terunggah. Diunggah di latar oleh tools/drive_upload.php (rclone).
+        $in = input();
+        $jobs = [];
+        foreach (array_slice((array) ($in['jobs'] ?? []), 0, 200) as $jid) {
+            if (valid_job_id((string) $jid) && ($j = read_job((string) $jid)) && ($j['mode'] ?? '') === 'clip') {
+                $jobs[] = $j;
+            }
+        }
+        if (valid_job_id($pid = (string) ($in['project'] ?? '')) && ($project = read_project($pid))) {
+            foreach ($project['items'] as $item) {
+                if (($j = read_job((string) ($item['job_id'] ?? ''))) && ($j['status'] ?? '') === 'done') {
+                    $jobs[] = $j;
+                }
+            }
+        }
+        $n = 0;
+        foreach ($jobs as $j) {
+            $n += drive_enqueue($j, !empty($in['again']));
+        }
+        respond(['queued' => $n, 'ready' => drive_remote_ready(),
+            'drive_status' => array_intersect_key(drive_status_by_job(), array_flip(array_column($jobs, 'id')))]);
+
+    case 'drive_connect':
+        // Hubungkan akun Google Drive (sekali): link login Google untuk dibuka di browser Mac ini
+        try {
+            respond(['url' => drive_connect_start()]);
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 500);
+        }
+
+    case 'drive_status':
+        // Dipanggil berkala selama login & di halaman Modal: setelah terhubung, siapkan folder lalu unggah antrian
+        if (drive_remote_ready()) {
+            drive_finalize();
+        }
+        $sync = drive_sync_info();
+        if ($sync['ready'] && $sync['pending'] && !$sync['uploading']) {
+            drive_spawn_uploader();   // ada antrian tapi pengunggah tidak berjalan (mis. Mac baru menyala)
+        }
+        // jobs = status per job render (Studio memperbarui tombol Drive tanpa memuat ulang halaman)
+        respond(['sync' => $sync, 'jobs' => drive_status_by_job()]);
+
+    case 'drive_retry':
+        // Coba unggah lagi semua file yang gagal
+        foreach (glob(DRIVE_QUEUE . '/*.json') ?: [] as $f) {
+            $t = json_decode((string) @file_get_contents($f), true);
+            if (is_array($t) && ($t['status'] ?? '') === 'error') {
+                drive_write_json($f, ['status' => 'pending', 'error' => null, 'queued_at' => time()] + $t);
+            }
+        }
+        drive_spawn_uploader();
+        respond(['sync' => drive_sync_info()]);
+
+    case 'drive_disconnect':
+        drive_disconnect();
+        respond(['sync' => drive_sync_info()]);
+
+    case 'drive_client':
+        // Simpan OAuth client ID & secret Google sendiri (kosong = hapus); berlaku setelah "Hubungkan Google Drive" lagi
+        try {
+            $in = input();
+            drive_client(['id' => $in['id'] ?? '', 'secret' => $in['secret'] ?? '']);
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 400);
+        }
+        respond(['sync' => drive_sync_info()]);
+
+    case 'repliz_info':
+        // Dialog Jadwalkan & pengaturan Repliz: akun terhubung, akun tujuan bawaan, slot jam upload kosong berikutnya
+        $s = repliz_settings();
+        $out = ['key' => (bool) repliz_key(), 'settings' => $s, 'accounts' => [], 'slots' => [], 'error' => null];
+        if ($out['key']) {
+            try {
+                $out['accounts'] = repliz_accounts(!empty($_GET['fresh']));
+            } catch (Throwable $e) {
+                $out['error'] = $e->getMessage();
+            }
+            $out['slots'] = repliz_next_slots(max(1, min(40, (int) ($_GET['n'] ?? 12))), $s['targets']);
+        }
+        respond($out);
+
+    case 'repliz_settings':
+        respond(['settings' => repliz_settings((array) (input()['settings'] ?? []))]);
+
+    case 'repliz_schedule':
+        // Jadwalkan clip ke akun Repliz. jobs = [job render], atau project = semua clip yang sudah dirender & belum dijadwalkan.
+        // at = waktu tayang (timestamp) untuk clip pertama; clip berikutnya mengisi slot jam upload kosong sesudahnya.
+        // texts = { job: {description, title} } teks yang sudah diedit di dialog (opsional).
+        $in = input();
+        if (!repliz_key()) {
+            respond(['error' => 'Isi API key Repliz dulu di Pengaturan → API key.'], 400);
+        }
+        try {
+            $all = repliz_accounts();
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 502);
+        }
+        $ids = array_map('strval', (array) ($in['accounts'] ?? []));
+        $accs = array_values(array_filter($all, fn($a) => in_array($a['id'], $ids, true)));
+        if (!$accs) {
+            respond(['error' => 'Pilih minimal satu akun tujuan.'], 400);
+        }
+        $pairs = [];   // [job, item]
+        $pid = (string) ($in['project'] ?? '');
+        $project = valid_job_id($pid) ? read_project($pid) : null;
+        $wanted = array_map('strval', (array) ($in['jobs'] ?? []));
+        $have = repliz_status_by_job();
+        foreach ((array) ($project['items'] ?? []) as $item) {
+            $j = read_job((string) ($item['job_id'] ?? ''));
+            if (!$j || ($j['status'] ?? '') !== 'done' || ($wanted && !in_array($j['id'], $wanted, true))) {
+                continue;
+            }
+            // "Jadwalkan semua": clip yang sudah dijadwalkan / tayang dilewati
+            if (!$wanted && array_filter($have[$j['id']] ?? [], fn($x) => $x['status'] !== 'error')) {
+                continue;
+            }
+            $pairs[] = [$j, $item];
+        }
+        if (!$pairs) {
+            respond(['error' => $wanted ? 'Clip belum selesai dirender.' : 'Semua clip yang sudah dirender sudah dijadwalkan.'], 400);
+        }
+        $at = (int) ($in['at'] ?? 0);
+        $texts = (array) ($in['texts'] ?? []);
+        $n = 0;
+        $plan = [];
+        try {
+            foreach ($pairs as $k => [$j, $item]) {
+                // Clip pertama: waktu pilihan user (atau slot kosong berikutnya); clip lain: slot kosong berikutnya setelah itu
+                if ($k === 0 && $at > time()) {
+                    $when = $at;
+                } else {
+                    $when = repliz_next_slots(1, $ids, $k === 0 ? null : $prev + 60)[0]['at'] ?? (time() + 3600);
+                }
+                $prev = $when;
+                $n += repliz_enqueue($j, $item, $accs, $when, isset($texts[$j['id']]) ? (array) $texts[$j['id']] : null);
+                $plan[] = ['job' => $j['id'], 'at' => $when];
+            }
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 400);
+        }
+        respond(['queued' => $n, 'plan' => $plan, 'repliz' => repliz_status_by_job()]);
+
+    case 'repliz_status':
+        // Dipanggil berkala oleh Studio: sinkron status dari Repliz; clip yang sudah tayang otomatis ditandai "Sudah upload"
+        $posted = repliz_sync();
+        foreach ($posted as $t) {
+            $p = valid_job_id((string) $t['project']) ? read_project((string) $t['project']) : null;
+            foreach ((array) ($p['items'] ?? []) as $k => $it) {
+                if (($it['iid'] ?? '') === $t['item'] && empty($it['uploaded'])) {
+                    $date = (new DateTime('@' . (int) $t['posted_at']))->setTimezone(new DateTimeZone(APP_TZ))->format('Y-m-d');
+                    $p['items'][$k]['uploaded'] = $date;
+                    $p['items'][$k]['uploaded_at'] = (int) $t['posted_at'];
+                    write_project($p);
+                    production_log(['type' => 'used', 'project' => (string) $p['id'], 'item' => (string) $it['iid'], 'date' => $date, 'via' => 'repliz']);
+                }
+            }
+        }
+        $t = repliz_tickets();
+        if (array_filter($t, fn($x) => $x['status'] === 'queued')) {
+            repliz_spawn_sender();   // ada antrian tapi pengirim tidak berjalan (mis. Mac baru menyala)
+        }
+        respond(['repliz' => repliz_status_by_job(), 'posted' => count($posted),
+            'run' => json_decode((string) @file_get_contents(REPLIZ_DIR . '/run.json'), true)]);
+
+    case 'repliz_cancel':
+        try {
+            repliz_cancel((string) (input()['ticket'] ?? ''));
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 400);
+        }
+        respond(['repliz' => repliz_status_by_job()]);
+
+    case 'repliz_retry':
+        // Kirim ulang jadwal yang gagal (waktu yang sudah lewat digeser ke slot kosong berikutnya)
+        $only = (string) (input()['ticket'] ?? '');   // kosong = semua yang gagal
+        foreach (repliz_tickets() as $t) {
+            if ($t['status'] === 'error' && ($only === '' || $t['id'] === $only)) {
+                $at = $t['at'] > time() + 300 ? $t['at'] : (repliz_next_slots(1, [$t['account']['id']])[0]['at'] ?? time() + 3600);
+                repliz_write_json(repliz_ticket_path($t['id']), ['status' => 'queued', 'error' => null, 'at' => $at, 'schedule_id' => null] + $t);
+            }
+        }
+        repliz_spawn_sender();
+        respond(['repliz' => repliz_status_by_job()]);
+
+    case 'experiment':
+        // Halaman Modal & produksi: pengaturan experiment + laporan biaya / kuantiti + status Drive
+        respond(['settings' => experiment_settings(), 'sync' => drive_sync_info(), 'report' => experiment_report()]);
+
+    case 'experiment_save':
+        $s = experiment_save((array) (input()['settings'] ?? []));
+        if (drive_remote_ready()) {
+            drive_finalize();   // nama folder bisa berubah
+        }
+        respond(['settings' => $s, 'sync' => drive_sync_info(), 'report' => experiment_report()]);
 
     case 'project':
         $pid = (string) ($_GET['id'] ?? '');
@@ -1581,6 +1788,8 @@ switch ($action) {
         }
         $project['items'][$key] = $item;
         write_project($project);
+        // Catatan produksi permanen: clip dipakai (date kosong = dibatalkan)
+        production_log(['type' => 'used', 'project' => (string) $project['id'], 'item' => (string) $item['iid'], 'date' => (string) ($item['uploaded'] ?? '')]);
         respond(['ok' => true, 'item' => $item]);
 
     case 'upload_calendar':
@@ -1653,6 +1862,7 @@ switch ($action) {
         respond(['gemini' => $mask(trim((string) @file_get_contents(STORAGE_DIR . '/gemini.key'))),
             'gemini_default' => trim((string) @file_get_contents(STORAGE_DIR . '/gemini.default.key')) !== '',
             'elevenlabs' => $mask(elevenlabs_key()),
+            'repliz' => $mask((string) (repliz_key()['access'] ?? '')),
             'youtube_cookies' => is_file(YT_COOKIES) ? date('d M Y H:i', filemtime(YT_COOKIES)) : '']);
 
     case 'yt_cookies_save':
@@ -1691,6 +1901,25 @@ switch ($action) {
         $in = input();
         $name = (string) ($in['name'] ?? '');
         $key = trim((string) ($in['key'] ?? ''));
+        if ($name === 'repliz') {
+            // Repliz: "access:secret", dicek dengan daftar akun (Public API). Key lama dipulihkan kalau yang baru ditolak.
+            $old = (string) @file_get_contents(REPLIZ_KEY_FILE);
+            try {
+                [$a, $sec] = array_pad(explode(':', $key, 2), 2, '');
+                repliz_key_save($a, $sec);
+                if ($key !== '') {
+                    @unlink(REPLIZ_DIR . '/accounts.json');
+                    [$code, $d] = repliz_http('GET', '/public/account?page=1&limit=1', null, 20);
+                    if ($code !== 200) {
+                        throw new RuntimeException(repliz_error_text($code, $d));
+                    }
+                }
+            } catch (Throwable $e) {
+                $old !== '' ? file_put_contents(REPLIZ_KEY_FILE, $old) : @unlink(REPLIZ_KEY_FILE);
+                respond(['error' => $e->getMessage()], 400);
+            }
+            respond(['ok' => true]);
+        }
         if (!in_array($name, ['gemini', 'elevenlabs'], true)) {
             respond(['error' => 'Jenis API key tidak dikenal.'], 400);
         }
@@ -2355,6 +2584,7 @@ switch ($action) {
         if (!$project) {
             respond(['error' => 'Proyek tidak ditemukan.'], 404);
         }
+        usage_ctx(['project' => $pid, 'analysis' => (string) ($project['analysis_id'] ?? '')]);
         if (gemini_api_key() === '') {
             respond(['error' => 'API key Gemini belum diisi. Buka Pengaturan → API key.'], 400);
         }

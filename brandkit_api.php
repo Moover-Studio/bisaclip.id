@@ -187,6 +187,10 @@ switch ($action) {
                         continue;
                     }
                     $codes[] = $code;
+                    if ($code === 200) {
+                        usage_ctx(['flow' => 'brandkit']);
+                        usage_log_gemini(GEMINI_BASE . "/v1beta/models/$model:generateContent", $res);   // jawaban paralel tetap ditagih
+                    }
                     if ($code !== 200) {
                         error_log("brandkit vectorize $model: $code " . substr((string) ($res['error']['message'] ?? ''), 0, 200));
                         if ($code === 429 && gemini_429_info($res)[0]) {
