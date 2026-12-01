@@ -376,10 +376,11 @@ function repliz_day_slots(string $date): array
  */
 function repliz_next_slots(int $n, array $accountIds = [], ?int $after = null): array
 {
+    // Slot terisi = ada jadwal (laptop ini atau laptop lain lewat Repliz) ke salah satu akun yang dipilih
     $taken = [];
-    foreach (repliz_tickets() as $t) {
-        if (!$accountIds || in_array($t['account']['id'], $accountIds, true)) {
-            $taken[(int) $t['at']] = true;
+    foreach (repliz_taken() as $ts => $accs) {
+        if (!$accountIds || array_intersect($accs, $accountIds)) {
+            $taken[$ts] = true;
         }
     }
     $tz = new DateTimeZone(APP_TZ);
@@ -495,4 +496,60 @@ function repliz_cancel(string $ticketId): void
         }
     }
     @unlink(repliz_ticket_path($ticketId));
+}
+
+/**
+ * Slot yang sudah terisi per akun: timestamp => [id akun]. Dari antrian laptop ini + jadwal yang menunggu / sedang tayang di
+ * Repliz (dibuat dari laptop mana pun, di-cache 60 detik), supaya beberapa laptop tim tidak menjadwalkan dua clip di slot yang sama.
+ */
+function repliz_taken(bool $fresh = false): array
+{
+    $taken = [];
+    foreach (repliz_tickets() as $t) {
+        if (in_array($t['status'], ['queued', 'scheduled', 'process'], true)) {
+            $taken[(int) $t['at']][] = $t['account']['id'];
+        }
+    }
+    $cacheF = REPLIZ_DIR . '/remote_taken.json';
+    $c = json_decode((string) @file_get_contents($cacheF), true);
+    if ($fresh || !is_array($c) || ($c['at'] ?? 0) < time() - 60) {
+        $remote = [];
+        try {
+            foreach (['pending', 'process'] as $st) {
+                [$code, $d] = repliz_http('GET', "/public/schedule?page=1&limit=100&status=$st", null, 15);
+                foreach ((array) ($code === 200 ? $d['docs'] ?? [] : []) as $s) {
+                    if (($ts = strtotime((string) ($s['scheduleAt'] ?? ''))) && !empty($s['accountId'])) {
+                        $remote[] = [$ts, (string) $s['accountId']];
+                    }
+                }
+            }
+            repliz_write_json($cacheF, ['at' => time(), 'list' => $remote]);
+        } catch (Throwable) {
+            $remote = (array) ($c['list'] ?? []);
+        }
+    } else {
+        $remote = (array) $c['list'];
+    }
+    foreach ($remote as [$ts, $acc]) {
+        // Jadwal yang dekat (±10 menit) dengan slot dianggap mengisi slot itu
+        $taken[(int) (round($ts / 600) * 600)][] = $acc;
+        $taken[(int) $ts][] = $acc;
+    }
+    return array_map(fn($l) => array_values(array_unique($l)), $taken);
+}
+
+/** Kalender pilihan jadwal: $days hari mulai hari ini, tiap hari berisi slot jam upload (timestamp, jam, nama slot). */
+function repliz_calendar(int $days = 14): array
+{
+    $tz = new DateTimeZone(APP_TZ);
+    $d = new DateTime('today', $tz);
+    $out = [];
+    for ($i = 0; $i < $days; $i++, $d->modify('+1 day')) {
+        $date = $d->format('Y-m-d');
+        $dow = (int) $d->format('w');
+        $slots = repliz_day_slots($date);
+        $out[] = ['date' => $date, 'dow' => $dow, 'libur' => count($slots) === 2,
+            'slots' => array_map(fn($s) => ['time' => $s[0], 'label' => $s[1], 'at' => (new DateTime("$date {$s[0]}:00", $tz))->getTimestamp()], $slots)];
+    }
+    return $out;
 }

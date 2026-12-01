@@ -1583,6 +1583,9 @@ switch ($action) {
                 $out['error'] = $e->getMessage();
             }
             $out['slots'] = repliz_next_slots(max(1, min(40, (int) ($_GET['n'] ?? 12))), $s['targets']);
+            // Pemilih jadwal: kalender 14 hari (slot jam upload per hari) + slot yang sudah terisi per akun (semua laptop)
+            $out['calendar'] = repliz_calendar(14);
+            $out['taken'] = (object) repliz_taken(true);
         }
         respond($out);
 
@@ -1627,13 +1630,16 @@ switch ($action) {
             respond(['error' => $wanted ? 'Clip belum selesai dirender.' : 'Semua clip yang sudah dirender sudah dijadwalkan.'], 400);
         }
         $at = (int) ($in['at'] ?? 0);
+        $times = (array) ($in['times'] ?? []);   // { job: timestamp } dari ringkasan "Jadwalkan semua" (sudah dicek user)
         $texts = (array) ($in['texts'] ?? []);
         $n = 0;
         $plan = [];
         try {
             foreach ($pairs as $k => [$j, $item]) {
-                // Clip pertama: waktu pilihan user (atau slot kosong berikutnya); clip lain: slot kosong berikutnya setelah itu
-                if ($k === 0 && $at > time()) {
+                // Waktu per clip dari ringkasan; kalau tidak ada: clip pertama = waktu pilihan user, sisanya slot kosong berikutnya
+                if ((int) ($times[$j['id']] ?? 0) > time()) {
+                    $when = (int) $times[$j['id']];
+                } elseif ($k === 0 && $at > time()) {
                     $when = $at;
                 } else {
                     $when = repliz_next_slots(1, $ids, $k === 0 ? null : $prev + 60)[0]['at'] ?? (time() + 3600);

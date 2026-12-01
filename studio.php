@@ -126,6 +126,41 @@ if (!valid_job_id($id)) {
   .rz-slot small { font-size: 10.5px; font-weight: 500; color: var(--muted); }
   .rz-slot.on { border-color: #5B9BFF; background: var(--accent-soft); color: var(--accent-fg); }
   .rz-card textarea { resize: vertical; font-size: 13px; line-height: 1.45; }
+  .np-card.rz-wide { max-width: 760px; }
+  /* Pemilih jadwal: hari → slot jam upload → ringkasan waktu */
+  .rz-days { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 8px; scrollbar-width: thin; }
+  .rz-day { flex: none; display: grid; gap: 1px; min-width: 64px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2);
+    color: var(--text); font: inherit; cursor: pointer; text-align: center; }
+  .rz-day b { font-size: 12px; }
+  .rz-day span { font-size: 12px; color: var(--text-2); }
+  .rz-day small { font-size: 10px; color: var(--muted); }
+  .rz-day.libur b { color: #fca5a5; }
+  .rz-day.on { border-color: #5B9BFF; background: var(--accent-soft); }
+  .rz-day.on span, .rz-day.on small { color: var(--accent-fg); }
+  .rz-slot.full { border-style: dashed; color: var(--muted); }
+  .rz-slot.full small { color: #f59e0b; }
+  .rz-slot:disabled { opacity: .4; cursor: not-allowed; }
+  .rz-custom { position: relative; display: grid; place-items: center; gap: 2px; }
+  .rz-custom input { width: 100%; padding: 2px 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 12px; text-align: center; color-scheme: dark; }
+  .rz-when { margin: 2px 0 4px; padding: 9px 12px; border-radius: 10px; background: var(--surface-2); font-size: 13px; }
+  .rz-warn { color: #f59e0b; }
+  .rz-mode { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; font-size: 12.5px; color: var(--text-2); }
+  .rz-mode select { max-width: 340px; }
+  .input.sm { padding: 7px 10px; font-size: 12.5px; border-radius: 9px; }
+  /* Ringkasan Jadwalkan semua */
+  .rz-sum { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  .rz-sum-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; background: var(--surface-2); font-size: 12.5px; color: var(--text-2); }
+  .rz-sum-head label { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text); cursor: pointer; }
+  .rz-item { display: grid; grid-template-columns: 28px minmax(0, 1fr) 230px; align-items: center; gap: 10px; padding: 9px 12px; border-top: 1px solid var(--border); }
+  .rz-item.off .rz-it { opacity: .45; }
+  .rz-ck { display: grid; place-items: center; cursor: pointer; }
+  .rz-it { min-width: 0; }
+  .rz-it b { display: block; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rz-it small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rz-it-when select { width: 100%; }
+  .rz-skip { font-size: 12px; color: var(--muted); }
+  .rz-foot-note { margin-right: auto; align-self: center; font-size: 12px; color: var(--muted); }
+  @media (max-width: 640px) { .rz-item { grid-template-columns: 24px minmax(0, 1fr); } .rz-it-when { grid-column: 2; } .rz-mode { flex-direction: column; align-items: stretch; } }
   @media (max-width: 560px) { .rz-accs, .rz-slots { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   /* Sedang diunggah: isi tombol terisi sesuai persen */
   .btn.drv.up { opacity: 1; color: var(--text); background: linear-gradient(90deg, rgba(91, 155, 255, .28) var(--p), transparent var(--p)), var(--surface-2); }
@@ -846,74 +881,178 @@ async function pollRpz() {
   const uploading = Object.values(rpz).flat().some(t => t.status === 'queued');
   window.__rpzT = setTimeout(pollRpz, uploading ? 3000 : 30000);
 }
-// Dialog Jadwalkan: satu clip (it) atau semua clip yang belum dijadwalkan (it = null)
-async function openRpz(it, fresh = false) {
+// Dialog Jadwalkan: satu clip (it), atau semua clip yang belum dijadwalkan (it = null) dengan ringkasan untuk dicek dulu.
+// Pemilih jadwal: hari (14 hari ke depan) → slot jam upload hari itu (slot yang sudah terisi di akun terpilih ditandai), atau jam lain.
+async function openRpz(it) {
   let info;
-  try { info = await api('repliz_info', null, '&n=8' + (fresh ? '&fresh=1' : '')); } catch (e) { return toast(e.message); }
+  try { info = await api('repliz_info', null, '&n=8'); } catch (e) { return toast(e.message); }
   if (!info.key) {
     if (await bcDialog({ title: 'Hubungkan Repliz dulu', text: 'Isi Access Key & Secret Key Repliz di Pengaturan → API key (Repliz → Settings → Public API).', ok: 'Buka Pengaturan' })) location.href = 'settings.php?tab=keys';
     return;
   }
   if (info.error) return toast(info.error);
   if (!info.accounts.length) return toast('Belum ada akun TikTok / Instagram / YouTube / Facebook yang terhubung di Repliz.');
-  const targets = info.settings.targets.length ? info.settings.targets : info.accounts.map(a => a.id);
-  const cap = it ? (capLang === 'en' && it.en ? it.en : it) : null;
-  const full = cap ? [cap.title, cap.caption, (cap.hashtags || []).join(' ')].filter(Boolean).join('\n\n') : '';
-  const ytDesc = cap ? [cap.caption, (cap.hashtags || []).join(' ')].filter(Boolean).join('\n\n') : '';
-  const local = ts => { const d = new Date(ts * 1000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
-  const todo = it ? 1 : project.items.filter(x => jobs[x.job_id]?.status === 'done' && !(rpz[x.job_id] || []).some(t => t.status !== 'error')).length;
-  if (!it && !todo) return toast('Semua clip yang sudah dirender sudah dijadwalkan.');
+  const all = !it;
+  // Clip yang bisa dijadwalkan di mode "semua": sudah dirender & belum punya jadwal aktif
+  const clips = all ? project.items.filter(x => jobs[x.job_id]?.status === 'done' && !missing[x.iid] && !(rpz[x.job_id] || []).some(t => t.status !== 'error')) : [it];
+  if (all && !clips.length) return toast('Semua clip yang sudah dirender sudah dijadwalkan.');
+  const skipped = all ? project.items.filter(x => jobs[x.job_id]?.status === 'done').length - clips.length : 0;
+  const targets = info.settings.targets.length ? info.settings.targets.filter(id => info.accounts.some(a => a.id === id)) : info.accounts.map(a => a.id);
+  const T = x => capLang === 'en' && x.en ? x.en : x;
+  const cap = it ? T(it) : null;
+  const now = () => Date.now() / 1000;
+  const DAYN = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+  const fmtLong = at => new Date(at * 1000).toLocaleString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':');
+  // Semua slot jam upload ke depan (≥ 15 menit lagi), urut waktu
+  const allSlots = info.calendar.flatMap(d => d.slots.map(s => ({ ...s, date: d.date }))).filter(s => s.at > now() + 900);
+  const st = { date: null, at: null, custom: false, overrides: {}, off: new Set(), mode: 'slot', gap: 3 };
   let m = document.getElementById('rz-modal');
   m?.remove();
   m = document.createElement('div');
   m.id = 'rz-modal';
   m.className = 'np-modal';
-  m.innerHTML = `<form class="np-card rz-card" role="dialog" aria-modal="true" autocomplete="off">
-    <div class="np-head"><div><h3>${it ? 'Jadwalkan posting' : `Jadwalkan ${todo} clip`}</h3>
-      <p>${it ? esc(cap.title || 'Clip') : 'Satu clip per slot jam upload kosong, berurutan mulai waktu di bawah. Caption memakai judul, caption & hashtag AI tiap clip.'}</p></div>
+  m.innerHTML = `<form class="np-card rz-card${all ? ' rz-wide' : ''}" role="dialog" aria-modal="true" autocomplete="off">
+    <div class="np-head"><div><h3>${all ? 'Jadwalkan semua clip' : 'Jadwalkan posting'}</h3>
+      <p>${all ? `Cek ringkasan di bawah dulu. Hilangkan centang clip yang tidak mau diposting.${skipped ? ` ${skipped} clip yang sudah terjadwal tidak ditampilkan.` : ''}` : esc(cap.title || 'Clip')}</p></div>
       <button type="button" class="np-x" data-close aria-label="Tutup">${ic('x')}</button></div>
     <div class="np-lbl">Akun tujuan</div>
     <div class="rz-accs">${info.accounts.map(a => `<label class="rz-acc-opt"><input type="checkbox" value="${a.id}" ${targets.includes(a.id) ? 'checked' : ''}>
       <b>${RPZ_NAME[a.type] || a.type}</b><span>${esc(a.name || a.username)}</span></label>`).join('')}</div>
+    <div class="np-lbl">${all ? 'Mulai tayang' : 'Waktu tayang'}</div>
+    <div class="rz-days" data-days></div>
+    <div class="rz-slots" data-slots></div>
+    <div class="rz-when" data-when></div>
+    ${all ? `<div class="rz-mode"><span>Jarak antar clip</span>
+        <select class="input sm" data-mode><option value="slot">1 clip per slot jam upload (07.00 · 12.00 · 19.30)</option>
+          ${[2, 3, 4, 6, 12, 24].map(h => `<option value="${h}">Setiap ${h} jam</option>`).join('')}</select></div>
+      <div class="np-lbl">Ringkasan</div><div class="rz-sum" data-sum></div>`
+    : `<div class="np-lbl">Caption <small>(TikTok, Reels)</small></div><textarea class="input" id="rz-desc" rows="6" maxlength="2200">${esc([cap.title, cap.caption, (cap.hashtags || []).join(' ')].filter(Boolean).join('\n\n'))}</textarea>
+      <div class="rz-yt"><div class="np-lbl">Judul YouTube Shorts</div><input class="input" id="rz-yt" maxlength="100" value="${esc(cap.title || '')}"></div>`}
     <label class="chk rz-def"><input type="checkbox" id="rz-def"> Jadikan akun tujuan bawaan</label>
     <label class="chk rz-def"><input type="checkbox" id="rz-auto" ${info.settings.auto ? 'checked' : ''}> Jadwalkan otomatis setiap clip baru selesai render (ke akun bawaan, slot jam upload kosong berikutnya)</label>
-    <div class="np-lbl">${it ? 'Waktu tayang' : 'Mulai dari'}</div>
-    <div class="rz-slots">${info.slots.slice(0, 4).map((s, i) => `<button type="button" class="rz-slot${i ? '' : ' on'}" data-at="${s.at}">${rpzWhen(s.at)}<small>${esc(s.label)}</small></button>`).join('')}</div>
-    <input class="input" type="datetime-local" id="rz-at" value="${info.slots[0] ? local(info.slots[0].at) : ''}">
-    ${it ? `<div class="np-lbl">Caption <small>(TikTok, Reels)</small></div><textarea class="input" id="rz-desc" rows="6" maxlength="2200">${esc(full)}</textarea>
-      <div class="rz-yt"><div class="np-lbl">Judul YouTube Shorts</div><input class="input" id="rz-yt" maxlength="100" value="${esc(cap.title || '')}"></div>` : ''}
-    <div class="np-foot"><button type="button" class="btn ghost" data-close>Batal</button>
+    <div class="np-foot"><span class="rz-foot-note" data-note></span><button type="button" class="btn ghost" data-close>Batal</button>
       <button type="submit" class="btn primary" id="rz-go">${ic('calendar')} Jadwalkan</button></div>
   </form>`;
   document.body.appendChild(m);
-  const close = () => { m.classList.remove('show'); setTimeout(() => m.remove(), 200); };
+  const $m = s => m.querySelector(s);
   const sel = () => [...m.querySelectorAll('.rz-accs input:checked')].map(i => i.value);
-  const ytVis = () => { const y = m.querySelector('.rz-yt'); if (y) y.hidden = !info.accounts.some(a => a.type === 'youtube' && sel().includes(a.id)); };
-  ytVis();
-  m.addEventListener('change', e => { if (e.target.closest('.rz-accs')) ytVis(); if (e.target.id === 'rz-at') m.querySelectorAll('.rz-slot').forEach(b => b.classList.remove('on')); });
+  const taken = at => (info.taken[at] || []).some(a => sel().includes(a));
+  // Hari & slot: slot pertama yang kosong untuk akun terpilih
+  const firstFree = () => allSlots.find(s => !taken(s.at)) || allSlots[0];
+  const pick = s => { st.at = s.at; st.date = s.date; st.custom = false; };
+  pick(firstFree() || { at: Math.ceil(now() / 3600) * 3600 + 3600, date: info.calendar[0].date });
+
+  function paintPicker() {
+    $m('[data-days]').innerHTML = info.calendar.map((d, i) => {
+      const free = d.slots.filter(s => s.at > now() + 900 && !taken(s.at)).length;
+      const nm = i === 0 ? 'Hari ini' : i === 1 ? 'Besok' : DAYN[d.dow];
+      return `<button type="button" class="rz-day${d.date === st.date ? ' on' : ''}${d.libur ? ' libur' : ''}" data-date="${d.date}">
+        <b>${nm}</b><span>${+d.date.slice(8)} ${new Date(d.date + 'T00:00').toLocaleDateString('id-ID', { month: 'short' })}</span><small>${free ? free + ' slot' : 'penuh'}</small></button>`;
+    }).join('');
+    const day = info.calendar.find(d => d.date === st.date);
+    const hhmm = new Date(st.at * 1000).toTimeString().slice(0, 5);
+    $m('[data-slots]').innerHTML = (day?.slots || []).map(s => {
+      const past = s.at <= now() + 900, full = !past && taken(s.at);
+      return `<button type="button" class="rz-slot${!st.custom && st.at === s.at ? ' on' : ''}${full ? ' full' : ''}" data-at="${s.at}" ${past ? 'disabled' : ''}
+        title="${full ? 'Sudah ada jadwal di slot ini untuk akun terpilih' : ''}">${s.time.replace(':', '.')}<small>${past ? 'lewat' : full ? 'terisi' : esc(s.label)}</small></button>`;
+    }).join('') + `<label class="rz-slot rz-custom${st.custom ? ' on' : ''}">Jam lain<input type="time" data-time value="${st.custom ? hhmm : ''}" step="300"></label>`;
+    $m('[data-when]').innerHTML = `📅 <b>${fmtLong(st.at)} WIB</b>${taken(st.at) ? ' · <span class="rz-warn">sudah ada jadwal di jam ini</span>' : ''}`;
+  }
+
+  // Ringkasan "Jadwalkan semua": waktu tiap clip dihitung dari waktu mulai (per slot kosong / jarak tetap); bisa diubah per clip
+  function plan() {
+    const used = new Set(Object.values(st.overrides));
+    const out = {};
+    let cur = st.at, slots = allSlots.filter(s => s.at >= st.at && !taken(s.at) && !used.has(s.at)), k = 0;
+    for (const x of clips) {
+      if (st.off.has(x.job_id)) continue;
+      if (st.overrides[x.job_id]) { out[x.job_id] = st.overrides[x.job_id]; continue; }
+      if (st.mode === 'slot') {
+        // Clip pertama tepat di waktu mulai (boleh jam lain), sisanya slot kosong berikutnya
+        if (k === 0) { out[x.job_id] = st.at; slots = slots.filter(s => s.at !== st.at); }
+        else { const s = slots.shift(); out[x.job_id] = s ? s.at : (Object.values(out).at(-1) || st.at) + 86400; }
+      } else out[x.job_id] = cur + k * st.gap * 3600;
+      k++;
+    }
+    return out;
+  }
+  function paintSum() {
+    if (!all) return;
+    const p = plan(), accs = sel().length, on = clips.filter(x => !st.off.has(x.job_id));
+    const opts = cur => allSlots.filter(s => !taken(s.at) || s.at === cur).slice(0, 40)
+      .map(s => `<option value="${s.at}" ${s.at === cur ? 'selected' : ''}>${rpzWhen(s.at)} · ${esc(s.label)}</option>`).join('');
+    $m('[data-sum]').innerHTML = `<div class="rz-sum-head"><label><input type="checkbox" data-all ${on.length === clips.length ? 'checked' : ''}> ${on.length} dari ${clips.length} clip</label>
+        <span>${on.length * accs} posting ke ${accs} akun</span></div>`
+      + clips.map((x, i) => {
+        const c = T(x), at = p[x.job_id], off = st.off.has(x.job_id);
+        const inSlots = at && allSlots.some(s => s.at === at);
+        return `<div class="rz-item${off ? ' off' : ''}"><label class="rz-ck"><input type="checkbox" data-job="${x.job_id}" ${off ? '' : 'checked'}></label>
+          <div class="rz-it"><b>#${project.items.indexOf(x) + 1} ${esc(c.title || 'Clip')}</b><small>${esc((c.caption || '').split('\n')[0].slice(0, 110))}</small></div>
+          <div class="rz-it-when">${off ? '<span class="rz-skip">tidak diposting</span>'
+            : `<select class="input sm" data-at-job="${x.job_id}">${inSlots ? '' : `<option value="${at}" selected>${rpzWhen(at)}</option>`}${opts(at)}</select>`}</div></div>`;
+      }).join('');
+    const times = Object.values(p);
+    $m('[data-note]').textContent = times.length ? `${times.length} clip · ${rpzWhen(Math.min(...times))} – ${rpzWhen(Math.max(...times))}` : '';
+    $m('#rz-go').innerHTML = `${ic('calendar')} Jadwalkan ${times.length} clip`;
+    $m('#rz-go').disabled = !times.length;
+  }
+  const ytVis = () => { const y = $m('.rz-yt'); if (y) y.hidden = !info.accounts.some(a => a.type === 'youtube' && sel().includes(a.id)); };
+  const repaint = () => { paintPicker(); paintSum(); ytVis(); };
+  repaint();
+
+  const close = () => { m.classList.remove('show'); setTimeout(() => m.remove(), 200); };
   m.addEventListener('click', e => {
     if (e.target === m || e.target.closest('[data-close]')) return close();
-    const s = e.target.closest('.rz-slot');
-    if (s) { m.querySelector('#rz-at').value = local(+s.dataset.at); m.querySelectorAll('.rz-slot').forEach(b => b.classList.toggle('on', b === s)); }
+    const d = e.target.closest('.rz-day');
+    if (d) {
+      // Pindah hari: slot kosong pertama hari itu (atau slot pertama yang belum lewat)
+      const day = info.calendar.find(x => x.date === d.dataset.date), ok = day.slots.filter(s => s.at > now() + 900);
+      const s = ok.find(s => !taken(s.at)) || ok[0];
+      if (s) pick({ ...s, date: day.date }); else { st.date = day.date; st.custom = true; st.at = Math.max(st.at, Math.ceil(now() / 900) * 900 + 900); }
+      st.overrides = {}; return repaint();
+    }
+    const s = e.target.closest('.rz-slot[data-at]');
+    if (s && !s.disabled) { st.at = +s.dataset.at; st.custom = false; st.overrides = {}; return repaint(); }
+    if (e.target.closest('.rz-custom') && !e.target.matches('input')) $m('[data-time]').showPicker?.();
   });
-  m.querySelector('form').addEventListener('submit', async e => {
+  m.addEventListener('change', e => {
+    const t = e.target;
+    if (t.closest('.rz-accs')) { st.overrides = {}; return repaint(); }
+    if (t.matches('[data-time]') && t.value) {
+      // Jam lain di hari terpilih (WIB / jam lokal laptop)
+      const at = Math.floor(new Date(`${st.date}T${t.value}:00`).getTime() / 1000);
+      if (at <= now() + 60) { toast('Jam itu sudah lewat.'); return repaint(); }
+      st.at = at; st.custom = true; st.overrides = {}; return repaint();
+    }
+    if (t.matches('[data-mode]')) { st.mode = t.value === 'slot' ? 'slot' : 'gap'; st.gap = +t.value || 3; st.overrides = {}; return paintSum(); }
+    if (t.matches('[data-job]')) { t.checked ? st.off.delete(t.dataset.job) : st.off.add(t.dataset.job); return paintSum(); }
+    if (t.matches('[data-all]')) { st.off = t.checked ? new Set() : new Set(clips.map(x => x.job_id)); return paintSum(); }
+    if (t.matches('[data-at-job]')) { st.overrides[t.dataset.atJob] = +t.value; return paintSum(); }
+  });
+  $m('form').addEventListener('submit', async e => {
     e.preventDefault();
     const accounts = sel();
     if (!accounts.length) return toast('Pilih minimal satu akun tujuan.');
-    const at = Math.floor(new Date(m.querySelector('#rz-at').value).getTime() / 1000);
-    if (!at || at < Date.now() / 1000) return toast('Pilih waktu tayang yang belum lewat.');
-    const go = m.querySelector('#rz-go');
+    if (st.at < now() + 60) return toast('Pilih waktu tayang yang belum lewat.');
+    const times = all ? plan() : { [it.job_id]: st.at };
+    const jobsSel = Object.keys(times);
+    if (!jobsSel.length) return toast('Centang minimal satu clip.');
+    const dup = Object.values(times).filter((t, i, a) => a.indexOf(t) !== i).length;
+    if (dup && !await bcConfirm({ title: 'Ada clip di jam yang sama', text: `${dup} clip dijadwalkan di jam yang sama dengan clip lain. Tetap lanjut?`, ok: 'Tetap jadwalkan', danger: false })) return;
+    const go = $m('#rz-go');
     go.disabled = true; go.innerHTML = '<span class="spin"></span> Menjadwalkan…';
     try {
-      const auto = m.querySelector('#rz-auto').checked, def = m.querySelector('#rz-def').checked;
+      const auto = $m('#rz-auto').checked, def = $m('#rz-def').checked;
       // Otomatis butuh akun bawaan: kalau belum ada, akun yang dipilih sekarang dijadikan bawaan
       if (def || auto !== info.settings.auto || (auto && !info.settings.targets.length))
         await api('repliz_settings', { settings: { ...info.settings, auto, targets: def || !info.settings.targets.length ? accounts : info.settings.targets } });
-      const texts = it ? { [it.job_id]: { description: m.querySelector('#rz-desc').value.trim(), title: m.querySelector('#rz-yt').value.trim(), yt_description: ytDesc } } : {};
-      const r = await api('repliz_schedule', it ? { jobs: [it.job_id], project: project.id, accounts, at, texts } : { project: project.id, accounts, at });
+      const texts = it ? { [it.job_id]: { description: $m('#rz-desc').value.trim(), title: $m('#rz-yt').value.trim(),
+        yt_description: [cap.caption, (cap.hashtags || []).join(' ')].filter(Boolean).join('\n\n') } } : {};
+      const r = await api('repliz_schedule', { jobs: jobsSel, project: project.id, accounts, at: st.at, times, texts });
       Object.assign(rpz, r.repliz || {});
       close(); paintRpz(); pollRpz();
-      toast(it ? `Dijadwalkan ke ${accounts.length} akun · ${rpzWhen(r.plan[0].at)}` : `${r.plan.length} clip dijadwalkan ke ${accounts.length} akun, mulai ${rpzWhen(r.plan[0].at)}`);
+      const ts = r.plan.map(x => x.at);
+      toast(it ? `Dijadwalkan ke ${accounts.length} akun · ${rpzWhen(ts[0])}` : `${r.plan.length} clip dijadwalkan ke ${accounts.length} akun · ${rpzWhen(Math.min(...ts))} – ${rpzWhen(Math.max(...ts))}`);
     } catch (err) { toast(err.message); go.disabled = false; go.innerHTML = `${ic('calendar')} Jadwalkan`; }
   });
   m.hidden = false;
