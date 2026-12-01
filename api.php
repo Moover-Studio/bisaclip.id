@@ -1607,6 +1607,10 @@ switch ($action) {
         }
         $ids = array_map('strval', (array) ($in['accounts'] ?? []));
         $accs = array_values(array_filter($all, fn($a) => in_array($a['id'], $ids, true)));
+        // Anti spam: satu akun per platform untuk satu clip
+        if (count($accs) !== count(repliz_one_per_platform($accs))) {
+            respond(['error' => 'Pilih satu akun saja per platform (mis. satu akun TikTok), supaya satu clip tidak diposting ke banyak akun.'], 400);
+        }
         if (!$accs) {
             respond(['error' => 'Pilih minimal satu akun tujuan.'], 400);
         }

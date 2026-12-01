@@ -119,6 +119,11 @@ if (!valid_job_id($id)) {
   .rz-acc-opt { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); cursor: pointer; font-size: 13px; min-width: 0; }
   .rz-acc-opt span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rz-acc-opt:has(input:checked) { border-color: #5B9BFF; background: var(--accent-soft); }
+  .rz-acc-opt.dis { opacity: .45; cursor: not-allowed; }
+  .rz-acc-opt span { color: var(--text); }
+  .rz-plat + .rz-plat { margin-top: 10px; }
+  .rz-plat-h { margin-bottom: 6px; font-size: 12px; font-weight: 700; color: var(--text-2); }
+  .rz-plat-h span { font-weight: 500; color: #f59e0b; }
   .rz-lbl { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .rz-def { display: flex; align-items: center; gap: 7px; margin: 10px 0 2px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
   .rz-slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
@@ -897,7 +902,16 @@ async function openRpz(it) {
   const clips = all ? project.items.filter(x => jobs[x.job_id]?.status === 'done' && !missing[x.iid] && !(rpz[x.job_id] || []).some(t => t.status !== 'error')) : [it];
   if (all && !clips.length) return toast('Semua clip yang sudah dirender sudah dijadwalkan.');
   const skipped = all ? project.items.filter(x => jobs[x.job_id]?.status === 'done').length - clips.length : 0;
-  const targets = info.settings.targets.length ? info.settings.targets.filter(id => info.accounts.some(a => a.id === id)) : info.accounts.map(a => a.id);
+  // Platform yang sudah dipakai clip ini (jadwal aktif / sudah tayang): platform => nama akun. Anti spam: 1 akun per platform.
+  const usedBy = {};
+  if (it) for (const t of rpz[it.job_id] || []) if (t.status !== 'error') usedBy[t.account.type] ??= t.account;
+  // Akun bawaan: maksimal satu per platform (yang pertama di pengaturan, atau akun pertama platform itu), kecuali platform terpakai
+  const targets = [];
+  for (const id of info.settings.targets.length ? info.settings.targets : info.accounts.map(a => a.id)) {
+    const a = info.accounts.find(x => x.id === id);
+    if (a && !usedBy[a.type] && !targets.some(t => info.accounts.find(x => x.id === t).type === a.type)) targets.push(id);
+  }
+  const types = [...new Set(info.accounts.map(a => a.type))];
   const T = x => capLang === 'en' && x.en ? x.en : x;
   const cap = it ? T(it) : null;
   const now = () => Date.now() / 1000;
@@ -915,9 +929,10 @@ async function openRpz(it) {
     <div class="np-head"><div><h3>${all ? 'Jadwalkan semua clip' : 'Jadwalkan posting'}</h3>
       <p>${all ? `Cek ringkasan di bawah dulu. Hilangkan centang clip yang tidak mau diposting.${skipped ? ` ${skipped} clip yang sudah terjadwal tidak ditampilkan.` : ''}` : esc(cap.title || 'Clip')}</p></div>
       <button type="button" class="np-x" data-close aria-label="Tutup">${ic('x')}</button></div>
-    <div class="np-lbl">Akun tujuan</div>
-    <div class="rz-accs">${info.accounts.map(a => `<label class="rz-acc-opt"><input type="checkbox" value="${a.id}" ${targets.includes(a.id) ? 'checked' : ''}>
-      <b>${RPZ_NAME[a.type] || a.type}</b><span>${esc(a.name || a.username)}</span></label>`).join('')}</div>
+    <div class="np-lbl">Akun tujuan <small>· pilih 1 akun per platform, supaya satu clip tidak diposting ke banyak akun</small></div>
+    ${types.map(ty => `<div class="rz-plat"><div class="rz-plat-h">${RPZ_NAME[ty] || ty}${usedBy[ty] ? ` <span>· clip ini sudah dijadwalkan ke ${esc(usedBy[ty].name)}</span>` : ''}</div>
+      <div class="rz-accs">${info.accounts.filter(a => a.type === ty).map(a => `<label class="rz-acc-opt${usedBy[ty] ? ' dis' : ''}"><input type="checkbox" value="${a.id}" data-type="${ty}"
+        ${targets.includes(a.id) ? 'checked' : ''} ${usedBy[ty] ? 'disabled' : ''}><span>${esc(a.name || a.username)}</span></label>`).join('')}</div></div>`).join('')}
     <div class="np-lbl">${all ? 'Mulai tayang' : 'Waktu tayang'}</div>
     <div class="rz-days" data-days></div>
     <div class="rz-slots" data-slots></div>
@@ -1017,7 +1032,11 @@ async function openRpz(it) {
   });
   m.addEventListener('change', e => {
     const t = e.target;
-    if (t.closest('.rz-accs')) { st.overrides = {}; return repaint(); }
+    if (t.closest('.rz-accs')) {
+      // Satu akun per platform: mencentang akun lain di platform yang sama melepas akun sebelumnya
+      if (t.checked) m.querySelectorAll(`.rz-accs input[data-type="${t.dataset.type}"]`).forEach(x => { if (x !== t) x.checked = false; });
+      st.overrides = {}; return repaint();
+    }
     if (t.matches('[data-time]') && t.value) {
       // Jam lain di hari terpilih (WIB / jam lokal laptop)
       const at = Math.floor(new Date(`${st.date}T${t.value}:00`).getTime() / 1000);

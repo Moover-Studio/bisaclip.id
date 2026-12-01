@@ -171,7 +171,15 @@ function repliz_enqueue(array $job, array $item, array $accounts, int $at, ?arra
     }
     $cap = repliz_caption($item);
     $n = 0;
-    foreach ($accounts as $a) {
+    // Anti spam: satu clip hanya ke satu akun per platform. Platform yang sudah punya jadwal aktif / sudah tayang untuk clip ini
+    // (render mana pun dari clip yang sama) dilewati; akun kedua di platform yang sama juga dilewati.
+    $busy = repliz_clip_platforms((string) ($job['project_id'] ?? ''), (string) ($item['iid'] ?? ''));
+    $skipped = [];
+    foreach (repliz_one_per_platform($accounts) as $a) {
+        if (isset($busy[$a['type']]) && $busy[$a['type']] !== $a['id']) {
+            $skipped[] = $a['type'];
+            continue;
+        }
         $id = substr(sha1($job['id'] . '|' . $a['id'] . '|' . $at), 0, 16);
         // Jadwal lama clip ini ke akun yang sama yang belum dikirim: ganti dengan yang baru
         foreach (repliz_tickets() as $old) {
@@ -190,8 +198,35 @@ function repliz_enqueue(array $job, array $item, array $accounts, int $at, ?arra
         ]);
         $n++;
     }
+    if (!$n && $skipped) {
+        throw new RuntimeException('Clip ini sudah dijadwalkan / tayang di ' . implode(', ', array_unique($skipped)) . '. Satu clip hanya untuk satu akun per platform.');
+    }
     repliz_spawn_sender();
     return $n;
+}
+
+/** Satu akun per platform (yang pertama di daftar), supaya satu clip tidak diposting ke banyak akun di platform yang sama. */
+function repliz_one_per_platform(array $accounts): array
+{
+    $seen = [];
+    return array_values(array_filter($accounts, function ($a) use (&$seen) {
+        if (isset($seen[$a['type']])) {
+            return false;
+        }
+        return $seen[$a['type']] = true;
+    }));
+}
+
+/** Platform yang sudah dipakai satu clip (jadwal aktif / sudah tayang): platform => id akun. */
+function repliz_clip_platforms(string $project, string $item): array
+{
+    $out = [];
+    foreach (repliz_tickets() as $t) {
+        if ($t['project'] === $project && $t['item'] === $item && $item !== '' && $t['status'] !== 'error') {
+            $out[$t['account']['type']] ??= $t['account']['id'];
+        }
+    }
+    return $out;
 }
 
 function repliz_spawn_sender(): void
@@ -414,11 +449,10 @@ function repliz_sync(): array
         if (!in_array($t['status'], ['scheduled', 'process'], true) || empty($t['schedule_id']) || $n >= 20) {
             continue;
         }
-        // Belum waktunya tayang: tidak perlu dicek
-        if ($t['status'] === 'scheduled' && $t['at'] > time() + 60) {
-            continue;
-        }
-        if (($t['checked_at'] ?? 0) > time() - 120) {
+        // Belum waktunya tayang: dicek tiap 10 menit saja (untuk tahu kalau jadwalnya dihapus / diubah di dasbor Repliz);
+        // sudah waktunya / sedang tayang: tiap 2 menit
+        $every = $t['status'] === 'scheduled' && $t['at'] > time() + 60 ? 600 : 120;
+        if (($t['checked_at'] ?? 0) > time() - $every) {
             continue;
         }
         $n++;
@@ -429,7 +463,7 @@ function repliz_sync(): array
         }
         $t['checked_at'] = time();
         if ($code === 404) {
-            $t = ['status' => 'error', 'error' => 'Jadwal dihapus di Repliz.'] + $t;
+            $t = ['status' => 'error', 'error' => 'Jadwal dihapus di dasbor Repliz, tidak akan tayang. Klik Coba lagi untuk menjadwalkan ulang.'] + $t;
         } elseif ($code >= 200 && $code < 300) {
             $st = (string) ($d['status'] ?? '');
             if ($st === 'success') {
