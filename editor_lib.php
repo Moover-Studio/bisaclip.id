@@ -20,7 +20,9 @@ const OVERLAY_MARGIN = 115;
  * - sweep : pita cahaya miring yang menyapu layar (angle = arah, radian)
  * - anamorphic : garis flare horizontal ala lensa anamorphic + inti, halo & ghost
  * - glow  : video diberi cahaya lembut (bloom) dari salinan blur-nya
- * - zoom  : zoom punch cepat lalu kembali; shake: guncangan kamera yang mereda; vignette: tepi layar menggelap
+ * - zoom  : gerak kamera (amt = perbesaran maks. di intensitas 100%), mode: punch (cepat masuk lalu kembali), hold (masuk lalu
+ *           bertahan, lepas halus di akhir), out (mulai dekat lalu mundur), push (maju pelan sepanjang efek). Titik fokus per efek: fx, fy.
+ *   shake: guncangan kamera yang mereda; vignette: tepi layar menggelap
  * blobs: [x0, y0, x1, y1, radius, R, G, B] — posisi awal/akhir & radius dalam pecahan lebar layar.
  * color: [R, G, B] untuk flash, sweep & anamorphic.
  * Rumus yang sama dipakai preview di editor (drawEffects) supaya hasil render sama.
@@ -50,7 +52,10 @@ const EFFECT_PRESETS = [
     'flash' => ['label' => 'Flash Putih', 'kind' => 'flash', 'dur' => 0.6, 'color' => [255, 255, 255]],
     'flash_warm' => ['label' => 'Flash Hangat', 'kind' => 'flash', 'dur' => 0.6, 'color' => [255, 196, 135]],
     'dip' => ['label' => 'Fade Hitam', 'kind' => 'dip', 'dur' => 0.8],
-    'zoom' => ['label' => 'Zoom Punch', 'kind' => 'zoom', 'dur' => 0.6],
+    'zoom' => ['label' => 'Zoom Punch', 'kind' => 'zoom', 'mode' => 'punch', 'amt' => 0.18, 'dur' => 0.6],
+    'zoom_hold' => ['label' => 'Zoom In Tahan', 'kind' => 'zoom', 'mode' => 'hold', 'amt' => 0.2, 'dur' => 2.0],
+    'zoom_out' => ['label' => 'Zoom Out', 'kind' => 'zoom', 'mode' => 'out', 'amt' => 0.22, 'dur' => 0.8],
+    'zoom_push' => ['label' => 'Push-in Pelan', 'kind' => 'zoom', 'mode' => 'push', 'amt' => 0.12, 'dur' => 4.0],
     'shake' => ['label' => 'Guncangan', 'kind' => 'shake', 'dur' => 0.5],
     'vignette' => ['label' => 'Vignette', 'kind' => 'vignette', 'dur' => 2],
     // Filter (color grading): eq = [kecerahan, kontras, saturasi], tint = [R, G, B, kekuatan] dicampur mode soft light.
@@ -334,6 +339,25 @@ function effect_env_expr(string $kind, float $d, string $v = 'T'): string
         'shake' => "(1-$p)",
         default => "min(1,2.5*min($p,1-$p))",
     };
+}
+
+/** Kurva gerak zoom (0 = normal, 1 = perbesaran penuh) menurut mode preset; waktu lokal $v detik, durasi $d. Sama dengan zoomEnv() di editor. */
+function zoom_env_expr(array $pre, float $d, string $v = 't'): string
+{
+    $p = "min(1,max(0,$v/$d))";
+    $T = "max(0,$v)";
+    switch ($pre['mode'] ?? 'punch') {
+        case 'hold':
+            $a = round(min(0.35, $d * 0.35), 3);
+            $r = round(min(0.25, $d * 0.2), 3);
+            $h = round($d - $r, 3);
+            return "if(lt($T,$a),sin($T/$a*PI/2),if(gt($T,$h),cos(min(1,($T-$h)/$r)*PI/2),1))";
+        case 'out':
+            return "pow(1-$p,3)";
+        case 'push':
+            return "(1-cos(PI*$p))/2";
+    }
+    return effect_env_expr('zoom', $d, $v);
 }
 
 /**
@@ -1589,7 +1613,8 @@ function sanitize_edit(array $in, array $current): array
             's' => round($s, 3),
             'e' => round($num($fx['e'] ?? $s + 1, $s + 0.2, $hi), 3),
             'intensity' => (int) $num($fx['intensity'] ?? 100, 0, 100),
-        ];
+        ] + (EFFECT_PRESETS[$fx['type']]['kind'] === 'zoom'
+            ? ['fx' => round($num($fx['fx'] ?? 0.5, 0, 1), 3), 'fy' => round($num($fx['fy'] ?? 0.42, 0, 1), 3)] : []);
     }
     $ov = (array) ($in['overlay'] ?? []);
     $file = overlay_file_ok($ov['file'] ?? null) ? $ov['file'] : '';
@@ -2182,17 +2207,21 @@ function overlay_graph(array $edit, string $in, string $out, bool $withMedia = t
         if (!$pre || $e - $s < 0.05 || $fx['intensity'] <= 0) {
             continue;
         }
-        $item = ['s' => round($s, 3), 'e' => round($e, 3), 'd' => round($e - $s, 3), 'k' => $fx['intensity'] / 100, 'pre' => $pre];
+        $item = ['s' => round($s, 3), 'e' => round($e, 3), 'd' => round($e - $s, 3), 'k' => $fx['intensity'] / 100, 'pre' => $pre,
+            'fx' => (float) ($fx['fx'] ?? 0.5), 'fy' => (float) ($fx['fy'] ?? 0.42)];
         $groups[match ($pre['kind']) { 'zoom', 'shake' => 'move', 'grade' => 'grade', 'glow' => 'glow', 'dip', 'vignette' => 'dark', default => 'screen' }][] = $item;
     }
     // 1. Gerak kamera (zoom punch / guncangan): potongan video di rentang efek diubah lalu ditempel kembali
     foreach ($groups['move'] as $j => $fx) {
         [$s, $e, $d, $k] = [$fx['s'], $fx['e'], $fx['d'], $fx['k']];
-        $env = effect_env_expr($fx['pre']['kind'], $d, 't');
         if ($fx['pre']['kind'] === 'zoom') {
-            $z = "(1+0.18*$k*$env)";
-            $tf = "scale=w='trunc(1080*$z/2)*2':h='trunc(1920*$z/2)*2':eval=frame:flags=bicubic,crop=1080:1920";
+            // Perbesar di sekitar titik fokus (fx, fy = pecahan layar): titik itu tetap di tempatnya selama zoom
+            $env = zoom_env_expr($fx['pre'], $d, 't');
+            $z = '(1+' . ($fx['pre']['amt'] ?? 0.18) . "*$k*$env)";
+            $tf = "scale=w='trunc(1080*$z/2)*2':h='trunc(1920*$z/2)*2':eval=frame:flags=bicubic,"
+                . sprintf("crop=1080:1920:x='(iw-ow)*%.3f':y='(ih-oh)*%.3f'", $fx['fx'], $fx['fy']);
         } else {
+            $env = effect_env_expr($fx['pre']['kind'], $d, 't');
             // Sedikit diperbesar (ikut mereda) supaya geseran tidak memperlihatkan tepi frame
             $z = "(1+0.06*$env)";
             $a = round(30 * $k, 1);

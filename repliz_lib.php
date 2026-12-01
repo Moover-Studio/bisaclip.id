@@ -49,26 +49,48 @@ function repliz_http(string $method, string $path, ?array $body = null, int $tim
     if (!$k) {
         throw new RuntimeException('API key Repliz belum diisi. Buka Pengaturan → API key.');
     }
-    $ch = curl_init(REPLIZ_BASE . $path);
-    curl_setopt_array($ch, [
-        CURLOPT_CUSTOMREQUEST => $method,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => $timeout,
-        CURLOPT_CONNECTTIMEOUT => 15,
-        CURLOPT_HTTPHEADER => array_merge(['Authorization: Basic ' . base64_encode($k['access'] . ':' . $k['secret']), 'Accept: application/json'],
-            $body !== null ? ['Content-Type: application/json'] : []),
-    ]);
-    if ($body !== null) {
-        curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    // DNS di jaringan kantor kadang gagal ("name lookup timed out"): alamat IP terakhir yang berhasil diingat, dan kalau
+    // pencarian nama gagal, permintaan langsung diulang ke IP itu (tanpa menunggu DNS lagi)
+    $host = parse_url(REPLIZ_BASE, PHP_URL_HOST);
+    $ipFile = REPLIZ_DIR . '/ip.txt';
+    for ($try = 0; $try < 2; $try++) {
+        $ch = curl_init(REPLIZ_BASE . $path);
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_CONNECTTIMEOUT => min(10, $timeout),
+            CURLOPT_HTTPHEADER => array_merge(['Authorization: Basic ' . base64_encode($k['access'] . ':' . $k['secret']), 'Accept: application/json'],
+                $body !== null ? ['Content-Type: application/json'] : []),
+        ]);
+        if ($try === 1) {
+            curl_setopt($ch, CURLOPT_RESOLVE, ["$host:443:" . trim((string) @file_get_contents($ipFile))]);
+        }
+        if ($body !== null) {
+            curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        }
+        $res = curl_exec($ch);
+        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $err = curl_error($ch);
+        $errno = curl_errno($ch);
+        $ip = (string) curl_getinfo($ch, CURLINFO_PRIMARY_IP);
+        curl_close($ch);
+        if ($res !== false) {
+            if ($try === 0 && $ip !== '' && trim((string) @file_get_contents($ipFile)) !== $ip) {
+                @mkdir(REPLIZ_DIR, 0777, true);
+                @file_put_contents($ipFile, $ip);
+                @chmod($ipFile, 0666);
+            }
+            return [$code, json_decode((string) $res, true)];
+        }
+        // Hanya gagal cari nama (6 = couldn't resolve host, 28 + "name lookup" = DNS timeout) yang diulang lewat IP tersimpan
+        $dns = $errno === 6 || stripos($err, 'name lookup') !== false || stripos($err, 'resolve') !== false;
+        if ($try === 0 && $dns && is_file($ipFile)) {
+            continue;
+        }
+        break;
     }
-    $res = curl_exec($ch);
-    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $err = curl_error($ch);
-    curl_close($ch);
-    if ($res === false) {
-        throw new RuntimeException(function_exists('is_net_error') && is_net_error($err) ? NET_ERROR_MSG : 'Repliz tidak bisa dihubungi: ' . $err);
-    }
-    return [$code, json_decode((string) $res, true)];
+    throw new RuntimeException(function_exists('is_net_error') && is_net_error($err) ? NET_ERROR_MSG : 'Repliz tidak bisa dihubungi: ' . $err);
 }
 
 /** Pesan error Repliz yang mudah dipahami. */
@@ -103,7 +125,14 @@ function repliz_accounts(bool $fresh = false): array
         return $c['list'];
     }
     $q = 'page=1&limit=100&status=connected&' . implode('&', array_map(fn($t) => 'types[]=' . $t, REPLIZ_TYPES));
-    [$code, $d] = repliz_http('GET', '/public/account?' . $q);
+    try {
+        [$code, $d] = repliz_http('GET', '/public/account?' . $q, null, 12);
+    } catch (Throwable $e) {
+        if (is_array($c) && !empty($c['list'])) {
+            return $c['list'];   // internet / DNS bermasalah: daftar akun terakhir
+        }
+        throw $e;
+    }
     if ($code < 200 || $code >= 300) {
         throw new RuntimeException(repliz_error_text($code, $d));
     }
@@ -550,10 +579,10 @@ function repliz_taken(bool $fresh = false): array
         $remote = [];
         try {
             foreach (['pending', 'process'] as $st) {
-                [$code, $d] = repliz_http('GET', "/public/schedule?page=1&limit=100&status=$st", null, 15);
+                [$code, $d] = repliz_http('GET', "/public/schedule?page=1&limit=100&status=$st", null, 8);
                 foreach ((array) ($code === 200 ? $d['docs'] ?? [] : []) as $s) {
                     if (($ts = strtotime((string) ($s['scheduleAt'] ?? ''))) && !empty($s['accountId'])) {
-                        $remote[] = [$ts, (string) $s['accountId']];
+                        $remote[] = [$ts, (string) $s['accountId'], (string) ($s['_id'] ?? $s['id'] ?? ''), $st, mb_substr((string) (($s['title'] ?? '') ?: ($s['description'] ?? '')), 0, 120)];
                     }
                 }
             }
@@ -564,7 +593,7 @@ function repliz_taken(bool $fresh = false): array
     } else {
         $remote = (array) $c['list'];
     }
-    foreach ($remote as [$ts, $acc]) {
+    foreach ($remote as [$ts, $acc]) {   // [ts, akun, id jadwal, status, teks] (lihat repliz_calendar_posts)
         // Jadwal yang dekat (±10 menit) dengan slot dianggap mengisi slot itu
         $taken[(int) (round($ts / 600) * 600)][] = $acc;
         $taken[(int) $ts][] = $acc;
@@ -585,5 +614,63 @@ function repliz_calendar(int $days = 14): array
         $out[] = ['date' => $date, 'dow' => $dow, 'libur' => count($slots) === 2,
             'slots' => array_map(fn($s) => ['time' => $s[0], 'label' => $s[1], 'at' => (new DateTime("$date {$s[0]}:00", $tz))->getTimestamp()], $slots)];
     }
+    return $out;
+}
+
+/**
+ * Jadwal posting Repliz untuk Kalender upload (rentang tanggal lokal): tiket dari BisaClip + jadwal yang dibuat langsung di dasbor
+ * Repliz (antri / sedang tayang). Hasil: [{id, at, date, time, status, platform, account, title, pid, iid, aid, start, end, source}].
+ */
+function repliz_calendar_posts(string $from, string $to, callable $readProject): array
+{
+    if (!repliz_key()) {
+        return [];
+    }
+    $tz = new DateTimeZone(APP_TZ);
+    $day = fn(int $ts) => (new DateTime('@' . $ts))->setTimezone($tz);
+    $out = [];
+    $ours = [];
+    $projects = [];
+    foreach (repliz_tickets() as $t) {
+        $ours[(string) ($t['schedule_id'] ?? '')] = true;
+        $d = $day((int) $t['at']);
+        if ($d->format('Y-m-d') < $from || $d->format('Y-m-d') > $to) {
+            continue;
+        }
+        $p = $projects[$t['project']] ??= $readProject((string) $t['project']);
+        $it = null;
+        foreach ($p['items'] ?? [] as $x) {
+            if (($x['iid'] ?? '') === $t['item']) { $it = $x; break; }
+        }
+        $out[] = ['id' => $t['id'], 'at' => (int) $t['at'], 'date' => $d->format('Y-m-d'), 'time' => $d->format('H:i'),
+            'status' => $t['status'], 'error' => $t['error'] ?? null, 'url' => $t['post_url'] ?? null,
+            'platform' => $t['account']['type'], 'account' => $t['account']['name'],
+            'title' => (string) ($it['title'] ?? $t['title'] ?: strtok((string) $t['description'], "\n")),
+            'pid' => (string) $t['project'], 'aid' => (string) ($p['analysis_id'] ?? ''),
+            'start' => (float) ($it['start'] ?? 0), 'end' => (float) ($it['end'] ?? 0), 'source' => 'bisaclip'];
+    }
+    // Jadwal dari dasbor Repliz (bukan dari BisaClip)
+    $accs = [];
+    foreach (repliz_accounts() as $a) {
+        $accs[$a['id']] = $a;
+    }
+    repliz_taken();   // menyegarkan cache jadwal Repliz (maks. sekali per menit)
+    $c = json_decode((string) @file_get_contents(REPLIZ_DIR . '/remote_taken.json'), true);
+    foreach ((array) ($c['list'] ?? []) as $r) {
+        [$ts, $acc, $sid, $st, $txt] = $r + [0, '', '', 'pending', ''];
+        if (!$sid || isset($ours[$sid])) {
+            continue;
+        }
+        $d = $day((int) $ts);
+        if ($d->format('Y-m-d') < $from || $d->format('Y-m-d') > $to) {
+            continue;
+        }
+        $a = $accs[$acc] ?? null;
+        $out[] = ['id' => 'r' . $sid, 'at' => (int) $ts, 'date' => $d->format('Y-m-d'), 'time' => $d->format('H:i'),
+            'status' => $st === 'process' ? 'process' : 'scheduled', 'error' => null, 'url' => null,
+            'platform' => (string) ($a['type'] ?? ''), 'account' => (string) ($a['name'] ?? $a['username'] ?? 'Akun Repliz'),
+            'title' => strtok($txt, "\n") ?: 'Posting dari dasbor Repliz', 'pid' => '', 'aid' => '', 'start' => 0, 'end' => 0, 'source' => 'repliz'];
+    }
+    usort($out, fn($a, $b) => $a['at'] <=> $b['at']);
     return $out;
 }

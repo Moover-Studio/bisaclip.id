@@ -504,3 +504,45 @@ function experiment_report(): array
         'price_change' => $now < (new DateTime('2027-01-01', new DateTimeZone('UTC')))->getTimestamp(),
     ];
 }
+
+/* ---------------- Kunci halaman Modal & produksi ---------------- */
+// Hanya laptop pemilik yang bebas membuka; laptop lain (tim) harus memasukkan sandi. Yang disimpan hanya hash bcrypt.
+const MODAL_PASS_HASH = '$2y$12$IwxiRG7b5fk/B0LJjc1vZe6zQppBGz/dAKPoxdy/TvNiEnc7/idFe';
+
+/** Penanda laptop pemilik: storage/owner.key berisi sidik laptop ini (tidak ikut git; disalin ke laptop lain pun tidak berlaku). */
+function modal_device_sig(): string
+{
+    return hash('sha256', 'bisaclip-owner|' . php_uname('n') . '|' . APP_DIR);
+}
+
+function modal_is_owner(): bool
+{
+    return trim((string) @file_get_contents(STORAGE_DIR . '/owner.key')) === modal_device_sig();
+}
+
+function modal_cookie_value(): string
+{
+    $f = STORAGE_DIR . '/.modal_secret';
+    $sec = (string) @file_get_contents($f);
+    if (strlen($sec) < 32) {
+        $sec = bin2hex(random_bytes(32));
+        @file_put_contents($f, $sec);
+        @chmod($f, 0666);
+    }
+    return hash_hmac('sha256', 'modal-unlock|' . MODAL_PASS_HASH, $sec);
+}
+
+function modal_unlocked(): bool
+{
+    return modal_is_owner() || hash_equals(modal_cookie_value(), (string) ($_COOKIE['bc_modal'] ?? ''));
+}
+
+/** Cek sandi; benar = cookie buka kunci (1 tahun) di browser ini. */
+function modal_unlock(string $pass): bool
+{
+    if (!password_verify($pass, MODAL_PASS_HASH)) {
+        return false;
+    }
+    setcookie('bc_modal', modal_cookie_value(), ['expires' => time() + 365 * 86400, 'path' => '/', 'httponly' => true, 'samesite' => 'Strict']);
+    return true;
+}

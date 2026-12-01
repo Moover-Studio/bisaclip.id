@@ -76,6 +76,7 @@ img { display: block; }
 .btn.sm .i { width: 13px; height: 13px; }
 .btn.lg .i { width: 16px; height: 16px; }
 .btn .i + .i, .btn .i:only-child { margin: 0; }
+.pfi { width: 14px; height: 14px; flex: none; vertical-align: -2px; }
 .input { width: 100%; min-width: 0; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--border);
   background: var(--surface-2); color: var(--text); font: inherit; outline: none; transition: border-color .15s, background .15s, box-shadow .15s; }
 .input::placeholder { color: var(--muted); }

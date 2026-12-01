@@ -853,6 +853,13 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
     color: var(--text); font: inherit; font-size: 11.5px; font-weight: 600; text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }
   .fxt:hover { border-color: var(--border-strong); background: var(--surface-3); }
   .fxt.on { border-color: rgba(255, 255, 255, .45); background: var(--surface-3); }
+  .zf { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 12px; align-items: start; margin: 10px 0 4px; }
+  .zf-pad { position: relative; width: 90px; height: 160px; border-radius: 8px; overflow: hidden; background: #000; cursor: crosshair; box-shadow: inset 0 0 0 1px var(--border); touch-action: none; }
+  .zf-pad canvas { width: 100%; height: 100%; display: block; opacity: .85; }
+  .zf-pad i { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, .45), inset 0 0 0 3px rgba(30, 112, 240, .9); pointer-events: none; }
+  .zf-side b { font-size: 12.5px; }
+  .zf-side p { margin: 3px 0 8px; line-height: 1.4; }
+  .zf-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
   .fxt .sw3 { height: 54px; border-radius: 7px; background-color: #15171b; overflow: hidden; }
   .fxt small { font-size: 10.5px; font-weight: 500; color: var(--muted); }
   /* Teks tambahan di preview */
@@ -3833,6 +3840,17 @@ const fxEnv = (kind, p) => {
   if (kind === 'shake') return 1 - p;
   return Math.min(1, 2.5 * Math.min(p, 1 - p));
 };
+// Kurva gerak zoom per mode preset (sama dengan zoom_env_expr() di editor_lib.php); tl = detik sejak awal efek, d = durasi
+function zoomEnv(pre, tl, d) {
+  const p = Math.min(1, Math.max(0, tl / d)), T = Math.max(0, tl);
+  if (pre.mode === 'hold') {
+    const a = Math.round(Math.min(0.35, d * 0.35) * 1000) / 1000, r = Math.round(Math.min(0.25, d * 0.2) * 1000) / 1000, h = Math.round((d - r) * 1000) / 1000;
+    return T < a ? Math.sin(T / a * Math.PI / 2) : T > h ? Math.cos(Math.min(1, (T - h) / r) * Math.PI / 2) : 1;
+  }
+  if (pre.mode === 'out') return (1 - p) ** 3;
+  if (pre.mode === 'push') return (1 - Math.cos(Math.PI * p)) / 2;
+  return fxEnv('zoom', p);
+}
 let fxCanvas = null;
 const fxBuf = document.createElement('canvas');
 
@@ -3862,6 +3880,9 @@ function copyCv(CW, CH) {
 // Urutan sama dengan render: gerak kamera → glow → cahaya (screen) → gelap
 function drawEffects(CW, CH) {
   if (!E.effects?.length || isHidden('fx')) return;
+  // Kotak titik fokus zoom (panel kanan): frame saat ini sebelum efek
+  const zp = document.querySelector('.zf-pad canvas');
+  if (zp) zp.getContext('2d').drawImage(cv, 0, 0, zp.width, zp.height);
   const inClip = !fp && t >= E.trim[0] && t <= E.trim[1];
   const rank = { zoom: 0, shake: 0, grade: 0.5, glow: 1, dip: 3, vignette: 3 };
   const act = E.effects.filter(fx => EFFECTS[fx.type] && fx.intensity && itemOn(fx, inClip))
@@ -3870,10 +3891,13 @@ function drawEffects(CW, CH) {
     const ft = itemT(fx);
     const pre = EFFECTS[fx.type], p = (ft - fx.s) / (fx.e - fx.s), k = fx.intensity / 100, env = Math.max(0, fxEnv(pre.kind, p)), a = env * k;
     if (pre.kind === 'zoom' || pre.kind === 'shake') {
-      const z = pre.kind === 'zoom' ? 1 + 0.18 * k * env : 1 + 0.06 * env, tl = ft - fx.s;
+      const tl = ft - fx.s, zoom = pre.kind === 'zoom';
+      const z = zoom ? 1 + (pre.amt ?? 0.18) * k * Math.max(0, zoomEnv(pre, tl, fx.e - fx.s)) : 1 + 0.06 * env;
       const amp = pre.kind === 'shake' ? 30 * k * env * CW / 1080 : 0;
+      // Zoom: diperbesar di sekitar titik fokus (fx, fy); guncangan: di tengah
+      const ox = zoom ? fx.fx ?? 0.5 : 0.5, oy = zoom ? fx.fy ?? 0.42 : 0.5;
       copyCv(CW, CH);
-      ctx.drawImage(fxBuf, (CW - CW * z) / 2 - amp * Math.sin(2 * Math.PI * 13 * tl), (CH - CH * z) / 2 - amp * Math.cos(2 * Math.PI * 11 * tl), CW * z, CH * z);
+      ctx.drawImage(fxBuf, (CW - CW * z) * ox - amp * Math.sin(2 * Math.PI * 13 * tl), (CH - CH * z) * oy - amp * Math.cos(2 * Math.PI * 11 * tl), CW * z, CH * z);
       continue;
     }
     if (pre.kind === 'grade') {
@@ -3993,7 +4017,8 @@ function addEffect(type) {
   // Filter langsung sepanjang clip; efek mulai dari playhead sesuai durasi bawaannya
   const s = pre.kind === 'grade' ? t0 : Math.max(t0, Math.min(t1 - 0.3, t));
   const e = pre.kind === 'grade' ? t1 : Math.min(t1, s + pre.dur);
-  E.effects.push({ id: Math.random().toString(36).slice(2, 10), type, s: round3(s), e: round3(e), intensity: pre.kind === 'grade' ? (pre.k ?? 80) : 100 });
+  E.effects.push({ id: Math.random().toString(36).slice(2, 10), type, s: round3(s), e: round3(e), intensity: pre.kind === 'grade' ? (pre.k ?? 80) : 100,
+    ...(pre.kind === 'zoom' ? { fx: 0.5, fy: 0.42 } : {}) });
   pause();
   changed();
   select({ type: 'effect', i: E.effects.length - 1 });
@@ -6651,6 +6676,10 @@ function renderPropsBody() {
           : `<span class="sw3" style="${fxSwatch(fx.type)}"></span>`}</span>
           <div style="min-width:0"><b style="font-size:13px">${esc(pre.label)}</b><div class="muted small">${fmtDur(fx.e - fx.s)}</div></div></div>
         <div class="p-row"><label>Intensitas</label><input type="range" min="0" max="100" step="5" data-k="effects.${sel.i}.intensity" value="${fx.intensity}"><span class="val">${fx.intensity}%</span></div>
+        ${pre.kind === 'zoom' ? `<div class="zf"><div class="zf-pad" data-zf title="Klik / seret untuk memilih titik zoom"><canvas width="90" height="160"></canvas><i style="left:${(fx.fx ?? 0.5) * 100}%;top:${(fx.fy ?? 0.42) * 100}%"></i></div>
+          <div class="zf-side"><b>Titik fokus</b><p class="muted small">Klik wajah / objek di kotak ini. Bagian itu tetap di tempatnya saat zoom.</p>
+            <div class="zf-btns"><button class="btn sm ghost" data-zfp="0.5,0.42">Wajah</button><button class="btn sm ghost" data-zfp="0.5,0.5">Tengah</button>
+            <button class="btn sm ghost" data-zfp="0.5,0.22">Atas</button><button class="btn sm ghost" data-zfp="0.5,0.72">Bawah</button></div></div></div>` : ''}
         <div class="p-actions">${pre.kind === 'grade' ? `<button class="btn sm" data-p="fx-full">${ic('range')} Sepanjang clip</button>` : ''}
           <button class="btn sm danger" data-p="fx-remove" style="${pre.kind === 'grade' ? '' : 'grid-column:1 / -1'}">${ic('trash')} Hapus ${pre.kind === 'grade' ? 'filter' : 'efek'}</button></div>
       </div></div>`;
@@ -7083,7 +7112,22 @@ function bindProps() {
     seek(E.lines[+e.target.dataset.li].s + 0.01);
     markActiveLine();
   });
+  // Titik fokus zoom: klik / seret di kotak pratinjau kecil
+  const zfSet = (fx, x, y) => { fx.fx = Math.round(Math.min(1, Math.max(0, x)) * 1000) / 1000; fx.fy = Math.round(Math.min(1, Math.max(0, y)) * 1000) / 1000;
+    const dot = P.querySelector('.zf-pad i'); if (dot) { dot.style.left = fx.fx * 100 + '%'; dot.style.top = fx.fy * 100 + '%'; } draw(); };
+  P.addEventListener('pointerdown', e => {
+    const pad = e.target.closest('[data-zf]'), fx = sel.type === 'effect' && E.effects[sel.i];
+    if (!pad || !fx) return;
+    const at = ev => { const r = pad.getBoundingClientRect(); zfSet(fx, (ev.clientX - r.left) / r.width, (ev.clientY - r.top) / r.height); };
+    pad.setPointerCapture(e.pointerId);
+    at(e);
+    const mv = ev => at(ev), up = () => { pad.removeEventListener('pointermove', mv); pad.removeEventListener('pointerup', up); changed(); };
+    pad.addEventListener('pointermove', mv);
+    pad.addEventListener('pointerup', up);
+  });
   P.addEventListener('click', e => {
+    const zb = e.target.closest('[data-zfp]');
+    if (zb && sel.type === 'effect' && E.effects[sel.i]) { const [x, y] = zb.dataset.zfp.split(',').map(Number); zfSet(E.effects[sel.i], x, y); return changed(); }
     const fo = e.target.closest('[data-fpk-tg]');
     if (fo) return pickFont(fo.dataset.fpkTg, fo.dataset.fpkV);
     const fb = e.target.closest('[data-fpk]');

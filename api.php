@@ -972,6 +972,10 @@ $action = $_GET['action'] ?? '';
 // Konteks biaya Gemini untuk permintaan ini (proyek / item diisi di aksi yang tahu proyeknya)
 usage_ctx(['flow' => (string) $action]);
 
+// Data Modal & produksi hanya untuk laptop pemilik / yang sudah membuka kunci dengan sandi
+if (in_array($action, ['experiment', 'experiment_save'], true) && !modal_unlocked()) {
+    respond(['error' => 'Halaman Modal & produksi terkunci. Buka dengan sandi dulu.'], 403);
+}
 switch ($action) {
     case 'info':
         set_time_limit(120);
@@ -1477,7 +1481,14 @@ switch ($action) {
         if ($pid && ($project = read_project($pid))) {
             $out['project'] = $project;
             // Bahasa yang diucapkan di video (dari analisa): video English -> judul & caption bawaan English
-            $out['video_lang'] = (string) (read_analysis($project['analysis_id'])['language'] ?? '');
+            $anP = read_analysis($project['analysis_id']);
+            $out['video_lang'] = (string) ($anP['language'] ?? '');
+            // Skor viral AI (0–100) tiap clip, dari analisa
+            $out['scores'] = [];
+            foreach ($project['items'] as $item) {
+                $sc = $anP['clips'][$item['scene'] ?? -1] ?? null;
+                $out['scores'][$item['iid']] = $sc && isset($sc['overall']) ? (int) $sc['overall'] : null;
+            }
             foreach ($project['items'] as $item) {
                 if ($j = read_job($item['job_id'])) {
                     $out['jobs'][$item['job_id']] = $j;
@@ -1834,7 +1845,9 @@ switch ($action) {
         $from = date('Y-m-d', strtotime("$month-01 -7 days"));
         $to = date('Y-m-d', strtotime("$month-01 +1 month +7 days"));
         respond(['month' => $month, 'clips' => $clips, 'total' => $total, 'accounts' => read_accounts(),
-            'holidays' => holidays_between($from, $to), 'overrides' => day_overrides(), 'ready' => ready_by_account(), 'holiday_source' => holiday_source()]);
+            'holidays' => holidays_between($from, $to), 'overrides' => day_overrides(), 'ready' => ready_by_account(), 'holiday_source' => holiday_source(),
+            // Jadwal posting Repliz (BisaClip + dasbor Repliz) di rentang grid bulan ini
+            'repliz' => (bool) repliz_key(), 'posts' => (function () use ($from, $to) { try { return repliz_calendar_posts($from, $to, 'read_project'); } catch (Throwable) { return []; } })()]);
 
     case 'upload_today':
         // Pengingat jam upload: info hari ini (tanggal lokal dari browser) + akun & jumlah clip siap upload

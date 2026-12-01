@@ -5,6 +5,54 @@
 require __DIR__ . '/config.php';
 require_local();
 ensure_dirs();
+$lockErr = '';
+if (!modal_unlocked()) {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        usleep(600000);   // memperlambat tebak-tebakan sandi
+        if (modal_unlock((string) ($_POST['pass'] ?? ''))) {
+            header('Location: modal.php', true, 303);
+            exit;
+        }
+        $lockErr = 'Sandi salah.';
+    }
+    ?>
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<link rel="icon" type="image/png" href="assets/favicon-32.png">
+<title>Terkunci · Modal & produksi</title>
+<link rel="stylesheet" href="assets/app.css?v=<?= filemtime(__DIR__ . '/assets/app.css') ?>">
+<style>
+  .lockw { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+  .lockc { width: 100%; max-width: 360px; padding: 28px 26px; text-align: center; }
+  .lockc .ic { width: 44px; height: 44px; margin: 0 auto 14px; display: grid; place-items: center; border-radius: 12px; background: var(--surface-2); color: var(--text-2); }
+  .lockc .ic .i { width: 20px; height: 20px; }
+  .lockc h1 { margin: 0 0 6px; font-size: 18px; }
+  .lockc p { margin: 0 0 18px; font-size: 13px; color: var(--muted); }
+  .lockc input { width: 100%; margin-bottom: 10px; text-align: center; }
+  .lockc .btn { width: 100%; }
+  .lockc .err { margin: -2px 0 10px; font-size: 12.5px; color: #f87171; }
+  .lockc a { display: inline-block; margin-top: 14px; font-size: 12.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="lockw"><form class="card lockc" method="post" autocomplete="off">
+  <div class="ic"><?= icon('lock') ?></div>
+  <h1>Modal & produksi terkunci</h1>
+  <p>Halaman ini khusus pemilik. Masukkan sandi untuk membukanya di laptop ini.</p>
+  <input class="input" type="password" name="pass" placeholder="Sandi" autofocus required>
+  <?php if ($lockErr): ?><div class="err"><?= htmlspecialchars($lockErr) ?></div><?php endif ?>
+  <button class="btn primary" type="submit">Buka</button>
+  <a href="index.php">← Kembali ke Beranda</a>
+</form></div>
+</body>
+</html>
+<?php
+    exit;
+}
 ?>
 <!doctype html>
 <html lang="id">
