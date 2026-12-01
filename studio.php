@@ -119,6 +119,7 @@ if (!valid_job_id($id)) {
   .rz-acc-opt { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); cursor: pointer; font-size: 13px; min-width: 0; }
   .rz-acc-opt span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .rz-acc-opt:has(input:checked) { border-color: #5B9BFF; background: var(--accent-soft); }
+  .rz-lbl { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .rz-def { display: flex; align-items: center; gap: 7px; margin: 10px 0 2px; font-size: 12.5px; color: var(--text-2); cursor: pointer; }
   .rz-slots { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
   .rz-slot { display: grid; gap: 2px; padding: 8px 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: center; }
@@ -846,9 +847,9 @@ async function pollRpz() {
   window.__rpzT = setTimeout(pollRpz, uploading ? 3000 : 30000);
 }
 // Dialog Jadwalkan: satu clip (it) atau semua clip yang belum dijadwalkan (it = null)
-async function openRpz(it) {
+async function openRpz(it, fresh = false) {
   let info;
-  try { info = await api('repliz_info', null, '&n=8'); } catch (e) { return toast(e.message); }
+  try { info = await api('repliz_info', null, '&n=8' + (fresh ? '&fresh=1' : '')); } catch (e) { return toast(e.message); }
   if (!info.key) {
     if (await bcDialog({ title: 'Hubungkan Repliz dulu', text: 'Isi Access Key & Secret Key Repliz di Pengaturan → API key (Repliz → Settings → Public API).', ok: 'Buka Pengaturan' })) location.href = 'settings.php?tab=keys';
     return;

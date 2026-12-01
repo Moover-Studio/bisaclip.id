@@ -1578,7 +1578,7 @@ switch ($action) {
         $out = ['key' => (bool) repliz_key(), 'settings' => $s, 'accounts' => [], 'slots' => [], 'error' => null];
         if ($out['key']) {
             try {
-                $out['accounts'] = repliz_accounts(!empty($_GET['fresh']));
+                $out['accounts'] = repliz_accounts(true);   // selalu langsung dari Repliz: akun yang baru dihubungkan langsung muncul
             } catch (Throwable $e) {
                 $out['error'] = $e->getMessage();
             }
@@ -1598,7 +1598,7 @@ switch ($action) {
             respond(['error' => 'Isi API key Repliz dulu di Pengaturan → API key.'], 400);
         }
         try {
-            $all = repliz_accounts();
+            $all = repliz_accounts(true);
         } catch (Throwable $e) {
             respond(['error' => $e->getMessage()], 502);
         }
