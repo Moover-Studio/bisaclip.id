@@ -161,6 +161,37 @@ ensure_dirs();
   .posts .fail { font: inherit; font-size: 11.5px; color: var(--muted); background: none; border: 0; padding: 2px 0; cursor: pointer; text-align: left; }
   .nextc .sq { display: flex; align-items: center; gap: 5px; margin-top: 6px; font-size: 12px; color: var(--accent-fg); font-weight: 600; }
   .nextc .sq .i, .pill .i { width: 12px; height: 12px; }
+  /* Modal posting per hari */
+  .pm-card { max-width: 880px; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+  .pm-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 22px 14px; border-bottom: 1px solid var(--border); }
+  .pm-head h3 { margin: 0; font-size: 17px; }
+  .pm-head p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+  .pm-head .grow { flex: 1; min-width: 0; }
+  .pm-body { overflow-y: auto; padding: 18px 22px 22px; }
+  .pm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+  .pm-it { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); overflow: hidden; }
+  .pm-it.error { opacity: .55; }
+  .pm-scr { position: relative; aspect-ratio: 9 / 16; background: #000; cursor: pointer; }
+  .pm-scr img, .pm-scr video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .pm-scr video:fullscreen { object-fit: contain; }
+  .pm-scr .play { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; display: grid; place-items: center;
+    border-radius: 50%; background: rgba(255, 255, 255, .2); backdrop-filter: blur(6px); color: #fff; }
+  .pm-scr .play .i { width: 19px; height: 19px; margin-left: 2px; }
+  .pm-scr.playing .play, .pm-scr.playing .tm { display: none; }
+  .pm-scr .tm { position: absolute; left: 8px; top: 8px; padding: 3px 8px; border-radius: 8px; background: rgba(0, 0, 0, .62); color: #fff; font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .pm-scr .none { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; text-align: center; font-size: 12px; color: var(--muted); background: var(--surface-3); }
+  .pm-bd { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .pm-t { font-size: 13px; font-weight: 600; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pm-c { font-size: 11.5px; line-height: 1.4; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pm-acc { display: flex; align-items: center; gap: 6px; font-size: 11.5px; min-width: 0; }
+  .pm-acc span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+  .pm-acc .pfi { width: 13px; height: 13px; color: var(--text-2); }
+  .pm-acc .ps { flex: none; font-style: normal; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: rgba(30, 112, 240, .16); color: var(--accent-fg); }
+  .pm-acc .ps.posted { background: var(--ok-soft); color: var(--ok); }
+  .pm-acc .ps.process { background: rgba(245, 166, 35, .15); color: #f5c06b; }
+  .pm-acc .ps.error { background: rgba(229, 72, 77, .14); color: #ff9d9d; }
+  .pm-bd .btn { margin-top: auto; }
+  .pm-empty { padding: 36px 12px; text-align: center; font-size: 13px; color: var(--muted); }
   .ups-day { display: flex; align-items: center; gap: 8px; margin: 18px 0 10px; font-size: 13px; font-weight: 700; }
   .ups-day:first-of-type { margin-top: 0; }
   .ups-day small { color: var(--muted); font-weight: 500; }
@@ -411,12 +442,61 @@ function renderDetail(list) {
       ${!info.libur ? `<button class="btn sm ghost" data-ov="libur" title="Mis. cuti pribadi atau libur daerah">Tandai libur</button>` : ''}
       ${info.libur ? `<button class="btn sm ghost" data-ov="kerja" title="Mis. tetap masuk kerja di hari ini">Tandai hari kerja</button>` : ''}</div>
     <div class="rec"><div class="sec-t">Jam upload rekomendasi</div>${rec}</div>
-    ${data.repliz ? `<div class="sec-t">Jadwal Repliz<span>${dayPosts.length} posting</span></div>${postsHtml()}` : ''}
+    ${data.repliz ? `<div class="sec-t">Jadwal Repliz<span>${dayPosts.length} posting</span></div>${postsHtml()}${postsOn(sel).length ? '<button class="btn sm ghost" data-pm style="width:100%;margin:-6px 0 14px">Lihat preview postingan</button>' : ''}` : ''}
     <div class="sec-t">Diupload</div>
     <div class="up-sum">${list.length ? `<span><b>${list.length} clip</b> diupload di tanggal ini</span>` : '<span>Belum ada upload di tanggal ini</span>'}<a href="#ups">Lihat ↓</a></div>`;
   renderUploads();
 }
 
+// Modal: preview postingan Repliz di satu tanggal. Posting clip yang sama di jam yang sama (beda platform) digabung jadi satu kartu.
+function openDayPosts(date) {
+  const all = postsOn(date), dayLabel = parse(date).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const groups = [];
+  for (const p of all) {
+    const k = (p.job || p.title) + '|' + p.at;
+    const g = groups.find(x => x.k === k);
+    g ? g.list.push(p) : groups.push({ k, p, list: [p] });
+  }
+  const ok = groups.filter(g => g.list.some(p => p.status !== 'error')), fail = groups.length - ok.length;
+  const card = ({ p, list }) => {
+    const img = p.aid ? `<img src="${thumb({ analysis_id: p.aid, start: p.start, end: p.end })}" alt="" loading="lazy">`
+      : p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div class="none">Posting dari dasbor Repliz<br>(tanpa pratinjau)</div>';
+    // Sumber video pratinjau: file clip lokal, atau media yang tersimpan di Repliz
+    const src = p.file ? `downloads/${encodeURIComponent(p.file)}?v=${p.job}` : p.media || '';
+    const errOnly = list.every(x => x.status === 'error');
+    // Caption tanpa judul yang diulang di baris pertama
+    const cap = (p.caption || '').startsWith(p.title) ? p.caption.slice(p.title.length).trim() : (p.caption || '');
+    return `<div class="pm-it${errOnly ? ' error' : ''}">
+      <div class="pm-scr" ${src ? `data-pv="${esc(src)}"` : ''}>${img}${src ? `<span class="play">${ic('play')}</span>` : ''}<span class="tm">${p.time.replace(':', '.')}</span></div>
+      <div class="pm-bd"><div class="pm-t" title="${esc(p.title)}">${esc(p.title)}</div>
+        ${cap ? `<div class="pm-c" title="${esc(cap)}">${esc(cap)}</div>` : ''}
+        ${list.map(x => `<div class="pm-acc" ${x.error ? `title="${esc(x.error)}"` : ''}>${pfIcon(x.platform)}<span>${esc(x.account)}</span><em class="ps ${x.status}">${RPZ_ST[x.status] || x.status}</em></div>`).join('')}
+        ${p.pid ? `<a class="btn sm ghost" href="studio.php?id=${esc(p.pid)}">Buka di Clip Studio</a>` : ''}</div></div>`;
+  };
+  const m = document.createElement('div');
+  m.className = 'np-modal';
+  m.innerHTML = `<div class="np-card pm-card" role="dialog" aria-modal="true" aria-label="Posting ${esc(dayLabel)}">
+    <div class="pm-head"><div class="grow"><h3>${dayLabel}</h3>
+      <p>${ok.length ? `${ok.length} clip · ${all.filter(p => p.status !== 'error').length} posting terjadwal di Repliz` : 'Belum ada posting terjadwal'}${fail ? ` · ${fail} gagal / dihapus` : ''}</p></div>
+      <button type="button" class="np-x" data-close aria-label="Tutup">${ic('x')}</button></div>
+    <div class="pm-body">${groups.length ? `<div class="pm-grid">${ok.concat(groups.filter(g => !ok.includes(g))).map(card).join('')}</div>`
+      : `<div class="pm-empty">Belum ada posting di tanggal ini.<br>Jadwalkan dari Clip Studio → <b>Jadwalkan post</b>.</div>`}</div></div>`;
+  document.body.appendChild(m);
+  requestAnimationFrame(() => m.classList.add('show'));
+  const close = () => { m.querySelectorAll('video').forEach(v => v.pause()); m.classList.remove('show'); setTimeout(() => m.remove(), 200); document.removeEventListener('keydown', esc_); };
+  const esc_ = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', esc_);
+  m.addEventListener('click', e => {
+    if (e.target === m || e.target.closest('[data-close]')) return close();
+    const s = e.target.closest('[data-pv]');
+    if (s && !s.classList.contains('playing')) {
+      m.querySelectorAll('.pm-scr.playing video').forEach(v => v.pause());
+      s.classList.add('playing');
+      s.querySelector('img')?.remove();
+      s.insertAdjacentHTML('afterbegin', `<video src="${esc(s.dataset.pv)}" controls autoplay playsinline></video>`);
+    }
+  });
+}
 const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 function postsHtml() {
   const all = postsOn(sel), ok = all.filter(p => p.status !== 'error'), fail = all.length - ok.length;
@@ -490,9 +570,11 @@ $('days').onclick = e => {
   sel = b.dataset.d;
   if (sel.slice(0, 7) !== month) { month = sel.slice(0, 7); return load(); } // klik tanggal bulan sebelah: pindah bulan
   render();
+  if (data.repliz && postsOn(sel).length) openDayPosts(sel);
 };
 $('detail').addEventListener('click', async e => {
   if (e.target.closest('[data-fail]')) { showFail = !showFail; return render(); }
+  if (e.target.closest('[data-pm]')) return openDayPosts(sel);
   const b = e.target.closest('[data-ov]');
   if (!b) return;
   b.disabled = true;

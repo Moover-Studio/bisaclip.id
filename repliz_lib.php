@@ -582,7 +582,8 @@ function repliz_taken(bool $fresh = false): array
                 [$code, $d] = repliz_http('GET', "/public/schedule?page=1&limit=100&status=$st", null, 8);
                 foreach ((array) ($code === 200 ? $d['docs'] ?? [] : []) as $s) {
                     if (($ts = strtotime((string) ($s['scheduleAt'] ?? ''))) && !empty($s['accountId'])) {
-                        $remote[] = [$ts, (string) $s['accountId'], (string) ($s['_id'] ?? $s['id'] ?? ''), $st, mb_substr((string) (($s['title'] ?? '') ?: ($s['description'] ?? '')), 0, 120)];
+                        $remote[] = [$ts, (string) $s['accountId'], (string) ($s['_id'] ?? $s['id'] ?? ''), $st, mb_substr((string) (($s['title'] ?? '') ?: ($s['description'] ?? '')), 0, 400),
+                            (string) ($s['medias'][0]['thumbnail'] ?? ''), (string) ($s['medias'][0]['url'] ?? '')];
                     }
                 }
             }
@@ -631,6 +632,7 @@ function repliz_calendar_posts(string $from, string $to, callable $readProject):
     $out = [];
     $ours = [];
     $projects = [];
+    $jobs = [];
     foreach (repliz_tickets() as $t) {
         $ours[(string) ($t['schedule_id'] ?? '')] = true;
         $d = $day((int) $t['at']);
@@ -647,7 +649,10 @@ function repliz_calendar_posts(string $from, string $to, callable $readProject):
             'platform' => $t['account']['type'], 'account' => $t['account']['name'],
             'title' => (string) ($it['title'] ?? $t['title'] ?: strtok((string) $t['description'], "\n")),
             'pid' => (string) $t['project'], 'aid' => (string) ($p['analysis_id'] ?? ''),
-            'start' => (float) ($it['start'] ?? 0), 'end' => (float) ($it['end'] ?? 0), 'source' => 'bisaclip'];
+            'start' => (float) ($it['start'] ?? 0), 'end' => (float) ($it['end'] ?? 0), 'source' => 'bisaclip',
+            // Pratinjau di modal kalender: file clip (kalau masih ada) & caption yang diposting
+            'job' => (string) $t['job'], 'file' => ($jobs[$t['job']] ??= (string) (read_job((string) $t['job'])['file'] ?? '')),
+            'caption' => mb_substr((string) $t['description'], 0, 400)];
     }
     // Jadwal dari dasbor Repliz (bukan dari BisaClip)
     $accs = [];
@@ -657,7 +662,7 @@ function repliz_calendar_posts(string $from, string $to, callable $readProject):
     repliz_taken();   // menyegarkan cache jadwal Repliz (maks. sekali per menit)
     $c = json_decode((string) @file_get_contents(REPLIZ_DIR . '/remote_taken.json'), true);
     foreach ((array) ($c['list'] ?? []) as $r) {
-        [$ts, $acc, $sid, $st, $txt] = $r + [0, '', '', 'pending', ''];
+        [$ts, $acc, $sid, $st, $txt, $thumb, $media] = $r + [0, '', '', 'pending', '', '', ''];
         if (!$sid || isset($ours[$sid])) {
             continue;
         }
@@ -669,7 +674,9 @@ function repliz_calendar_posts(string $from, string $to, callable $readProject):
         $out[] = ['id' => 'r' . $sid, 'at' => (int) $ts, 'date' => $d->format('Y-m-d'), 'time' => $d->format('H:i'),
             'status' => $st === 'process' ? 'process' : 'scheduled', 'error' => null, 'url' => null,
             'platform' => (string) ($a['type'] ?? ''), 'account' => (string) ($a['name'] ?? $a['username'] ?? 'Akun Repliz'),
-            'title' => strtok($txt, "\n") ?: 'Posting dari dasbor Repliz', 'pid' => '', 'aid' => '', 'start' => 0, 'end' => 0, 'source' => 'repliz'];
+            'title' => strtok($txt, "\n") ?: 'Posting dari dasbor Repliz', 'pid' => '', 'aid' => '', 'start' => 0, 'end' => 0, 'source' => 'repliz',
+            'job' => '', 'file' => '', 'caption' => trim((string) preg_replace('/^[^\n]*\n?/', '', $txt, 1)),
+            'thumb' => preg_match('#^https://#', $thumb) ? $thumb : '', 'media' => preg_match('#^https://#', $media) ? $media : ''];
     }
     usort($out, fn($a, $b) => $a['at'] <=> $b['at']);
     return $out;
