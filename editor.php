@@ -7130,17 +7130,6 @@ function renderPropsBody() {
   // Jenis clip (podcast / streaming game) tidak dipilih di sini: terdeteksi otomatis dari kategori video saat clip dibuat
   P.innerHTML = `<div class="card p-card">
     <div class="p-sec">
-      <h3><span>Ikuti pembicara<span class="tip" data-tip="Kamera otomatis mengikuti wajah orang yang sedang bicara. Mati: video memakai bagian tengah, kamera tidak bergerak.">?</span></span><label class="switch"><input type="checkbox" id="follow-on" aria-label="Ikuti pembicara" ${E.follow ? 'checked' : ''}></label></h3>
-    </div>
-    <div class="p-sec">
-      <h3><span>Auto split<span class="tip" data-tip="${esc('Layar otomatis terbelah di momen obrolan antar 2–3 narasumber yang tampil bersama (2 orang = 2 layar, 3 orang = 3 layar).' + (autoSplitOn() ? ' ' + splitInfo().replace(/<[^>]+>/g, '') : ''))}">?</span></span><label class="switch" ${(E.frame.ratio || 'full') === 'full' ? '' : 'title="Hanya untuk layout Full"'}><input type="checkbox" id="autosplit-on" aria-label="Auto split" ${autoSplitOn() ? 'checked' : ''} ${(E.frame.ratio || 'full') === 'full' ? '' : 'disabled'}></label></h3>
-      ${splitOn() ? autoSplitHtml() : ''}
-    </div>
-    <div class="p-sec">
-      <h3><span>Split manual<span class="tip" data-tip="Pilih sendiri bagian yang dibelah: taruh playhead di awal bagian, lalu klik + 2 layar / + 3 layar. Awal & akhir split bisa digeser di timeline. Di durasi yang sama, split manual menggantikan momen Auto split.">?</span></span><label class="switch" ${(E.frame.ratio || 'full') === 'full' ? '' : 'title="Hanya untuk layout Full"'}><input type="checkbox" id="msplit-on" aria-label="Split manual" ${manualSplitUi && (E.frame.ratio || 'full') === 'full' ? 'checked' : ''} ${(E.frame.ratio || 'full') === 'full' ? '' : 'disabled'}></label></h3>
-      ${manualSplitUi && (E.frame.ratio || 'full') === 'full' ? manualSplitHtml() : ''}
-    </div>
-    <div class="p-sec">
       <h3><span>Layout</span></h3>
       <div class="ratios lay">${FRAME_RATIOS.map(([k, n, a]) => {
         const h = Math.round(Math.min(32, 18 / a)), w = Math.round(Math.min(18, 32 * a));
@@ -7150,6 +7139,17 @@ function renderPropsBody() {
         <button class="ratio ${E.frame.ratio === 'mix3' ? 'on' : ''}" data-ratio="mix3" title="3 layar: clip di satu panel, 2 foto / video pilihan sendiri di panel lain"><span class="shape mix3"><i></i><i></i><i></i></span>Split 3</button></div>
       ${E.frame.ratio === 'split' ? splitPanelHtml() : E.frame.ratio === 'mix' ? mixPanelHtml() : E.frame.ratio === 'mix3' ? mix3PanelHtml() : ''}
       <div class="p-row"><label>Sudut</label><input type="range" min="0" max="120" step="2" data-k="frame.radius" value="${E.frame.radius || 0}"><span class="val">${E.frame.radius || 0}px</span></div>
+    </div>
+    <div class="p-sec">
+      <h3><span>Ikuti pembicara<span class="tip" data-tip="Kamera otomatis mengikuti wajah orang yang sedang bicara. Mati: video memakai bagian tengah, kamera tidak bergerak.">?</span></span><label class="switch"><input type="checkbox" id="follow-on" aria-label="Ikuti pembicara" ${E.follow ? 'checked' : ''}></label></h3>
+    </div>
+    <div class="p-sec">
+      <h3><span>Auto split<span class="tip" data-tip="${esc('Layar otomatis terbelah di momen obrolan antar 2–3 narasumber yang tampil bersama (2 orang = 2 layar, 3 orang = 3 layar).' + (autoSplitOn() ? ' ' + splitInfo().replace(/<[^>]+>/g, '') : ''))}">?</span></span><label class="switch" ${(E.frame.ratio || 'full') === 'full' ? '' : 'title="Hanya untuk layout Full"'}><input type="checkbox" id="autosplit-on" aria-label="Auto split" ${autoSplitOn() ? 'checked' : ''} ${(E.frame.ratio || 'full') === 'full' ? '' : 'disabled'}></label></h3>
+      ${splitOn() ? autoSplitHtml() : ''}
+    </div>
+    <div class="p-sec">
+      <h3><span>Split manual<span class="tip" data-tip="Pilih sendiri bagian yang dibelah: taruh playhead di awal bagian, lalu klik + 2 layar / + 3 layar. Awal & akhir split bisa digeser di timeline. Di durasi yang sama, split manual menggantikan momen Auto split.">?</span></span><label class="switch" ${(E.frame.ratio || 'full') === 'full' ? '' : 'title="Hanya untuk layout Full"'}><input type="checkbox" id="msplit-on" aria-label="Split manual" ${manualSplitUi && (E.frame.ratio || 'full') === 'full' ? 'checked' : ''} ${(E.frame.ratio || 'full') === 'full' ? '' : 'disabled'}></label></h3>
+      ${manualSplitUi && (E.frame.ratio || 'full') === 'full' ? manualSplitHtml() : ''}
     </div>
     ${E.frame.ratio === 'split' ? '' : `<div class="p-sec">
       <h3><span>Overlay gelap<span class="tip" data-tip="Menggelapkan sebagian video supaya teks (mis. teks kinetik) lebih terbaca. Kiri / Kanan / Atas / Bawah = gelap di sisi itu lalu memudar ke tengah, Full = gelap rata.">?</span></span></h3>
