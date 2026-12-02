@@ -121,7 +121,8 @@ function repliz_accounts(bool $fresh = false): array
 {
     $cache = REPLIZ_DIR . '/accounts.json';
     $c = json_decode((string) @file_get_contents($cache), true);
-    if (!$fresh && is_array($c) && ($c['at'] ?? 0) > time() - 120) {
+    // fresh: ambil ulang dari Repliz (akun baru langsung terbaca), tetap dibatasi sekali per 15 detik; biasa: cache 2 menit
+    if (is_array($c) && ($c['at'] ?? 0) > time() - ($fresh ? 15 : 120)) {
         return $c['list'];
     }
     $q = 'page=1&limit=100&status=connected&' . implode('&', array_map(fn($t) => 'types[]=' . $t, REPLIZ_TYPES));

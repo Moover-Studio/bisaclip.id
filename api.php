@@ -225,6 +225,7 @@ function create_clip_job(array $p): string
         'both_music' => !empty($p['both_music']),
         'title' => mb_substr((string) ($p['title'] ?? ''), 0, 300),
         'thumbnail' => (string) ($p['thumbnail'] ?? ''),
+        'room_link' => (array) ($p['room_link'] ?? []),   // room akun tertaut saat render dibuat
         'status' => 'queued',
         'stage' => 'Menunggu…',
         'progress' => 0,
@@ -237,7 +238,7 @@ function create_clip_job(array $p): string
 
 function create_project_job(array $project, array $item, array $opts = []): string
 {
-    return create_clip_job([
+    $jid = create_clip_job([
         'no_music' => !empty($opts['no_music']), // render tanpa musik latar (musik tetap tersimpan di resep)
         'both_music' => !empty($opts['both_music']) && empty($opts['no_music']), // dua file: dengan & tanpa musik
         'url' => $project['video']['url'],
@@ -254,7 +255,76 @@ function create_project_job(array $project, array $item, array $opts = []): stri
         'video_duration' => (float) ($project['video']['duration'] ?? 0),
         'title' => $item['title'],
         'thumbnail' => $project['video']['thumbnail'],
+        'room_link' => (array) ($item['link_room'] ?? []),   // room akun tertaut (akun.php)
     ]);
+    account_link_log($project, $item, $jid);
+    return $jid;
+}
+
+/* ---------- Room akun Repliz: clip yang ditautkan ke akun & dirender ---------- */
+// Setiap render clip yang tertaut dicatat ke storage/account_links.jsonl (hanya ditambah) supaya tetap tampil di room akun itu
+// walau clip kemudian ditautkan ulang ke akun lain atau job render lamanya dibuang. Room menampilkan render terbaru tiap clip.
+const ACCOUNT_LINKS = STORAGE_DIR . '/account_links.jsonl';
+
+function account_link_log(array $project, array $item, string $jobId): void
+{
+    $g = (string) ($item['link_room']['key'] ?? '');
+    if ($g === '') {
+        return;
+    }
+    $line = ['t' => time(), 'g' => $g, 'job' => $jobId, 'project' => (string) $project['id'], 'iid' => (string) $item['iid'],
+        'title' => (string) ($item['title'] ?? ''), 'room' => (string) ($project['video']['title'] ?? ''), 'aid' => (string) ($project['analysis_id'] ?? ''),
+        'start' => (float) $item['start'], 'end' => (float) $item['end']];
+    @file_put_contents(ACCOUNT_LINKS, json_encode($line, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n", FILE_APPEND | LOCK_EX);
+    @chmod(ACCOUNT_LINKS, 0666);
+}
+
+/** Kunci room akun: nama akun Repliz dinormalkan (akun bernama sama di beberapa platform = satu room). */
+function repliz_room_key(array $a): string
+{
+    return preg_replace('/[^a-z0-9]+/', '', mb_strtolower((string) ($a['name'] ?: $a['username']))) ?: (string) $a['id'];
+}
+
+/** Room akun dari daftar akun Repliz: kunci => [akun...]. */
+function repliz_rooms(array $accs): array
+{
+    $g = [];
+    foreach ($accs as $a) {
+        $g[repliz_room_key($a)][] = $a;
+    }
+    return $g;
+}
+
+/** Render terbaru tiap clip per room: kunci room => [proyek|iid => catatan]. Catatan lama per akun (acc) dipetakan ke room-nya. */
+function account_links(array $accToRoom = []): array
+{
+    $out = [];
+    foreach (@file(ACCOUNT_LINKS, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $l) {
+        if (!is_array($r = json_decode($l, true))) {
+            continue;
+        }
+        $g = (string) ($r['g'] ?? ($accToRoom[$r['acc'] ?? ''] ?? ''));
+        if ($g !== '') {
+            $out[$g][$r['project'] . '|' . $r['iid']] = $r;   // baris berikutnya = render lebih baru
+        }
+    }
+    return $out;
+}
+
+/** Status jadwal Repliz clip ini di akun ini: [status, waktu] (status '' = belum dijadwalkan). */
+function account_clip_schedule(array $tickets, string $acc, array $r): array
+{
+    $best = null;
+    foreach ($tickets as $t) {
+        if (($t['account']['id'] ?? '') !== $acc || !(($t['project'] ?? '') === $r['project'] && ($t['item'] ?? '') === $r['iid'] || ($t['job'] ?? '') === $r['job'])) {
+            continue;
+        }
+        $rank = ['posted' => 4, 'process' => 3, 'scheduled' => 3, 'queued' => 2, 'error' => 1][$t['status']] ?? 0;
+        if (!$best || $rank > $best[2] || ($rank === $best[2] && $t['at'] > $best[1])) {
+            $best = [$t['status'], (int) $t['at'], $rank];
+        }
+    }
+    return $best ? [$best[0], $best[1]] : ['', 0];
 }
 
 /**
@@ -1782,6 +1852,96 @@ switch ($action) {
             drive_finalize();   // nama folder bisa berubah
         }
         respond(['settings' => $s, 'sync' => drive_sync_info(), 'report' => experiment_report()]);
+
+    case 'item_link':
+        // Editor: tautkan clip ke room akun (nama akun Repliz, gabungan semua platformnya). room = kunci room, kosong = lepas tautan.
+        $in = input();
+        [$project, $k] = project_item_or_fail($in);
+        $key = (string) ($in['room'] ?? '');
+        if ($key === '') {
+            unset($project['items'][$k]['link_room']);
+        } else {
+            $m = repliz_rooms(repliz_accounts())[$key] ?? null;
+            if (!$m) {
+                respond(['error' => 'Akun tidak ditemukan di Repliz.'], 404);
+            }
+            $project['items'][$k]['link_room'] = ['key' => $key, 'name' => $m[0]['name'] ?: $m[0]['username'],
+                'picture' => array_values(array_filter(array_column($m, 'picture')))[0] ?? ''];
+        }
+        unset($project['items'][$k]['link_accounts']);
+        write_project($project);
+        respond(['item' => $project['items'][$k]]);
+
+    case 'repliz_rooms':
+        // Pilihan Tautkan ke akun: room akun (nama, foto, platform)
+        try {
+            $rooms = [];
+            foreach (repliz_key() ? repliz_rooms(repliz_accounts(!empty($_GET['fresh']))) : [] as $key => $m) {
+                $rooms[] = ['key' => $key, 'name' => $m[0]['name'] ?: $m[0]['username'], 'picture' => array_values(array_filter(array_column($m, 'picture')))[0] ?? '',
+                    'types' => array_values(array_unique(array_column($m, 'type')))];
+            }
+            usort($rooms, fn($a, $b) => strcasecmp($a['name'], $b['name']));
+            respond(['rooms' => $rooms, 'key' => (bool) repliz_key()]);
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 502);
+        }
+
+    case 'repliz_accounts':
+        // Daftar akun Repliz (cache singkat) untuk pilihan Tautkan ke akun
+        try {
+            respond(['accounts' => repliz_key() ? repliz_accounts() : [], 'key' => (bool) repliz_key()]);
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 502);
+        }
+
+    case 'account_rooms':
+    case 'account_room':
+        // Room akun: akun Repliz bernama sama di beberapa platform = satu room. ?g=<kunci> = isi satu room: clip yang ditautkan
+        // ke room itu & dirender. Ikon platform per clip = jadwal Repliz yang benar-benar ada untuk clip itu di akun room ini.
+        $tickets = repliz_tickets();
+        try {
+            $accs = repliz_key() ? repliz_accounts(!empty($_GET['fresh'])) : [];   // fresh = akun baru di Repliz langsung jadi room
+        } catch (Throwable $e) {
+            $accs = [];
+        }
+        $groups = repliz_rooms($accs);
+        $links = account_links(array_combine(array_column($accs, 'id'), array_map('repliz_room_key', $accs)) ?: []);
+        $rows = function (string $key, array $members) use ($links, $tickets) {
+            $out = [];
+            foreach ($links[$key] ?? [] as $r) {
+                $job = valid_job_id($r['job']) ? read_job($r['job']) : null;
+                $plats = [];
+                foreach ($members as $a) {
+                    [$sst, $sat] = account_clip_schedule($tickets, $a['id'], $r);
+                    if ($sst !== '') {
+                        $plats[] = ['acc' => $a['id'], 'type' => $a['type'], 'name' => $a['name'] ?: $a['username'], 'schedule' => $sst, 'schedule_at' => $sat];
+                    }
+                }
+                $out[] = ['project' => $r['project'], 'iid' => $r['iid'], 'job' => $r['job'], 'title' => $job['title'] ?? $r['title'], 'room' => $r['room'],
+                    'aid' => $r['aid'], 'start' => $r['start'], 'end' => $r['end'], 't' => $r['t'],
+                    'status' => $job['status'] ?? 'gone', 'progress' => (float) ($job['progress'] ?? 0),
+                    'file' => ($job['status'] ?? '') === 'done' && !empty($job['file']) && is_file(DOWNLOAD_DIR . '/' . basename($job['file'])) ? $job['file'] : '',
+                    'platforms' => $plats];
+            }
+            usort($out, fn($a, $b) => $b['t'] <=> $a['t']);
+            return $out;
+        };
+        $sched = fn($c) => (bool) array_filter($c['platforms'], fn($p) => $p['schedule'] !== 'error');
+        $info = fn($k, $m) => ['key' => $k, 'name' => $m[0]['name'] ?: $m[0]['username'], 'picture' => array_values(array_filter(array_column($m, 'picture')))[0] ?? '',
+            'accounts' => $m];
+        if ($action === 'account_room') {
+            $k = (string) ($_GET['g'] ?? '');
+            if (empty($groups[$k])) {
+                respond(['error' => 'Akun tidak ditemukan di Repliz.'], 404);
+            }
+            respond(['room' => $info($k, $groups[$k]), 'clips' => $rows($k, $groups[$k])]);
+        }
+        $list = [];
+        foreach ($groups as $k => $m) {
+            $r = $rows($k, $m);
+            $list[] = $info($k, $m) + ['clips' => count($r), 'unscheduled' => count(array_filter($r, fn($c) => $c['status'] === 'done' && !$sched($c)))];
+        }
+        respond(['key' => (bool) repliz_key(), 'rooms' => $list]);
 
     case 'project':
         $pid = (string) ($_GET['id'] ?? '');

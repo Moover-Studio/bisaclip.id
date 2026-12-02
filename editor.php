@@ -1163,6 +1163,39 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
     border: 1.5px solid rgba(255, 255, 255, .7); background: rgba(0, 0, 0, .35); color: transparent; }
   .rc .ck .i { width: 12px; height: 12px; }
   .rc .ck.on { border-color: transparent; background: var(--grad); color: #fff; }
+  /* Tautan akun Repliz di kartu clip: foto akun tertaut, atau ikon kosong */
+  .rc .lk { position: absolute; z-index: 2; top: 32px; right: 7px; display: flex; align-items: center; padding: 2px; border-radius: 999px; background: rgba(0, 0, 0, .55);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); cursor: pointer; }
+  .rc .lk:hover { background: rgba(30, 112, 240, .85); }
+  .rc .lk .i { width: 14px; height: 14px; margin: 1px; color: #fff; }
+  .rc .lk .la { width: 18px; height: 18px; border-radius: 50%; overflow: hidden; position: relative; display: grid; place-items: center; background: var(--accent);
+    color: #fff; font-size: 9px; font-weight: 800; box-shadow: 0 0 0 1.5px #000; }
+  .rc .lk .la + .la { margin-left: -6px; }
+  .rc .lk .la img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .lk-pop { position: fixed; z-index: 95; width: 300px; max-height: min(460px, calc(100vh - 32px)); display: flex; flex-direction: column; border-radius: 14px; background: var(--surface);
+    border: 1px solid var(--border-strong); box-shadow: 0 18px 48px rgba(0, 0, 0, .55); overflow: hidden; }
+  .lk-pop[hidden] { display: none; }
+  .lk-h { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 10px 10px 6px 14px; }
+  .lk-h b { font-size: 14px; }
+  .lk-x { width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+  .lk-x .i { width: 15px; height: 15px; }
+  .lk-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; scrollbar-width: thin; }
+  .lk-sec { display: flex; align-items: center; gap: 6px; margin: 8px 6px 4px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .lk-sec .pfi { width: 12px; height: 12px; }
+  .lk-opt { display: grid; grid-template-columns: 26px minmax(0, 1fr) 16px; align-items: center; gap: 9px; padding: 6px 8px; border-radius: 9px; cursor: pointer; }
+  .lk-opt:hover { background: var(--surface-2); }
+  .lk-opt input { display: none; }
+  .lk-opt .la { width: 26px; height: 26px; border-radius: 50%; overflow: hidden; position: relative; display: grid; place-items: center; background: var(--surface-3); font-size: 11px; font-weight: 800; }
+  .lk-opt .la img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .lk-opt span b { display: block; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lk-opt span small { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lk-pf { display: flex !important; gap: 4px; margin-top: 2px; }
+  .lk-pf .pfi { width: 12px; height: 12px; color: var(--muted); }
+  .lk-opt i { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--border-strong); }
+  .lk-opt:has(input:checked) { background: var(--accent-soft); }
+  .lk-opt:has(input:checked) i { border: 5px solid var(--accent); background: #fff; }
+  .lk-f { flex: none; display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
+  .lk-empty { padding: 18px 8px; text-align: center; font-size: 12.5px; color: var(--muted); }
   .rc .cap { left: 8px; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
   .rc .cap b { font-size: 11.5px; font-weight: 700; line-height: 1.25; text-shadow: 0 1px 3px rgba(0, 0, 0, .6);
     display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -1768,6 +1801,12 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   <div class="ly-pop-h"><div><b>Layer</b></div>
     <button type="button" class="ly-x" id="ly-close" aria-label="Tutup"><?= icon('x') ?></button></div>
   <div class="ly-scroll"><div class="ly-list" id="ly-list"></div></div>
+</div>
+<!-- Tautkan clip ke akun Repliz (galeri clip → tombol akun di kartu) -->
+<div class="lk-pop" id="lk-pop" hidden role="dialog" aria-label="Tautkan ke akun">
+  <div class="lk-h"><b>Tautkan ke akun</b><button type="button" class="lk-x" data-lk-x aria-label="Tutup"><?= icon('x') ?></button></div>
+  <div class="lk-body" id="lk-body"></div>
+  <div class="lk-f"><button type="button" class="btn sm ghost" data-lk-clear>Lepas tautan</button><button type="button" class="btn sm primary" data-lk-save>Simpan</button></div>
 </div>
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
 <?= brandkit_script() ?>
@@ -8488,6 +8527,56 @@ function clipStatus(it) {
   return ['err', '⚠', j.status === 'cancelled' ? 'Render dibatalkan' : 'Render gagal'];
 }
 
+/* ---------- Tautkan clip ke akun (room akun Repliz, gabungan semua platformnya): render clip ini masuk ke room itu (akun.php) ---------- */
+let lkRooms = null, lkIid = null;
+const lkAv = a => `<span class="la">${esc((a.name || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 1).toUpperCase() || '?')}${a.picture ? `<img src="${esc(a.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>`;
+function linkChip(it) {
+  const r = it.link_room;
+  return `<span class="lk" data-link="${it.iid}" role="button" title="${r ? 'Tertaut ke ' + esc(r.name) + ' · klik untuk ubah' : 'Tautkan ke akun'}">${r ? lkAv(r) : ic('user')}</span>`;
+}
+async function openLinkPop(iid, anchor) {
+  lkIid = iid;
+  const pop = $('lk-pop'), it = project.items.find(x => x.iid === iid), r = anchor.getBoundingClientRect();
+  pop.style.left = Math.min(window.innerWidth - 308, r.right + 8) + 'px';
+  pop.style.top = Math.max(8, Math.min(window.innerHeight - 470, r.top - 10)) + 'px';
+  pop.hidden = false;
+  $('lk-body').innerHTML = '<div class="lk-empty"><span class="spin"></span></div>';
+  try {
+    if (lkRooms) paintLinkRooms(it);   // tampil langsung dari data terakhir, lalu disegarkan dari Repliz
+    {
+      const d = await api('repliz_rooms', null, '&fresh=1');
+      if (!d.key) { $('lk-body').innerHTML = '<div class="lk-empty">Repliz belum terhubung. Isi API key di Pengaturan → API key.</div>'; return; }
+      lkRooms = d.rooms;
+    }
+  } catch (e) { if (!lkRooms) $('lk-body').innerHTML = `<div class="lk-empty">${esc(e.message)}</div>`; return; }
+  paintLinkRooms(it);
+}
+function paintLinkRooms(it) {
+  if ($('lk-pop').hidden || lkIid !== it.iid) return;
+  const cur = $('lk-body').querySelector('input:checked')?.value ?? it.link_room?.key;
+  $('lk-body').innerHTML = lkRooms.map(g => `<label class="lk-opt">${lkAv(g)}<span><b>${esc(g.name)}</b><small class="lk-pf">${g.types.map(pfIcon).join('')}</small></span>
+      <input type="radio" name="lk-room" value="${esc(g.key)}" ${cur === g.key ? 'checked' : ''}><i></i></label>`).join('') || '<div class="lk-empty">Belum ada akun di Repliz.</div>';
+}
+async function saveLink(room) {
+  try {
+    const d = await api('item_link', { id: PID, iid: lkIid, room });
+    const k = project.items.findIndex(x => x.iid === lkIid);
+    if (k >= 0) project.items[k] = d.item;
+    $('lk-pop').hidden = true;
+    renderStrip();
+    toast(room ? `Tertaut ke ${d.item.link_room.name} · render berikutnya masuk ke room akun itu` : 'Tautan akun dilepas');
+  } catch (e) { toast(e.message); }
+}
+$('lk-pop').addEventListener('click', e => {
+  if (e.target.closest('[data-lk-x]')) return ($('lk-pop').hidden = true);
+  if (e.target.closest('[data-lk-clear]')) return saveLink('');
+  if (e.target.closest('[data-lk-save]')) return saveLink($('lk-body').querySelector('input:checked')?.value || '');
+  // Klik akun yang sudah terpilih = batal pilih (radio biasa tidak bisa)
+  const o = e.target.closest('.lk-opt');
+  if (o && e.target.tagName !== 'INPUT') { const r = o.querySelector('input'); if (r.checked) { e.preventDefault(); r.checked = false; } }
+});
+document.addEventListener('pointerdown', e => { if (!$('lk-pop').hidden && !e.target.closest('#lk-pop, [data-link]')) $('lk-pop').hidden = true; });
+
 function renderStrip() {
   if (!project) return;
   const nEdited = project.items.filter(it => pedited[it.iid]).length;
@@ -8506,6 +8595,7 @@ function renderStrip() {
       <img src="${thumb}" alt="" loading="lazy">
       ${vs != null ? `<span class="vs ${vs >= 80 ? 'hi' : vs >= 60 ? 'mid' : ''}" title="Skor potensi viral dari AI (0–100)">${ic('sparkles')}${vs}</span>` : ''}
       <span class="ck ${ed ? 'on' : ''}" title="${ed ? 'Sudah diedit' : 'Belum diedit'}">${ic('check')}</span>
+      ${linkChip(it)}
       <span class="cap"><b>${esc(it.title)}</b><small><span class="no">#${i + 1}</span><span class="du">${fmtDur(it.end - it.start)}</span>${cls !== 'ok' ? `<span class="st ${cls}" title="${info}">${txt}</span>` : ''}${it.uploaded ? `<span class="st up" title="Sudah diupload ${esc(it.uploaded)}">${ic('check')} Upload</span>` : ''}</small></span></button>`;
   };
   setHTML($('reels-row'), pend.map(row).join('')
@@ -8513,6 +8603,8 @@ function renderStrip() {
 }
 
 $('reels-row').addEventListener('click', e => {
+  const lk = e.target.closest('[data-link]');
+  if (lk) { e.stopPropagation(); return openLinkPop(lk.dataset.link, lk); }
   const c = e.target.closest('[data-clip]');
   if (c) switchClip(c.dataset.clip);
 });

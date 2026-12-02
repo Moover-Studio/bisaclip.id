@@ -495,6 +495,9 @@ ensure_dirs();
   <a class="camp-cta" href="brandkit.php"><span class="ic"><?= icon('gfx') ?></span>
     <span><b>Brand kit preset</b><small>Preset editor & logo brand</small></span>
     <?= icon('arrow-right') ?></a>
+  <a class="camp-cta" href="akun.php"><span class="ic"><?= icon('user') ?></span>
+    <span><b>Akun</b><small>Clip per akun Repliz & status jadwal</small></span>
+    <?= icon('arrow-right') ?></a>
   <a class="camp-cta" href="modal.php"><span class="ic"><?= icon('chart') ?></span>
     <span><b>Modal & produksi</b><small>Clip per hari, modal per clip & kirim ke Drive</small></span>
     <?= icon('arrow-right') ?></a>

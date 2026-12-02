@@ -596,6 +596,14 @@ async function load() {
   if (!$('hist-modal').hidden) renderHistory();
   // Proyek sudah dibuat dari analisa: pakai id proyek di URL supaya tautan editor & beranda konsisten
   if (project && ID !== project.id) { ID = project.id; history.replaceState(null, '', 'studio.php?id=' + ID); }
+  // Dari room akun: ?jadwal=<iid>&acc=<akun> → langsung buka Jadwalkan clip itu dengan akun itu terpilih (sekali)
+  const QP = new URLSearchParams(location.search);
+  if (project && QP.get('jadwal') && !window.__jadwalDone) {
+    window.__jadwalDone = true;
+    const it = project.items.find(x => x.iid === QP.get('jadwal'));
+    history.replaceState(null, '', 'studio.php?id=' + project.id);
+    if (it && jobs[it.job_id]?.status === 'done') { rpzPrefer = QP.get('acc'); setTimeout(() => openRpz(it), 300); }
+  }
   // Job tambah clip baru selesai sejak dilihat terakhir: beri tahu hasilnya
   const M = D.more;
   if (M && moreSeen && moreSeen.id === M.id && ACTIVE.includes(moreSeen.status) && M.status === 'done') {
@@ -1036,6 +1044,7 @@ async function pollRpz() {
 // Dialog Jadwalkan: satu clip (it), atau semua clip yang belum dijadwalkan (it = null) dengan ringkasan + pratinjau untuk dicek dulu.
 // Akun: maksimal 1 per platform (anti spam). Pilihan akun terakhir diingat sebagai bawaan dialog berikutnya.
 // Jadwal: hari (14 hari) → slot jam upload hari itu (slot terisi di akun terpilih ditandai) atau jam lain.
+let rpzPrefer = null;   // akun tujuan yang dipilih otomatis saat dibuka dari room akun
 async function openRpz(it) {
   // Dialog langsung muncul dengan tanda memuat (data akun & jadwal diambil dari Repliz, kadang lambat)
   document.getElementById('rz-modal')?.remove();
@@ -1068,7 +1077,13 @@ async function openRpz(it) {
   // Akun terpilih awal: pilihan terakhir (maks. 1 per platform), selain platform terkunci
   const accById = id => info.accounts.find(a => a.id === id);
   const targets = [];
-  for (const id of info.settings.targets.length ? info.settings.targets : info.accounts.map(a => a.id)) {
+  // Akun tujuan bawaan: dari room akun (rpzPrefer) → akun yang ditautkan ke clip ini → akun terakhir dipakai → semua
+  // Clip tertaut ke room akun: akun-akun room itu (nama sama, dinormalkan seperti repliz_room_key())
+  const roomKey = a => (a.name || a.username || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const inRoom = it?.link_room ? info.accounts.filter(a => roomKey(a) === it.link_room.key).map(a => a.id) : [];
+  const prefer = rpzPrefer ? rpzPrefer.split(',').filter(Boolean) : inRoom.length ? inRoom : null;
+  rpzPrefer = null;
+  for (const id of prefer || (info.settings.targets.length ? info.settings.targets : info.accounts.map(a => a.id))) {
     const a = accById(id);
     if (a && !usedBy[a.type] && !targets.some(t => accById(t).type === a.type)) targets.push(id);
   }
