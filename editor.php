@@ -166,7 +166,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .p-hint { margin-top: 6px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
   .p-hint b { color: var(--text-2); }
   /* Brand kit: logo (panel Media) & ajakan memasang template tim (panel Grafik) */
-  .kit-logos { flex: none; padding: 0 12px 4px; }
+  .kit-logos { padding: 0 12px 4px; }
   .kit-logos .kl-h { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; font-weight: 600; color: var(--muted); margin: 2px 0 6px; }
   .kit-logos .kl-h a { color: var(--accent-fg); text-decoration: none; font-weight: 600; }
   .kit-logos .kl-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
@@ -1036,7 +1036,9 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
     background: var(--surface-2); color: var(--text-2); cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
   .media-plus .i { width: 16px; height: 16px; }
   .media-plus:hover { background: var(--surface-3); color: var(--text); border-color: rgba(255, 255, 255, .24); }
-  .media-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 12px; align-content: start; }
+  .media-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding-bottom: 12px; }
+  .media-h { padding: 6px 12px 0; display: flex; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .media-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 10px 12px; align-content: start; }
   .media-grid.drop { outline: 2px dashed var(--accent); outline-offset: -6px; border-radius: 12px; }
   .mtile { position: relative; border-radius: 10px; overflow: hidden; cursor: pointer; background: var(--surface-2);
     aspect-ratio: 1; border: 1px solid var(--border); transition: border-color .15s; }
@@ -1540,8 +1542,9 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
         <div class="lp-title lp-title-row"><span>Media</span>
           <button class="media-plus" id="media-add" title="Unggah media" aria-label="Unggah media"><?= icon('plus') ?></button>
           <input type="file" id="media-input" accept="image/png,image/jpeg,image/webp,video/mp4,video/quicktime,video/webm,video/x-m4v" multiple hidden></div>
-        <div class="kit-logos" id="kit-logos"></div>
-        <div class="media-grid" id="media-grid"></div>
+        <div class="media-scroll"><div class="kit-logos" id="kit-logos"></div>
+          <div class="kl-h media-h"><span>Media diunggah</span></div>
+          <div class="media-grid" id="media-grid"></div></div>
       </div>
       <div class="lp-pane" id="lp-music" hidden>
         <div class="lp-title lp-title-row"><span>Musik</span>
@@ -3520,9 +3523,11 @@ function addMediaToTimeline(lib, at = null) {
 const KIT_LOGOS = (KIT.items || []).filter(it => it.kind === 'logo' && (KIT.kits || []).some(k => k.id === it.kit));
 function renderKitLogos() {
   $('kit-logos').innerHTML = KIT_LOGOS.length
-    ? (KIT.kits || []).filter(k => KIT_LOGOS.some(l => l.kit === k.id)).map((k, i) => `<div class="kl-h"><span>Logo · ${esc(k.name)}</span>${i ? '' : `<a href="brandkit.php" target="_blank">${KIT.can_edit ? 'Kelola' : 'Lihat'}</a>`}</div>
-      <div class="kl-row">${KIT_LOGOS.filter(l => l.kit === k.id).map(l =>
-      `<button class="kl" data-kit-logo="${l.id}" title="Pasang ${esc(l.name)}"><img src="previews/overlays/${l.file}" alt="" loading="lazy"><span>${esc(l.name)}</span></button>`).join('')}</div>`).join('')
+    ? `<div class="kl-h"><span>Logo brand kit</span><a href="brandkit.php" target="_blank">${KIT.can_edit ? 'Kelola' : 'Lihat'}</a></div>
+      <div class="kl-row">${(KIT.kits || []).flatMap(k => KIT_LOGOS.filter(l => l.kit === k.id).map(l => {
+        const nm = l.name && l.name !== 'Logo' ? `${k.name} · ${l.name}` : k.name;
+        return `<button class="kl" data-kit-logo="${l.id}" title="Pasang logo ${esc(nm)}"><img src="previews/overlays/${l.file}" alt="" loading="lazy"><span>${esc(nm)}</span></button>`;
+      })).join('')}</div>`
     : `<a class="kit-empty" href="brandkit.php" target="_blank">${ic('plus')}<span>${KIT.can_edit ? 'Simpan logo tim di <b>Brand kit</b> supaya tinggal klik di sini' : 'Logo brand kit dari developer akan muncul di sini.'}</span></a>`;
 }
 function addKitLogo(id) {
