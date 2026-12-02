@@ -56,7 +56,8 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .ed { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 12px; }
   .stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 12px; min-height: 0; }
   /* Tinggi preview mengikuti ruang yang tersedia; lebarnya dihitung dari rasio 9:16 */
-  .phone { position: relative; flex: 1 1 0; min-height: 280px; width: auto; max-width: 100%; aspect-ratio: 9/16; background: #000; border-radius: 14px; overflow: hidden;
+  /* isolation: z-index lapisan & alat bantu di dalam layar pratinjau tidak menembus dialog / popover di luar */
+  .phone { isolation: isolate; position: relative; flex: 1 1 0; min-height: 280px; width: auto; max-width: 100%; aspect-ratio: 9/16; background: #000; border-radius: 14px; overflow: hidden;
     box-shadow: none; }
   .phone canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .kbox { position: absolute; z-index: 218; pointer-events: auto; cursor: move; border: 1.5px dashed transparent; border-radius: 6px; transition: border-color .12s; }
@@ -2248,9 +2249,6 @@ function migrateHook() {
   E.media.push(m);
   H.enabled = false;
   E._migratedHook = true;
-  // Template yang terakhir dipilih di proyek ini dipakai juga untuk clip ini (teks tetap hook clip ini)
-  const look = gfxLook();
-  if (look && GFX[look.type]) { setGfxLook(m, look); gfxGeom(m, look.type); scheduleGfx(m, true); return; }
   // Posisi vertikal disamakan dengan tepi atas hook lama setelah tinggi grafik diketahui
   gfxCanvas(m.gfx, 1).then(c => {
     const top = H.y != null ? H.y * 1920 : (frameGeom().blur ? 330 : 230);
@@ -2371,10 +2369,15 @@ let gfxSyncT = null, gfxSyncGen = 0;
 // Dua jenis template memakai tata letak yang sama (posisi di clip tujuan boleh dipertahankan): jenis sama persis, atau satu kategori
 // bawaan (bukan template brand kit, yang posisinya diatur dari Brand kit)
 const gfxSameGeom = (a, b) => a === b || (GFX[a]?.cat === GFX[b]?.cat && !GFX[a]?.kit && !GFX[b]?.kit && !!GFX[a]?.full === !!GFX[b]?.full);
-function syncGfxOthers(m) {
-  try { localStorage.setItem(lookKey(), JSON.stringify(lookOf(m))); } catch {}
-  clearTimeout(gfxSyncT);
-  gfxSyncT = setTimeout(() => runGfxSync(lookOf(m), E.trim), 1200);
+// Template grafik tidak lagi ikut terpasang otomatis di clip lain: tiap clip bebas memakai template sendiri.
+// Memasang template yang sama ke semua clip lewat tombol "Terapkan ke semua clip" (applyGfxAll).
+function syncGfxOthers() {}
+async function applyGfxAll(m) {
+  const n = (project?.items || []).filter(it => it.iid !== IID).length;
+  if (!n) return toast('Proyek ini hanya punya 1 clip.');
+  if (!await bcConfirm({ title: 'Terapkan template ke semua clip?', text: `Template "${GFX[m.gfx.type]?.name || 'grafik'}" (warna, font & gaya teks) dipasang di ${n} clip lain dan mengganti template grafik mereka. Teks hook tiap clip tetap miliknya sendiri, posisinya mengikuti clip masing-masing.`, ok: 'Terapkan', danger: false })) return;
+  toast(`Memasang template di ${n} clip lain…`);
+  await runGfxSync(lookOf(m), E.trim);
 }
 async function runGfxSync(look, srcTrim) {
   const gen = ++gfxSyncGen, others = (project?.items || []).filter(it => it.iid !== IID);
@@ -2412,7 +2415,7 @@ async function runGfxSync(look, srcTrim) {
       n++;
     } catch {}
   }
-  if (n && gen === gfxSyncGen) toast(`Template grafik juga dipasang di ${n} clip lain, dengan hook masing-masing`);
+  if (n && gen === gfxSyncGen) toast(`Template grafik dipasang di ${n} clip lain, dengan hook masing-masing`);
 }
 
 async function renderGfxList() {
@@ -2481,6 +2484,7 @@ function gfxPanelHtml(m) {
     <div class="p-actions">
       <button class="btn sm" data-p="media-center">${ic('align-center')} Ke tengah</button>
       <button class="btn sm danger" data-p="media-remove">${ic('trash')} Hapus grafik</button>
+      ${!m.ref && (project?.items?.length || 0) > 1 ? `<button class="btn sm" data-p="gfx-all" style="grid-column:1 / -1">${ic('layers')} Terapkan ke semua clip</button>` : ''}
     </div>
   </div></div>`;
 }
@@ -7571,6 +7575,7 @@ function bindProps() {
       return;
     }
     if (b.dataset.p === 'media-remove') return removeMedia(sel.i);
+    if (b.dataset.p === 'gfx-all' && E.media[sel.i]?.gfx) return applyGfxAll(E.media[sel.i]);
     if (b.dataset.p === 'text-remove') return removeText(sel.i);
     if (b.dataset.gfxAlign !== undefined && E.media[sel.i]?.gfx) {
       const m = E.media[sel.i];
