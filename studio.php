@@ -276,7 +276,7 @@ if (!valid_job_id($id)) {
   .rz-vs.mid { color: #fff; background: rgba(0, 88, 211, .8); box-shadow: none; }
   .rz-vs.hi { color: #fff; background: var(--grad); box-shadow: none; }
   /* Waktu tayang per clip: chip yang bisa diklik (select tanpa kotak) */
-  .rz-time { max-width: 210px; padding: 6px 26px 6px 11px; border: 0; border-radius: 999px; background: var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%238a93a6' fill='none' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 10px center;
+  .rz-time { max-width: 210px; padding: 6px 32px 6px 12px; border: 0; border-radius: 999px; background: var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%238a93a6' fill='none' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 12px center;
     -webkit-appearance: none; appearance: none; color: var(--text); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; color-scheme: dark; }
   .rz-time:hover { background-color: var(--surface-3); }
   .rz-skip { font-size: 12px; color: var(--muted); padding-right: 4px; }

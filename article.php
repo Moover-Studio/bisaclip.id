@@ -86,6 +86,7 @@ $id = preg_match('/^[a-f0-9]{16}$/', (string) ($_GET['id'] ?? '')) ? $_GET['id']
   .seg button:hover { color: var(--text); }
   .seg button.on { background: var(--surface-3); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
   .fld select, .fld textarea { width: 100%; padding: 8px 10px; font-size: 13px; }
+  .fld select { padding-right: 40px; }
   .fld textarea { resize: vertical; min-height: 58px; font: inherit; font-size: 13px; line-height: 1.45; }
   .arow { display: grid; grid-template-columns: minmax(0, 1fr) 38px; align-items: center; gap: 10px; margin-top: 10px; }
   .arow input[type=range] { width: 100%; accent-color: var(--accent); }

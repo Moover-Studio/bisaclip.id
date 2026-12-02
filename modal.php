@@ -113,6 +113,8 @@ if (!modal_unlocked()) {
   .tabs button i { font-style: normal; margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: var(--surface-3); font-size: 11.5px; color: var(--muted); }
   .pane { padding: 16px 20px 20px; }
   .pane > p.sub { margin: 0 0 12px; font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+  .csv-r { display: flex; align-items: center; gap: 8px; }
+  .csv-r select { width: auto; height: 32px; padding: 0 36px 0 12px; background-position: right 12px center; font-size: 12.5px; }
   .bar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
   .seg { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); flex-wrap: wrap; }
   .seg button { padding: 6px 11px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
@@ -247,7 +249,8 @@ if (!modal_unlocked()) {
           <button type="button" data-f="used">Sudah dipakai</button>
           <button type="button" data-f="nodrive">Belum di Drive</button>
         </div>
-        <button class="btn sm ghost" type="button" id="csv"><?= icon('download') ?> Unduh CSV</button>
+        <div class="csv-r"><select class="input" id="f-mon" aria-label="Bulan"></select>
+          <button class="btn sm ghost" type="button" id="csv"><?= icon('download') ?> Unduh CSV</button></div>
       </div>
       <div class="scroll"><table class="tbl" id="t-clips"></table></div>
       <p class="sub" style="margin:12px 0 0">Dipakai = ditandai <b>Sudah upload</b> di Studio. Modal per clip = biaya AI podcast asalnya dibagi rata ke semua clip dari podcast itu.</p>
@@ -352,6 +355,7 @@ function render(d) {
 
   $('n-clips').textContent = R.clips.length;
   $('n-pods').textContent = R.podcasts.length;
+  paintFilters();
   paintClips();
 
   $('t-days').innerHTML = `<thead><tr><th>Hari</th><th>Tanggal</th><th class="n">Link</th><th class="n">Clip</th><th class="n">Render</th><th class="n">Dipakai</th><th class="n">Ke Drive</th><th class="n">Biaya</th><th class="n">Per clip</th></tr></thead><tbody>`
@@ -380,10 +384,20 @@ function render(d) {
   if ($('dlg').hidden) fillSettings();
 }
 
+// Filter bulan (tanggal render, WIB) di samping Unduh CSV: tabel & CSV mengikuti bulan yang dipilih
+let fMon = '';
+const ymd = ts => new Date(ts * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 function clipRows() {
-  return D.report.clips.filter(c => filter === 'all' || (filter === 'used' ? c.uploaded : filter === 'unused' ? !c.uploaded : c.drive !== 'done'));
+  return D.report.clips.filter(c => (filter === 'all' || (filter === 'used' ? c.uploaded : filter === 'unused' ? !c.uploaded : c.drive !== 'done'))
+    && (!fMon || ymd(c.ts).startsWith(fMon)));
 }
-function paintClips() {
+function paintFilters() {
+  const months = [...new Set(D.report.clips.map(c => ymd(c.ts).slice(0, 7)))].sort().reverse();
+  if (fMon && !months.includes(fMon)) fMon = '';
+  $('f-mon').innerHTML = `<option value="">Semua bulan</option>` + months.map(m =>
+    `<option value="${m}">${new Date(m + '-01T12:00:00').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}</option>`).join('');
+  $('f-mon').value = fMon;
+}function paintClips() {
   const rows = clipRows();
   document.querySelectorAll('#clip-filter button').forEach(b => b.classList.toggle('on', b.dataset.f === filter));
   if (!D.report.clips.length) { $('t-clips').innerHTML = '<tr><td class="empty">Belum ada clip yang dirender sejak tanggal mulai experiment.</td></tr>'; return; }
@@ -414,11 +428,12 @@ $('csv').onclick = () => {
     .concat(clipRows().map(c => [`hari-${c.day}`, new Date(c.ts * 1000).toLocaleString('id-ID'), c.title, c.podcast, c.dur ?? '', c.idr != null ? Math.round(c.idr) : '',
       (DRIVE[c.drive] || DRIVE.none)[1], c.uploaded || '', c.renders, c.by || ''].map(q).join(',')));
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob(['﻿' + lines.join('\n')], { type: 'text/csv' })),
-    download: `rekap-clip-hari-${D.report.today}.csv` });
+    download: `rekap-clip-${[TEAM ? 'tim' : 'saya', fMon || 'semua', filter !== 'all' && filter].filter(Boolean).join('-')}.csv` });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 $('clip-filter').onclick = e => { const b = e.target.closest('[data-f]'); if (b) { filter = b.dataset.f; paintClips(); } };
+$('f-mon').addEventListener('change', () => { fMon = $('f-mon').value; paintClips(); });
 $('tabs').onclick = e => {
   const b = e.target.closest('[data-tab]');
   if (!b) return;

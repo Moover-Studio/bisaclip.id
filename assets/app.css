@@ -82,7 +82,10 @@ img { display: block; }
 .input::placeholder { color: var(--muted); }
 .input:hover { border-color: var(--border-strong); }
 .input:focus { border-color: var(--accent); background: var(--surface); box-shadow: var(--ring); }
-select.input { padding: 8px 10px; font-size: 13.5px; cursor: pointer; }
+/* Dropdown: panah sendiri dengan jarak lega dari tepi kanan (panah bawaan browser terlalu mepet & tidak bisa diatur) */
+select.input, select.input:focus { -webkit-appearance: none; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1.5 1.75 6 6.25l4.5-4.5' stroke='%238a93a6' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat;
+  background-position: right 14px center; background-size: 12px 8px; }
+select.input { padding: 8px 40px 8px 12px; font-size: 13.5px; cursor: pointer; text-overflow: ellipsis; }
 /* Foto profil akun (avatar inisial memakai <span class="av">) */
 img.av { object-fit: cover; background: var(--surface-3); }
 .muted { color: var(--muted); }

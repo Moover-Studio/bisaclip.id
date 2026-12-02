@@ -56,7 +56,7 @@ ensure_dirs();
   .lg-c { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
   .lg-c b { font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lg-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .lg-ctl select { height: 28px; padding: 0 8px; font-size: 12px; width: auto; }
+  .lg-ctl select { height: 30px; padding: 0 34px 0 10px; background-position: right 11px center; font-size: 12px; width: auto; }
   .lg-ctl input[type=range] { width: 110px; }
   .lg-ctl output { font-size: 11.5px; color: var(--muted); min-width: 34px; }
   .add-lg { display: flex; align-items: center; justify-content: center; gap: 6px; height: 38px; border: 1.5px dashed var(--border-strong); border-radius: 12px;

@@ -372,7 +372,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   button.ts-f { justify-content: center; color: var(--text-2); cursor: pointer; font: inherit; font-size: 12.5px; white-space: nowrap; flex: 0 0 auto; }
   button.ts-f:hover { color: var(--text); border-color: var(--border-strong); }
   .ts-f select, .ts-f input { min-width: 0; width: 100%; border: 0; outline: 0; background: none; color: var(--text); font: inherit; padding: 0; }
-  .ts-f select { appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 16px; }
+  .ts-f select { appearance: none; -webkit-appearance: none; cursor: pointer; padding-right: 26px; text-overflow: ellipsis; }
   /* Pemilih font: tombol bertuliskan nama font dalam font itu; daftar pilihan dengan contoh teks */
   button.ts-f.fpk-btn { justify-content: space-between; flex: 1; padding-right: 28px; font-size: 14px; font-weight: 400; color: var(--text); text-align: left; }
   .fpk-btn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -391,7 +391,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .ts-f select option, .ts-f select optgroup { background: var(--surface-2); color: var(--text); }
   .ts-f input { font-variant-numeric: tabular-nums; -moz-appearance: textfield; }
   .ts-f input::-webkit-inner-spin-button, .ts-f input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-  .ts-f .chev { position: absolute; right: 9px; width: 13px; height: 13px; color: var(--muted); pointer-events: none; }
+  .ts-f .chev { position: absolute; right: 10px; width: 13px; height: 13px; color: var(--muted); pointer-events: none; }
   .ts-f .u { flex: none; font-size: 11.5px; color: var(--muted); }
   .ts-f > .i { flex: none; width: 15px; height: 15px; color: var(--muted); }
   .ts-tools { display: flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
@@ -817,7 +817,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .sfx-ai { min-width: 0; overflow: hidden; }
   .sfx-ai-row { min-width: 0; }
   .sfx-ai-row .input { flex: 1 1 0; width: auto; min-width: 0; }
-  .sfx-ai-row select.input { flex: 0 0 auto; width: auto; padding-right: 22px; }
+  .sfx-ai-row select.input { flex: 0 0 auto; width: auto; padding-right: 36px; background-position: right 12px center; }
   .sfx-ai-row .sfx-chips { flex: 1 1 0; min-width: 0; }
   #lp-sfx { overflow-x: hidden; }
   .sfx-ai-st { font-size: 10.5px; color: #fdba74; line-height: 1.35; }
