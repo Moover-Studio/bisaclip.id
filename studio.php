@@ -465,6 +465,14 @@ if (!valid_job_id($id)) {
   .h-empty { padding: 22px; text-align: center; font-size: 13px; color: var(--muted); }
 
   @media (max-width: 560px) {
+    .body .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .head-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .head-actions .btn.primary { grid-column: 1 / -1; order: -1; height: 40px; }
+    .head-actions .btn { width: 100%; justify-content: center; padding: 0 10px; }
+    .head-actions .btn.finish, .head-actions .btn.reopen { grid-column: 1 / -1; }
+    .c-body { padding: 10px; }
+    .c-title { font-size: 13px; }
+    .c-meta { font-size: 11px; }
     .head { grid-template-columns: minmax(0, 1fr); grid-template-areas: "thumb" "main" "actions"; padding: 14px; gap: 14px; }
     .head-actions { margin: 0 -14px; padding: 12px 14px 0; }
     .head-actions .sp { display: none; }

@@ -106,7 +106,21 @@ if (!modal_unlocked()) {
   .strip b em { font-style: normal; font-weight: 500; font-size: 12.5px; color: var(--muted); }
   /* Tab */
   .panel { margin-top: 16px; padding: 0; overflow: hidden; }
-  .tabs { display: flex; gap: 4px; padding: 10px 12px 0; border-bottom: 1px solid var(--border); overflow-x: auto; }
+  .tabs { display: flex; gap: 4px; padding: 10px 12px 0; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  @media (max-width: 560px) {
+    .bar-row { flex-direction: column; align-items: stretch; }
+    #clip-filter { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: none; }
+    #clip-filter button { flex: none; }
+    .csv-r { justify-content: space-between; }
+    .csv-r select { flex: 1; }
+    .head-r { width: 100%; }
+    /* Rekap clip di HP: judul, modal & status dipakai saja */
+    #t-clips th:nth-child(2), #t-clips td:nth-child(2), #t-clips th:nth-child(3), #t-clips td:nth-child(3), #t-clips th:nth-child(5), #t-clips td:nth-child(5) { display: none; }
+    #t-clips .ttl { min-width: 0; max-width: 170px; }
+    #t-clips th, #t-clips td { padding-left: 6px; padding-right: 6px; }
+    #t-clips .tag { font-size: 10.5px; padding: 2px 6px; }
+  }
   .tabs button { flex: none; padding: 10px 14px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
   .tabs button:hover { color: var(--text); }
   .tabs button.on { color: var(--text); border-bottom-color: var(--accent); }

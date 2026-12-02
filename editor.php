@@ -727,6 +727,13 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
   /* Skala timeline: 100% = pas selebar timeline, 50% = rentang 2x durasi total */
   .tl-zoom { display: flex; align-items: center; gap: 6px; }
+  @media (max-width: 560px) {
+    #tl-zoom, .tl-zoom .zv { display: none; }
+    .tl-tools { flex-wrap: wrap; row-gap: 4px; }
+    .lp-tabs { scrollbar-width: none; }
+    .lp-tabs::-webkit-scrollbar { display: none; }
+    .ly-pop, .lk-pop { width: calc(100vw - 16px) !important; left: 8px !important; }
+  }
   .tl-zoom .tl-tool { width: 22px; height: 22px; font-size: 15px; line-height: 1; font-weight: 600; color: var(--text-2); }
   .tl-zoom input[type=range] { width: 96px; }
   .tl-zoom .zv { min-width: 34px; font-size: 11px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }

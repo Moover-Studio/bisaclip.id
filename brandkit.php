@@ -65,7 +65,8 @@ ensure_dirs();
   .add-lg .i { width: 15px; height: 15px; }
   .empty-box { margin-top: 18px; padding: 40px 20px; text-align: center; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
   .empty-box b { color: var(--text); }
-  @media (max-width: 560px) { .pc { grid-template-columns: 1fr; } .pv { width: 120px; } }
+  @media (max-width: 560px) { .pc { grid-template-columns: 96px minmax(0, 1fr); gap: 12px; padding: 12px; } .pv { width: 96px; } .logos, .sec-t { grid-column: 1 / -1; }
+    .lg-ctl input[type=range] { width: 90px; } }
 </style>
 </head>
 <body>

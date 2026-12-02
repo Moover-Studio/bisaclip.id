@@ -42,7 +42,17 @@ $acc = preg_match('/^[A-Za-z0-9_-]{1,64}$/', (string) ($_GET['g'] ?? '')) ? $_GE
   .acc .tx em { display: block; margin-top: 2px; font-style: normal; font-size: 11.5px; color: #f5c06b; font-weight: 600; }
   /* Room akun */
   .bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 18px 0 12px; }
-  .seg { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); flex-wrap: wrap; }
+  .seg { display: inline-flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .seg::-webkit-scrollbar { display: none; }
+  .seg button { flex: none; white-space: nowrap; }
+  @media (max-width: 560px) {
+    .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .cb { padding: 8px 9px 10px; }
+    .cb .acts { flex-wrap: wrap; }
+    .cb .acts .btn.primary { flex-basis: 100%; }
+    .badge { font-size: 10px; padding: 2px 7px; }
+    .head .av { width: 46px; height: 46px; }
+  }
   .seg button { padding: 6px 12px; border: 0; border-radius: 7px; background: none; color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
   .seg button.on { background: var(--accent-soft); color: var(--accent-fg); }
   .seg i { font-style: normal; margin-left: 4px; opacity: .75; }

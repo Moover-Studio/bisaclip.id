@@ -71,7 +71,10 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys', 'export', 'drive'], tru
   .opt .sz { font-size: 12px; color: var(--muted); margin-top: 6px; font-variant-numeric: tabular-nums; }
   .note { margin-top: 14px; font-size: 12px; color: var(--muted); }
   /* Tab: Manajemen storage / Kompresi */
-  .tabs { display: flex; gap: 4px; margin-top: 16px; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); width: fit-content; max-width: 100%; }
+  .tabs { display: flex; gap: 4px; margin-top: 16px; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); width: fit-content; max-width: 100%;
+    overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs a { flex: none; white-space: nowrap; }
   .tabs a { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 9px; color: var(--muted); font-size: 13.5px; font-weight: 600; text-decoration: none; }
   .tabs a .i { width: 15px; height: 15px; }
   .tabs a:hover { color: var(--text); }
