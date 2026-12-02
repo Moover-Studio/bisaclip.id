@@ -59,10 +59,13 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .phone { position: relative; flex: 1 1 0; min-height: 280px; width: auto; max-width: 100%; aspect-ratio: 9/16; background: #000; border-radius: 14px; overflow: hidden;
     box-shadow: none; }
   .phone canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  .kbox { position: absolute; z-index: 18; pointer-events: auto; cursor: move; border: 1.5px dashed transparent; border-radius: 6px; transition: border-color .12s; }
+  .kbox { position: absolute; z-index: 218; pointer-events: auto; cursor: move; border: 1.5px dashed transparent; border-radius: 6px; transition: border-color .12s; }
   .kbox:hover, .kbox.drag { border-color: rgba(110, 168, 255, .8); }
   .phone.l-sub .kbox { pointer-events: none; }
   .kcv { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  /* Efek overlay cahaya & transisi: selalu paling atas (di bawah animasi opening & alat bantu) */
+  .fxtop { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 250; mix-blend-mode: screen; }
+  .fxdip { position: absolute; inset: 0; pointer-events: none; z-index: 251; background: #000; opacity: 0; }
   .ovl { position: absolute; inset: 0; pointer-events: none; font-family: "Arial Black", "Arial", sans-serif; }
   .sub { position: absolute; left: 0; right: 0; text-align: center; line-height: 1.12; padding: 0 calc(70px * var(--k));
     paint-order: stroke fill; -webkit-text-stroke: calc(14px * var(--k)) #000; letter-spacing: calc(1px * var(--k));
@@ -97,7 +100,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .tp-skip .i { width: 16px; height: 16px; }
   .loading-stage { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: 13px; }
   /* Overlay proses di atas preview (deteksi split, menerapkan toleransi) */
-  .busy { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  .busy { position: absolute; inset: 0; z-index: 400; display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 10px; padding: 24px; text-align: center; color: #fff; background: rgba(10, 10, 10, .62); backdrop-filter: blur(6px);
     opacity: 0; pointer-events: none; transition: opacity .2s; }
   .busy.show { opacity: 1; pointer-events: auto; }
@@ -180,6 +183,22 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
     font-size: 12px; color: var(--muted); text-decoration: none; line-height: 1.4; }
   .kit-empty:hover { border-color: var(--accent); color: var(--text); }
   .kit-empty .i { flex: none; width: 16px; height: 16px; }
+  /* Menu Brand kit: satu kartu per kit (preview 9:16 headline + logo di posisi aslinya), Pasang = ganti grafik & logo */
+  .kit-manage { font-size: 12px; font-weight: 600; color: var(--accent-fg); text-decoration: none; }
+  .bk-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 4px 12px 14px; scrollbar-width: thin; }
+  .bk { border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); padding: 10px; display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; }
+  .bk.on { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(30, 112, 240, .35); }
+  .bk-pv { position: relative; aspect-ratio: 9 / 16; border-radius: 9px; overflow: hidden; background: linear-gradient(160deg, #3a4150, #161a21 70%); }
+  .bk-pv img { position: absolute; transform: translate(-50%, -50%); height: auto; max-width: none; pointer-events: none; }
+  .bk-bd { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .bk-bd b { font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+  .bk-bd b em { font-style: normal; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--accent); color: #fff; }
+  .bk-bd small { font-size: 11.5px; color: var(--muted); }
+  .bk-hs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .bk-hs button { height: 24px; max-width: 100%; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font: inherit;
+    font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bk-hs button.on { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
+  .bk-bd .btn { margin-top: auto; justify-content: center; }
   .gfx-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; gap: 10px; padding: 6px 12px 12px; align-content: start; overflow-y: auto; }
   .gfxt { display: flex; flex-direction: column; gap: 7px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2);
     color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; transition: border-color .15s, background .15s; }
@@ -242,7 +261,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .mix-cur b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mix-cur > span { flex: 1; min-width: 0; }
   /* Kotak atur media Split mix di preview: seret = geser, sudut = ubah ukuran (sudut seberang tetap) */
-  .mixbox { position: absolute; z-index: 18; pointer-events: auto; cursor: move; border: 1.5px dashed var(--accent); box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); touch-action: none; }
+  .mixbox { position: absolute; z-index: 218; pointer-events: auto; cursor: move; border: 1.5px dashed var(--accent); box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); touch-action: none; }
   .mixbox > i { position: absolute; width: 12px; height: 12px; background: #fff; border: 1.5px solid var(--accent); border-radius: 3px; }
   .mixbox > i::before { content: ""; position: absolute; inset: -8px; }
   .mixbox > i[data-mc="tl"] { left: -6px; top: -6px; cursor: nwse-resize; }
@@ -634,7 +653,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   @keyframes opZ { 0%, 12% { transform: scale(var(--oz, 1.3)); } 62%, 100% { transform: none; } }
   @keyframes opF { 0%, 12% { opacity: 1; } 62%, 100% { opacity: 0; } }
   /* Preview opening di atas video + teks (sama dengan hasil render) */
-  .opfx { position: absolute; inset: 0; pointer-events: none; z-index: 40; overflow: hidden; }
+  .opfx { position: absolute; inset: 0; pointer-events: none; z-index: 300; overflow: hidden; }
   .opfx i { position: absolute; left: 0; right: 0; background: #000; }
   .opfx .t { top: 0; } .opfx .b { bottom: 0; }
   .opfx .f { inset: 0; opacity: 0; }
@@ -663,7 +682,25 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .tl-tools { display: flex; align-items: center; gap: 4px; margin: 0 -18px 10px; padding: 4px 12px; min-height: 34px;
     border-bottom: 1px solid var(--border); }
   .tl-tools .sep { width: 1px; height: 20px; margin: 0 6px; background: var(--border-strong); }
-  .tl-tools .tl-hint { margin-left: auto; font-size: 11px; color: var(--muted); }
+  .tl-tools .tl-sp { margin-left: auto; }
+  .tl-layer { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: none;
+    color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .tl-layer .i { width: 15px; height: 15px; }
+  .tl-layer b { min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--surface-3); font-size: 10px; line-height: 16px; text-align: center; }
+  .tl-layer b:empty { display: none; }
+  .tl-layer:hover { background: var(--surface-2); color: var(--text); }
+  .tl-layer.on { background: var(--accent-soft); color: var(--accent-fg); }
+  .tl-layer.on b { background: rgba(30, 112, 240, .25); }
+  .ly-pop { position: fixed; z-index: 90; width: 340px; display: flex; flex-direction: column; border-radius: 14px; background: var(--surface);
+    border: 1px solid var(--border-strong); box-shadow: 0 18px 48px rgba(0, 0, 0, .55); overflow: hidden; }
+  .ly-pop[hidden] { display: none; }
+  .ly-pop-h { flex: none; display: flex; align-items: center; gap: 10px; padding: 10px 10px 8px 14px; }
+  .ly-pop-h > div { flex: 1; min-width: 0; }
+  .ly-pop-h > div > b { display: block; font-size: 14px; }
+  .ly-pop-h span { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.4; color: var(--muted); }
+  .ly-x { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
+  .ly-x:hover { background: var(--surface-2); color: var(--text); }
+  .ly-x .i { width: 15px; height: 15px; }
   .tl-tools .tl-tool { width: 26px; height: 26px; border-radius: 6px; }
   .tl-tool.on { background: var(--accent-soft); color: var(--accent-fg); border-color: transparent; }
   /* Rentang putar di penggaris waktu */
@@ -834,6 +871,39 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .mu-row .mu-act .mu-del:hover { color: var(--err); }
   .mu-badge { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; background: var(--c-music); color: #fff; }
   .mu-badge .i { width: 20px; height: 20px; }
+  /* Panel Layer: urutan tumpuk semua elemen (paling atas dulu) */
+  .ly-note { flex: none; padding: 0 16px 10px; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+  .ly-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 10px 12px; scrollbar-width: thin; }
+  .ly-list { display: flex; flex-direction: column; gap: 4px; }
+  .ly-row { display: grid; grid-template-columns: 16px 34px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 46px; padding: 5px 8px 5px 4px;
+    border-radius: 10px; background: var(--surface-2); border: 1px solid transparent; cursor: pointer; user-select: none; transition: background .12s, border-color .12s; }
+  .ly-row:hover { background: var(--surface-3); }
+  .ly-row.on { border-color: var(--accent); background: rgba(30, 112, 240, .12); }
+  .ly-row.idle .ly-th, .ly-row.idle .ly-tx { opacity: .5; }
+  /* Seret: baris asli jadi slot kosong, salinannya melayang mengikuti kursor */
+  .ly-row.ly-ph { background: rgba(30, 112, 240, .08); border: 1.5px dashed rgba(91, 155, 255, .55); }
+  .ly-row.ly-ph > * { visibility: hidden; }
+  .ly-ghost { position: fixed; z-index: 1000; margin: 0; pointer-events: none; background: var(--surface-3); border-color: rgba(91, 155, 255, .7);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .3); transition: transform .16s cubic-bezier(.2, .8, .2, 1), box-shadow .16s, top .16s, left .16s; transition-property: transform, box-shadow; }
+  .ly-ghost.lift { transform: scale(1.04) rotate(-1.2deg); box-shadow: 0 18px 40px rgba(0, 0, 0, .55), 0 0 0 1px rgba(91, 155, 255, .5); }
+  .ly-ghost.drop { transition-property: transform, box-shadow, top, left; transform: none; box-shadow: 0 2px 6px rgba(0, 0, 0, .3); }
+  .ly-ghost .ly-drag { color: var(--accent-fg); }
+  body.ly-grabbing, body.ly-grabbing * { cursor: grabbing !important; user-select: none; }
+  .ly-row.pin { grid-template-columns: 34px minmax(0, 1fr); padding-left: 8px; cursor: default; background: none; border: 1px dashed var(--border); min-height: 38px; }
+  .ly-row.pin .ly-th { width: 26px; height: 26px; }
+  .ly-drag { display: grid; place-items: center; height: 100%; color: var(--muted); cursor: grab; font-size: 12px; letter-spacing: -2px; touch-action: none; }
+  .ly-drag:hover { color: var(--text); }
+  .ly-th { width: 34px; height: 34px; border-radius: 7px; display: grid; place-items: center; overflow: hidden; color: var(--text-2);
+    background: repeating-conic-gradient(#2a2d33 0 25%, #1f2227 0 50%) 50% / 10px 10px; }
+  .ly-th img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .ly-th .i { width: 16px; height: 16px; }
+  .ly-th.plain { background: var(--surface-3); }
+  .ly-tx { min-width: 0; }
+  .ly-tx b { display: block; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ly-tx small { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .ly-tx small i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+  .ly-tx small .i { width: 11px; height: 11px; flex: none; }
+  .ly-tag { flex: none; padding: 0 5px; border-radius: 4px; background: var(--surface-3); font-size: 10px; font-weight: 700; color: var(--text-2); }
   .mu-note { flex: none; padding: 8px 16px 12px; font-size: 11px; color: var(--muted); line-height: 1.45; border-top: 1px solid var(--border); }
   .mu-empty { margin: 6px 4px; padding: 22px 14px; border: 1px dashed var(--border-strong); border-radius: 12px; text-align: center; cursor: pointer;
     font-size: 12.5px; color: var(--muted); line-height: 1.5; }
@@ -894,10 +964,10 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .mimg { position: absolute; transform: translate(-50%, -50%); max-width: none; pointer-events: auto; cursor: grab; -webkit-user-drag: none; user-select: none; }
   .selbox.media:not(.gfx) [data-st="edit"], .selbox.media:not(.gfx) .sep { display: none; }
   /* Edit teks grafik langsung di layar */
-  .gfx-ed { position: absolute; z-index: 30; pointer-events: auto; box-sizing: border-box; resize: none; overflow: hidden; outline: none;
+  .gfx-ed { position: absolute; z-index: 230; pointer-events: auto; box-sizing: border-box; resize: none; overflow: hidden; outline: none;
     padding: 10px 12px; border: 1.5px solid var(--accent); border-radius: 8px; background: rgba(10, 14, 20, .88); color: #fff;
     font: 600 15px/1.4 Inter, system-ui, sans-serif; box-shadow: none; }
-  .gfx-ed-cnt { position: absolute; z-index: 30; pointer-events: none; padding: 2px 7px; border-radius: 6px; background: rgba(10, 14, 20, .85);
+  .gfx-ed-cnt { position: absolute; z-index: 230; pointer-events: none; padding: 2px 7px; border-radius: 6px; background: rgba(10, 14, 20, .85);
     color: #cfd6e2; font: 600 11px Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
   /* Track subtitle: satu label per baris, klik untuk memilih baris itu */
   .sc-lbl { position: absolute; top: 148px; height: 22px; padding: 0 7px; border-radius: 6px; background: #1a1d23; color: #c9ced6;
@@ -950,7 +1020,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .hookbox { width: fit-content; margin: 0 auto; }
   .sub .sbox { display: inline-block; max-width: 100%; }
   /* Seleksi teks di preview ala editor: bingkai + titik sudut + toolbar mengambang */
-  .selbox { position: absolute; z-index: 20; pointer-events: none; border: 1.5px solid var(--accent); border-radius: 4px;
+  .selbox { position: absolute; z-index: 220; pointer-events: none; border: 1.5px solid var(--accent); border-radius: 4px;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
   .selbox > i { position: absolute; width: 10px; height: 10px; background: #fff; border: 1.5px solid var(--accent); border-radius: 3px;
     pointer-events: auto; cursor: nwse-resize; transition: transform .12s; }
@@ -975,7 +1045,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .seltool .i { width: 13px; height: 13px; }
   .seltool .sep { width: 1px; margin: 3px 1px; background: rgba(148, 172, 214, .22); }
   /* Garis bantu saat menggeser teks (ala story Instagram): area aman + garis tengah, muncul saat teks "mentok" */
-  .guides { position: absolute; inset: 0; z-index: 19; pointer-events: none; opacity: 0; transition: opacity .12s; }
+  .guides { position: absolute; inset: 0; z-index: 219; pointer-events: none; opacity: 0; transition: opacity .12s; }
   .guides.on { opacity: 1; }
   .guides .safe { position: absolute; left: calc(64px * var(--k)); right: calc(64px * var(--k)); top: calc(192px * var(--k)); bottom: calc(192px * var(--k));
     border: 1px dashed rgba(255, 255, 255, .22); border-radius: 6px; }
@@ -1144,8 +1214,31 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .chunk-seg button:first-child { flex: 2.2; }
   .chunk-seg button:hover { color: var(--text); }
   .chunk-seg button.on { background: var(--accent); color: #fff; }
-  .rm-card { width: 100%; max-width: 460px; padding: 24px; }
-  .rm-card h3 { margin: 0 0 4px; font-size: 18px; }
+  .rm-card { width: 100%; max-width: 560px; padding: 22px 24px; }
+  .rm-card h3 { margin: 0 0 12px; font-size: 18px; }
+  /* Pilih clip yang dirender: grid preview, klik = pilih / batal, Shift + klik = rentang */
+  .rm-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .rm-cnt { font-size: 12.5px; font-weight: 700; color: var(--text-2); }
+  .rm-qs { display: flex; gap: 4px; flex-wrap: wrap; }
+  .rm-qs button { height: 26px; padding: 0 10px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+  .rm-qs button:hover { color: var(--text); border-color: var(--border-strong); }
+  .rm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; max-height: min(46vh, 420px); overflow-y: auto; padding: 2px; margin-bottom: 18px; scrollbar-width: thin; }
+  .rm-t { position: relative; aspect-ratio: 9 / 16; border: 0; padding: 0; border-radius: 10px; overflow: hidden; background: #000; cursor: pointer; user-select: none;
+    box-shadow: inset 0 0 0 1px var(--border); transition: transform .12s, box-shadow .12s; }
+  .rm-t img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: .45; transition: opacity .12s; pointer-events: none; }
+  .rm-t:hover img { opacity: .7; }
+  .rm-t.on { box-shadow: 0 0 0 2px var(--accent); }
+  .rm-t.on img { opacity: 1; }
+  .rm-t:active { transform: scale(.97); }
+  .rm-t .no { position: absolute; left: 5px; top: 5px; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, .65); color: #fff; font-size: 11px; font-weight: 800; }
+  .rm-t .ck { position: absolute; right: 5px; top: 5px; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center;
+    border: 1.5px solid rgba(255, 255, 255, .75); background: rgba(0, 0, 0, .35); color: transparent; }
+  .rm-t .ck .i { width: 11px; height: 11px; stroke-width: 3; }
+  .rm-t.on .ck { border-color: var(--accent); background: var(--accent); color: #fff; }
+  .rm-t .st { position: absolute; left: 5px; bottom: 5px; right: 5px; display: flex; gap: 3px; flex-wrap: wrap; }
+  .rm-t .st span { padding: 1px 5px; border-radius: 5px; background: rgba(0, 0, 0, .65); color: #fff; font-size: 9.5px; font-weight: 700; }
+  .rm-t .st .up { background: rgba(31, 157, 92, .85); }
+  .rm-t .st .cur { background: var(--accent); }
   .rm-card > p { margin: 0 0 18px; font-size: 13px; color: var(--muted); line-height: 1.5; }
   .rm-sec { margin: 0 0 8px; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
   .rm-opts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 18px; }
@@ -1535,6 +1628,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
         <button class="lp-tab" data-lp="tr" title="Transisi" aria-label="Transisi"><svg class="i ri" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-tr"/></svg><svg class="i ri-on" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-tr-fill"/></svg><span class="cnt" id="tr-info"></span></button>
         <button class="lp-tab" data-lp="intro" title="Intro video (hook + suara AI)" aria-label="Intro video"><svg class="i ri" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-intro"/></svg><svg class="i ri-on" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-intro-fill"/></svg><span class="cnt" id="intro-info"></span></button>
         <button class="lp-tab" data-lp="gfx" title="Template grafik" aria-label="Template grafik"><svg class="i ri" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-gfx"/></svg><svg class="i ri-on" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-gfx-fill"/></svg></button>
+        <button class="lp-tab" data-lp="kit" title="Brand kit" aria-label="Brand kit"><svg class="i ri" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#book-open"/></svg><svg class="i ri-on" aria-hidden="true" style="stroke-width:2.4"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#book-open"/></svg></button>
         <button class="lp-tab" data-lp="preset" title="Preset editing" aria-label="Preset editing"><svg class="i ri" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-preset"/></svg><svg class="i ri-on" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-preset-fill"/></svg><span class="cnt" id="preset-info"></span></button>
       </div>
       <div class="lp-body">
@@ -1610,6 +1704,10 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
         <div class="lp-title">Template grafik</div>
         <div class="gfx-grid" id="gfx-grid"></div>
       </div>
+      <div class="lp-pane" id="lp-kit" hidden>
+        <div class="lp-title lp-title-row"><span>Brand kit</span><a class="kit-manage" id="kit-manage" href="brandkit.php" target="_blank"></a></div>
+        <div class="bk-list" id="bk-list"></div>
+      </div>
       </div>
     </aside>
     <div id="main"><div class="card prep"><span class="spin"></span></div></div>
@@ -1624,16 +1722,9 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
     <div class="sty" id="rmod" hidden>
       <div class="card rm-card" role="dialog" aria-modal="true" aria-labelledby="rm-title">
         <h3 id="rm-title">Render</h3>
-        <p>Pilih clip yang mau dirender. Hasilnya muncul di daftar clip &amp; folder downloads.</p>
-        <div class="rm-sec">Yang dirender</div>
-        <div class="rm-opts">
-          <button type="button" class="rm-opt" data-scope="one"><span class="rm-ic"><?= icon('film') ?></span>
-            <span class="rm-tx"><b>Clip ini</b><small id="rm-one-sub"></small></span><i class="rm-radio"></i></button>
-          <button type="button" class="rm-opt" data-scope="pending"><span class="rm-ic all"><?= icon('upload') ?></span>
-            <span class="rm-tx"><b>Semua yang belum diupload</b><small id="rm-pend-sub"></small></span><i class="rm-radio"></i></button>
-          <button type="button" class="rm-opt" data-scope="all"><span class="rm-ic all"><?= icon('layers') ?></span>
-            <span class="rm-tx"><b>Semua clip</b><small id="rm-all-sub"></small></span><i class="rm-radio"></i></button>
-        </div>
+        <div class="rm-head"><span class="rm-cnt" id="rm-cnt"></span>
+          <div class="rm-qs"><button type="button" data-pick="cur">Clip ini</button><button type="button" data-pick="pend">Belum diupload</button><button type="button" data-pick="all">Semua</button><button type="button" data-pick="none">Kosongkan</button></div></div>
+        <div class="rm-grid" id="rm-grid"></div>
         <div id="rm-music">
           <div class="rm-sec">Musik latar</div>
           <div class="rm-seg"><button type="button" data-mu="with"><?= icon('music') ?> Dengan musik</button><button type="button" data-mu="without"><?= icon('volume') ?> Tanpa musik</button><button type="button" data-mu="both"><?= icon('layers') ?> Keduanya</button></div>
@@ -1662,6 +1753,12 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
 </div>
 <video id="vid" preload="auto" playsinline hidden></video>
 
+<!-- Panel Layer: popover dari tombol Layer di toolbar timeline -->
+<div class="ly-pop" id="ly-pop" hidden role="dialog" aria-label="Layer">
+  <div class="ly-pop-h"><div><b>Layer</b></div>
+    <button type="button" class="ly-x" id="ly-close" aria-label="Tutup"><?= icon('x') ?></button></div>
+  <div class="ly-scroll"><div class="ly-list" id="ly-list"></div></div>
+</div>
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
 <?= brandkit_script() ?>
 <script src="assets/gfx.js?v=<?= filemtime(__DIR__ . '/assets/gfx.js') ?>"></script>
@@ -1816,6 +1913,8 @@ function syncLayout() {
 }
 // Auto split (toggle): layar terbelah 2 orang otomatis di bagian yang menampilkan 2 narasumber; hanya untuk layout Full
 const autoSplitOn = () => !!E.split.enabled && (E.frame.ratio || 'full') === 'full';
+// Toggle Split manual di panel kanan (tampilan): mati = split manual clip ini dihapus
+let manualSplitUi = false;
 // Split screen aktif (otomatis atau manual); split manual juga hanya berlaku di layout Full
 const splitOn = () => (E.frame.ratio || 'full') === 'full' && (!!E.split.enabled || !!E.split.manual?.length);
 // Layout bingkai: rasio area video (lebar / tinggi) di layar 9:16; selain Full, video di tengah dengan background solid (hitam) atau blur
@@ -2101,7 +2200,7 @@ function migrateHook() {
   E._migratedHook = true;
   // Template yang terakhir dipilih di proyek ini dipakai juga untuk clip ini (teks tetap hook clip ini)
   const look = gfxLook();
-  if (look && GFX[look.type]) { setGfxLook(m, look); scheduleGfx(m, true); return; }
+  if (look && GFX[look.type]) { setGfxLook(m, look); gfxGeom(m, look.type); scheduleGfx(m, true); return; }
   // Posisi vertikal disamakan dengan tepi atas hook lama setelah tinggi grafik diketahui
   gfxCanvas(m.gfx, 1).then(c => {
     const top = H.y != null ? H.y * 1920 : (frameGeom().blur ? 330 : 230);
@@ -2157,12 +2256,12 @@ const clipHookText = () => String(E.hook?.text || '').trim() || String(project?.
 // Grafik template utama clip ini (bukan bagian intro / footage)
 const mainGfx = () => E.media.find(m => m.gfx && !m.ref);
 // Posisi, ukuran & waktu bawaan per jenis template: hook di detik-detik awal, lainnya sepanjang clip
-function gfxGeom(m, type) {
-  const [t0, t1] = E.trim, pre = GFX[type], hook = /^hook/.test(type) || pre.kit?.show === 'hook';
+function gfxGeom(m, type, trim = E.trim, hookDur = E.hook?.duration) {
+  const [t0, t1] = trim, pre = GFX[type], hook = /^hook/.test(type) || pre.kit?.show === 'hook';
   if (pre.kit) Object.assign(m, { ...pre.kit.place });   // template tim: posisi & ukuran dari Brand kit
   else Object.assign(m, { x: 0.5, y: pre.full ? 0.85 : hook ? 0.17 : 0.3, w: pre.full ? 1 : hook ? 0.87 : 0.84 });
   m.s = round3(t0);
-  m.e = round3(hook ? Math.min(t1, t0 + Math.min(E.hook?.duration || 3.5, Math.max(0.5, t1 - t0 - 0.1))) : t1);
+  m.e = round3(hook ? Math.min(t1, t0 + Math.min(hookDur || 3.5, Math.max(0.5, t1 - t0 - 0.1))) : t1);
 }
 // Ganti template: teks & font dipertahankan; warna & label mengikuti template baru; posisi/waktu ikut jenis template kalau jenisnya berubah
 function setGfxType(m, type) {
@@ -2219,6 +2318,9 @@ function addGraphic(type) {
 // Template yang dipilih ikut terpasang di clip lain proyek ini, masing-masing dengan kalimat hook clipnya sendiri.
 // Berjalan di latar (ditunda sebentar supaya klik beruntun hanya diterapkan sekali); pilihan terbaru membatalkan yang lama.
 let gfxSyncT = null, gfxSyncGen = 0;
+// Dua jenis template memakai tata letak yang sama (posisi di clip tujuan boleh dipertahankan): jenis sama persis, atau satu kategori
+// bawaan (bukan template brand kit, yang posisinya diatur dari Brand kit)
+const gfxSameGeom = (a, b) => a === b || (GFX[a]?.cat === GFX[b]?.cat && !GFX[a]?.kit && !GFX[b]?.kit && !!GFX[a]?.full === !!GFX[b]?.full);
 function syncGfxOthers(m) {
   try { localStorage.setItem(lookKey(), JSON.stringify(lookOf(m))); } catch {}
   clearTimeout(gfxSyncT);
@@ -2238,15 +2340,19 @@ async function runGfxSync(look, srcTrim) {
       const text = (main?.gfx.text || String(T.hook?.text || '').trim() || String(it.title || '').trim()).slice(0, 200);
       if (!text) continue;
       const c = main || { id: Math.random().toString(36).slice(2, 10), file: '', gfx: { text } };
+      // Yang dikirim hanya tampilan template. Posisi, ukuran & waktu tidak pernah disalin dari clip ini (posisi ideal tiap clip
+      // berbeda): clip itu memakai posisinya sendiri, atau posisi bawaan template kalau baru dipasang / jenis tata letaknya berubah.
+      const keep = main && gfxSameGeom(main.gfx.type, look.type) ? { x: main.x, y: main.y, w: main.w, s: main.s, e: main.e } : null;
       setGfxLook(c, look, T.trim);
+      if (keep) Object.assign(c, keep); else gfxGeom(c, look.type, T.trim, T.hook?.duration);
       c.gfx.text = text;
       // Satu template per clip: grafik template lain di clip itu dilepas
       T.media = T.media.filter(x => !x.gfx || x.ref || x === c);
       if (!main) T.media.push(c);
       if (T.hook) T.hook.enabled = false;
       // Banner selebar layar: tepi atas sama dengan clip ini, pita dihitung ulang untuk teks clip tujuan
-      if (GFX[c.gfx.type]?.full) {
-        const top = look.y * 1920 - (await gfxCanvas({ ...c.gfx, ext: 0 }, 1)).height * (1080 * look.w / (GFX_W + 36)) / 2;
+      if (GFX[c.gfx.type]?.full && !keep) {
+        const top = c.y * 1920 - (await gfxCanvas({ ...c.gfx, ext: 0 }, 1)).height * (1080 * c.w / (GFX_W + 36)) / 2;
         await fitBand(c, top);
       }
       c.file = await gfxFile(c.gfx);
@@ -2341,21 +2447,44 @@ const musicMuted = () => !!E.tracks?.music?.mute;
 // Item E.media: template grafik punya track sendiri ('gfx'), gambar biasa di track 'media'
 const medTrack = m => m?.gfx ? 'gfx' : 'media';
 // Track dari jenis pilihan
-// Urutan lapisan di atas video, paling atas dulu: teks (+hook), subtitle, media & grafik
-const layerOrder = () => {
-  const o = (E.layers || []).filter(k => ['text', 'sub', 'media'].includes(k));
-  ['text', 'sub', 'media'].forEach(k => { if (!o.includes(k)) o.push(k); });
-  return o;
-};
-// Tumpukan di preview mengikuti urutan lapisan
+// Urutan tumpuk semua elemen di atas video, PALING ATAS DULU: 'm:<id>' (media & grafik), 't:<id>' (teks), 'hook', 'sub'
+// (subtitle / teks kinetik). Sama persis dengan edit_layer_keys() di editor_lib.php. Format lama (kelompok 'text', 'sub',
+// 'media') diurai per elemen; elemen baru disisipkan di atas elemen sejenis teratas (bawaan: teks, subtitle, media).
+const layerKind = k => k === 'sub' ? 's' : k === 'hook' ? 't' : k[0];
+function layerKeys() {
+  const media = E.media.map(m => 'm:' + m.id), texts = E.texts.map(c => 't:' + c.id);
+  const hook = E.hook?.enabled && String(E.hook.text || '').trim() ? ['hook'] : [];
+  const all = [...media, ...texts, ...hook, 'sub'];
+  let out = [];
+  for (const k of E.layers || []) {
+    if (k === 'media') out.push(...media.slice().reverse());
+    else if (k === 'text') out.push(...texts.slice().reverse(), ...hook);
+    else out.push(k);
+  }
+  out = [...new Set(out)].filter(k => all.includes(k));
+  for (const k of all) {
+    if (out.includes(k)) continue;
+    let at = out.findIndex(x => layerKind(x) === layerKind(k));
+    if (at < 0) {
+      if (layerKind(k) === 't') at = 0;
+      else if (k === 'sub') { at = 0; out.forEach((x, i) => { if (layerKind(x) === 't') at = i + 1; }); }
+      else at = out.length;
+    }
+    out.splice(at, 0, k);
+  }
+  return out;
+}
+// z-index per elemen di preview (elemen paling atas = angka terbesar). Wadah lapisan tidak punya z-index sendiri,
+// jadi media, teks & subtitle bisa saling menyelip dalam satu tumpukan.
+let LZ = {};
 function applyLayerOrder() {
-  if (!$('mlayer')) return;
-  layerOrder().forEach((k, i) => {
-    const z = (3 - i) * 4;
-    if (k === 'media') $('mlayer').style.zIndex = z;
-    if (k === 'sub') { $('sub').style.zIndex = z; if ($('kcv')) $('kcv').style.zIndex = z; }
-    if (k === 'text') { $('tlayer').style.zIndex = z + 1; $('hook').style.zIndex = z; }
-  });
+  if (!$('mlayer') || !E) return;
+  const ks = layerKeys(), n = ks.length;
+  LZ = Object.fromEntries(ks.map((k, i) => [k, 10 + n - i]));
+  ['mlayer', 'tlayer'].forEach(id => { $(id).style.zIndex = ''; });
+  $('sub').style.zIndex = LZ.sub;
+  if ($('kcv')) $('kcv').style.zIndex = LZ.sub;
+  $('hook').style.zIndex = LZ.hook ?? LZ.sub;
 }
 const selTrack = type => ({ media: 'media', text: 'text', effect: 'fx', line: 'sub', video: 'video', footage: 'video', transition: 'video', music: 'music', sfx: 'sfx' })[type];
 
@@ -2524,7 +2653,8 @@ function adoptEdit(d) {
   E.split.early = E.split.early ?? 0;
   delete E.split.screens; // pilihan lama: jumlah layar kini otomatis (maks. 3)
   E.split.off = (E.split.off || []).map(String); // momen split yang dimatikan user
-  E.split.manual = E.split.manual || [];         // split manual: [{s, e, n}] waktu absolut, n = 2 / 3 layar
+  E.split.manual = E.split.manual || [];
+  manualSplitUi = E.split.manual.length > 0;         // split manual: [{s, e, n}] waktu absolut, n = 2 / 3 layar
   if (!SPLIT3_RATIOS.includes(E.split.ratio3)) E.split.ratio3 = SPLIT3_RATIOS[0];
   if (E.style.x === undefined) E.style.x = 0.5;
   E.media = E.media || [];
@@ -2561,7 +2691,7 @@ function adoptEdit(d) {
   syncLayout();
   E.kinetic = { beats: [], y: 0.3, x: 0.5, ...(E.kinetic && !Array.isArray(E.kinetic) ? E.kinetic : {}) };
   E._klayout = null;
-  E.layers = ['text', 'sub', 'media']; // urutan lapisan tetap (fitur atur layer dihapus)
+  E.layers = Array.isArray(E.layers) ? E.layers.filter(k => typeof k === 'string').slice(0, 200) : []; // urutan tumpuk (panel Layer)
   E.tracks = E.tracks && !Array.isArray(E.tracks) ? E.tracks : {};
   E.transitions = E.transitions && !Array.isArray(E.transitions) ? E.transitions : {};
   fp = null; fvid.pause();
@@ -2683,6 +2813,8 @@ function buildUI() {
             <div class="mixbox" id="mixbox" hidden><i data-mc="tl"></i><i data-mc="tr"></i><i data-mc="bl"></i><i data-mc="br"></i></div>
             <div class="selbox" id="selbox" hidden><i></i><i></i><i></i><i></i>
               <div class="seltool"><button data-st="edit" title="Edit teks langsung di preview (klik dua kali)">${ic('pencil')} Edit</button><span class="sep"></span><button class="del" data-st="del" title="Hapus (Delete)">${ic('trash')} Hapus</button></div></div></div>
+          <!-- Efek overlay cahaya & transisi: di atas semua lapisan, di luar .ovl (transform .ovl saat opening membuat blend terisolasi) -->
+          <canvas class="fxtop" id="fxtop"></canvas><div class="fxdip" id="fxdip"></div>
           <!-- Opening di atas semua lapisan (video, media, teks, subtitle), di luar .ovl supaya tidak ikut ter-zoom -->
           <div class="opfx" id="opfx" hidden><i class="t"></i><i class="b"></i><i class="f"></i></div>
           <div class="loading-stage" id="vload"><div class="vload-text"><span class="spin"></span>Memuat video…</div></div>
@@ -2713,7 +2845,8 @@ function buildUI() {
         <span class="sep"></span>
         <button class="tl-tool" id="tool-undo" title="Urungkan (⌘/Ctrl + Z)" disabled>${ic('undo')}</button>
         <button class="tl-tool" id="tool-redo" title="Ulangi (⌘/Ctrl + Shift + Z)" disabled>${ic('redo')}</button>
-        <span class="tl-hint">Pilih item, taruh playhead, lalu potong</span>
+        <span class="tl-sp"></span>
+        <button class="tl-layer" id="tool-layer" title="Atur urutan tumpukan media, grafik, teks & subtitle" aria-haspopup="dialog">${ic('layers')}<span>Layer</span><b id="layer-info"></b></button>
         <span class="sep"></span>
         <div class="tl-zoom">
           <button class="tl-tool" id="zoom-out" aria-label="Perkecil timeline">−</button>
@@ -2832,7 +2965,7 @@ function setDirty(v) {
   $('btn-style').disabled = !E;
   if (!resubBusy) $('btn-resub').disabled = !E || !!E.pending;
 }
-const changed = () => { setDirty(true); noteHistory(); };
+const changed = () => { setDirty(true); noteHistory(); renderLayers(); };
 
 /* ---------- Undo / redo: snapshot resep edit; perubahan beruntun (geser, ketik) dikelompokkan jadi satu langkah ---------- */
 const hist = { undo: [], redo: [], committed: null, timer: null, open: false };
@@ -3195,6 +3328,7 @@ function draw() {
     drawFootage();
     drawEffects(cv.width, cv.height);
     drawOverlay();
+    drawTopFx(cv.width, cv.height);
   } else {
     if (vid.readyState < 2) return;
     if (isHidden('video')) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height); }
@@ -3202,6 +3336,7 @@ function draw() {
     drawEffects(cv.width, cv.height);
     drawFrameMask(ctx, cv.width, cv.height);
     drawOverlay();
+    drawTopFx(cv.width, cv.height);
   }
   if (tr) composeTransition(tr);
 }
@@ -3365,6 +3500,7 @@ function drawOverlay() {
   const st = E.style;
   const sub = $('sub');
   const kinetic = E.caption === 'kinetic';
+  applyLayerOrder();
   drawKinetic(kinetic && E.subtitles && inClip);
   const i = E.subtitles && inClip && !kinetic ? activeLine() : -1;
   const editingSub = inlineEd?.kind === 'line';
@@ -3541,6 +3677,70 @@ function addKitLogo(id) {
   changed();
   select({ type: 'media', i: E.media.length - 1 });
 }
+/* ---------- Menu Brand kit: pasang template brand kit (headline + logo) sekaligus ---------- */
+const KIT_HEADS = (KIT.items || []).filter(it => it.kind === 'headline' && GFX['kit_' + it.id] && !GFX['kit_' + it.id].hidden);
+const bkPick = {};        // kit → headline yang dipilih di kartu
+const bkPrev = {};        // headline → dataURL preview
+function kitInstalled(k) {
+  const m = E && mainGfx(), heads = KIT_HEADS.filter(h => h.kit === k.id), logos = KIT_LOGOS.filter(l => l.kit === k.id);
+  const headOk = heads.length ? !!m && heads.some(h => m.gfx.type === 'kit_' + h.id) : true;
+  const logoOk = logos.every(l => E?.media.some(x => x.file === l.file));
+  return !!E && (heads.length || logos.length) && headOk && logoOk;
+}
+async function renderKits() {
+  const kits = (KIT.kits || []).filter(k => KIT_HEADS.some(h => h.kit === k.id) || KIT_LOGOS.some(l => l.kit === k.id));
+  $('kit-manage').textContent = KIT.can_edit ? 'Kelola' : 'Lihat';
+  if (!kits.length) {
+    $('bk-list').innerHTML = `<a class="kit-empty" href="brandkit.php" target="_blank">${ic('plus')}<span>${KIT.can_edit ? 'Buat brand kit (template grafik + logo) di <b>Brand kit</b>' : 'Brand kit dari tim desain akan muncul di sini.'}</span></a>`;
+    return;
+  }
+  $('bk-list').innerHTML = kits.map(k => {
+    const heads = KIT_HEADS.filter(h => h.kit === k.id), logos = KIT_LOGOS.filter(l => l.kit === k.id);
+    const hid = bkPick[k.id] = heads.some(h => h.id === bkPick[k.id]) ? bkPick[k.id] : heads[0]?.id, h = heads.find(x => x.id === hid);
+    const on = kitInstalled(k);
+    const img = (src, p, extra = '') => `<img src="${src}" alt="" style="left:${p.x * 100}%;top:${p.y * 100}%;width:${p.w * 100}%${extra}">`;
+    return `<div class="bk${on ? ' on' : ''}" data-kit="${esc(k.id)}">
+      <div class="bk-pv">${logos.map(l => img('previews/overlays/' + l.file, l.place, `;opacity:${(l.opacity ?? 100) / 100}`)).join('')}${h ? img(bkPrev[h.id] || 'data:,', h.place || GFX['kit_' + h.id].kit.place, '').replace('<img ', `<img data-bkp="${h.id}" `) : ''}</div>
+      <div class="bk-bd"><b>${esc(k.name)}${on ? '<em>Terpasang</em>' : ''}</b>
+        <small>${[heads.length ? `${heads.length} template` : '', logos.length ? `${logos.length} logo` : ''].filter(Boolean).join(' · ')}</small>
+        ${heads.length > 1 ? `<div class="bk-hs">${heads.map(x => `<button type="button" data-bkh="${x.id}" class="${x.id === hid ? 'on' : ''}" title="${esc(x.name)}">${esc(x.name)}</button>`).join('')}</div>` : ''}
+        <button type="button" class="btn sm ${on ? '' : 'primary'}" data-bk-use="${esc(k.id)}">${on ? `${ic('check')} Pasang ulang` : 'Pasang'}</button></div></div>`;
+  }).join('');
+  // Preview headline (teks contoh dari template) dibuat sekali per template
+  for (const h of KIT_HEADS) {
+    if (!bkPrev[h.id]) bkPrev[h.id] = (await gfxCanvas({ type: 'kit_' + h.id, ...GFX['kit_' + h.id], thumb: true }, 0.5)).toDataURL('image/png');
+    $('bk-list').querySelectorAll(`[data-bkp="${h.id}"]`).forEach(el => { el.src = bkPrev[h.id]; });
+  }
+}
+// Pasang: logo kit lain dilepas & logo kit ini dipasang di posisinya; template grafik clip diganti headline kit ini (ikut ke clip lain)
+function applyKit(kid) {
+  if (!E || !$('cv')) return toast('Tunggu editor selesai dimuat.');
+  const k = (KIT.kits || []).find(x => x.id === kid);
+  const heads = KIT_HEADS.filter(h => h.kit === kid), logos = KIT_LOGOS.filter(l => l.kit === kid);
+  const kitFiles = new Set(KIT_LOGOS.map(l => l.file));
+  E.media = E.media.filter(m => m.ref || !kitFiles.has(m.file));
+  const [t0, t1] = E.trim;
+  for (const l of logos) {
+    E.media.push({ id: Math.random().toString(36).slice(2, 10), file: l.file, name: l.name, s: round3(t0), e: round3(t1),
+      x: l.place.x, y: l.place.y, w: l.place.w, opacity: l.opacity ?? 100 });
+  }
+  const hid = bkPick[kid] || heads[0]?.id;
+  if (hid) {
+    const cur = mainGfx();
+    if (cur && sel.type === 'media' && E.media[sel.i] !== cur) select({ type: 'clip' });
+    addGraphic('kit_' + hid);   // mengganti template grafik yang terpasang (atau memasang baru)
+  } else { pause(); changed(); renderTimeline(); draw(); }
+  toast(`Brand kit ${k?.name || ''} terpasang`);
+  renderKits();
+}
+$('bk-list').addEventListener('click', e => {
+  const h = e.target.closest('[data-bkh]');
+  if (h) { bkPick[h.closest('[data-kit]').dataset.kit] = h.dataset.bkh; return renderKits(); }
+  const u = e.target.closest('[data-bk-use]');
+  if (u) applyKit(u.dataset.bkUse);
+});
+renderKits();
+
 renderKitLogos();
 $('kit-logos').addEventListener('click', e => { const b = e.target.closest('[data-kit-logo]'); if (b) addKitLogo(b.dataset.kitLogo); });
 
@@ -3724,7 +3924,7 @@ function drawMedia(inClip) {
     const A = animAt(m.anim, m.s, m.e, itemT(m) ?? t);
     el.style.transform = `translate(-50%, -50%) ${animCss(A)}`;
     el.style.opacity = A.a * (m.opacity ?? 100) / 100;
-    el.style.zIndex = i;
+    el.style.zIndex = LZ['m:' + m.id] ?? 10;
   });
   L.querySelectorAll('.mimg').forEach(el => { if (!keep.has(el.dataset.mid)) el.remove(); });
 }
@@ -3790,6 +3990,141 @@ function bindMediaDrag() {
 
 // Rail kiri: 'clips' = Galeri clip (bawaan), selain itu isi menu (Media, Musik, …) di panel kiri. Panel kanan selalu properti.
 let sideMode = 'clips';
+/* ---------- Panel Layer: atur urutan tumpuk media, grafik, teks & subtitle ---------- */
+let lyDrag = null;
+function layerInfo(k) {
+  const inClip = !fp && t >= E.trim[0] - 0.01 && t <= E.trim[1];
+  const span = it => `${fmtTs(Math.max(0, it.s - E.trim[0]))}–${fmtTs(Math.max(0, it.e - E.trim[0]))}`;
+  if (k === 'sub') {
+    const kin = E.caption === 'kinetic';
+    return { name: kin ? 'Teks kinetik' : 'Subtitle', th: `<span class="ly-th plain">${ic('caption')}</span>`, tag: 'Subtitle',
+      meta: E.subtitles ? 'Sepanjang clip' : 'Sedang dimatikan', on: E.subtitles, sel: sel.type === 'line', pick: null };
+  }
+  if (k === 'hook') return { name: E.hook.text || 'Hook', th: `<span class="ly-th plain">${ic('type')}</span>`, tag: 'Hook', meta: `0:00–${fmtTs(E.hook.duration || 0)}`,
+    on: inClip && t - E.trim[0] < E.hook.duration, sel: sel.type === 'hook', pick: { type: 'hook' } };
+  const i = (k[0] === 'm' ? E.media : E.texts).findIndex(x => x.id === k.slice(2));
+  if (k[0] === 'm') {
+    const m = E.media[i], src = m._src || (m.file ? 'previews/overlays/' + m.file : '');
+    return { name: m.gfx ? (m.gfx.text || GFX[m.gfx.type]?.name || 'Grafik') : (m.name || 'Media'),
+      th: `<span class="ly-th">${src ? `<img src="${esc(src)}" alt="" loading="lazy" draggable="false">` : ic('image')}</span>`,
+      tag: m.gfx ? 'Grafik' : 'Media', meta: m.ref ? 'Di footage' : span(m), on: itemOn(m, inClip), sel: sel.type === 'media' && sel.i === i, pick: { type: 'media', i } };
+  }
+  const c = E.texts[i];
+  return { name: c.text, th: `<span class="ly-th plain">${ic('type')}</span>`, tag: 'Teks', meta: c.ref ? 'Di footage' : span(c),
+    on: itemOn(c, inClip), sel: sel.type === 'text' && sel.i === i, pick: { type: 'text', i } };
+}
+function renderLayers() {
+  if (!E || !$('ly-list')) return;
+  const ks = layerKeys();
+  if ($('layer-info')) $('layer-info').textContent = ks.length > 1 ? ks.length : '';
+  if ($('ly-pop').hidden || lyDrag) return;
+  $('ly-list').innerHTML = `<div class="ly-row pin" title="Efek cahaya & transisi overlay selalu tampil paling atas"><span class="ly-th plain">${ic('sparkles')}</span>
+      <div class="ly-tx"><b>Efek overlay & transisi</b><small>${ic('lock')} Selalu paling atas</small></div></div>`
+    + ks.map(k => {
+      const L = layerInfo(k);
+      return `<div class="ly-row${L.sel ? ' on' : ''}${L.on ? '' : ' idle'}" data-ly="${esc(k)}" title="${esc(L.name)}">
+        <span class="ly-drag" title="Seret untuk mengubah urutan tumpukan" aria-label="Seret">⋮⋮</span>${L.th}
+        <div class="ly-tx"><b>${esc(L.name)}</b><small>${L.on ? '<i title="Tampil di posisi playhead"></i>' : ''}<span class="ly-tag">${L.tag}</span>${esc(L.meta)}</small></div></div>`;
+    }).join('')
+    + `<div class="ly-row pin" title="Video clip selalu paling bawah"><span class="ly-th plain">${ic('film')}</span>
+      <div class="ly-tx"><b>Video</b><small>${ic('lock')} Selalu paling bawah</small></div></div>`;
+}
+(() => {
+  const list = $('ly-list');
+  // Seret lewat pegangan ⋮⋮: baris "terangkat" jadi salinan melayang yang mengikuti kursor, tempat jatuhnya ditandai slot
+  // kosong, baris lain bergeser halus (animasi FLIP). Urutan disimpan saat dilepas.
+  list.addEventListener('pointerdown', e => {
+    const h = e.target.closest('.ly-drag');
+    if (!h || e.button !== 0) return;
+    e.preventDefault();
+    const row = h.closest('.ly-row'), sc = list.parentElement, r0 = row.getBoundingClientRect(), off = e.clientY - r0.top;
+    lyDrag = row;
+    const ghost = row.cloneNode(true);
+    ghost.classList.add('ly-ghost');
+    Object.assign(ghost.style, { left: r0.left + 'px', top: r0.top + 'px', width: r0.width + 'px', height: r0.height + 'px' });
+    document.body.appendChild(ghost);
+    requestAnimationFrame(() => ghost.classList.add('lift'));
+    row.classList.add('ly-ph');
+    document.body.classList.add('ly-grabbing');
+    let y = e.clientY, raf = 0;
+    // Pindahkan slot ke posisi baru; baris lain dianimasikan dari posisi lamanya
+    const place = () => {
+      raf = 0;
+      ghost.style.top = (y - off) + 'px';
+      const mid = y - off + r0.height / 2;
+      const rows = [...list.querySelectorAll('.ly-row[data-ly]')].filter(x => x !== row);
+      const next = rows.find(x => { const b = x.getBoundingClientRect(); return mid < b.top + b.height / 2; }) || list.lastElementChild;
+      if (row.nextElementSibling === next) return;
+      const before = new Map(rows.map(x => [x, x.getBoundingClientRect().top]));
+      list.insertBefore(row, next);
+      rows.forEach(x => {
+        const d = before.get(x) - x.getBoundingClientRect().top;
+        if (!d) return;
+        x.style.transition = 'none';
+        x.style.transform = `translateY(${d}px)`;
+        requestAnimationFrame(() => { x.style.transition = 'transform .18s cubic-bezier(.2, .8, .2, 1)'; x.style.transform = ''; });
+      });
+    };
+    const move = ev => {
+      y = ev.clientY;
+      const b = sc.getBoundingClientRect();
+      if (y < b.top + 36) sc.scrollTop -= 10; else if (y > b.bottom - 36) sc.scrollTop += 10;
+      if (!raf) raf = requestAnimationFrame(place);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+      cancelAnimationFrame(raf);
+      document.body.classList.remove('ly-grabbing');
+      // Salinan melayang "mendarat" di slot, lalu baris asli muncul lagi
+      const t = row.getBoundingClientRect();
+      ghost.classList.remove('lift');
+      ghost.classList.add('drop');
+      Object.assign(ghost.style, { top: t.top + 'px', left: t.left + 'px' });
+      setTimeout(() => {
+        ghost.remove();
+        row.classList.remove('ly-ph');
+        list.querySelectorAll('.ly-row').forEach(x => { x.style.transition = ''; x.style.transform = ''; });
+        lyDrag = null;
+        const order = [...list.querySelectorAll('.ly-row[data-ly]')].map(x => x.dataset.ly);
+        if (order.join() !== layerKeys().join()) { E.layers = order; changed(); draw(); }
+        renderLayers();
+      }, 170);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  });
+  // Klik baris: pilih elemennya (subtitle: baris yang sedang tampil)
+  list.addEventListener('click', e => {
+    const row = e.target.closest('.ly-row[data-ly]');
+    if (!row || e.target.closest('.ly-drag')) return;
+    const k = row.dataset.ly;
+    if (k === 'sub') { const i = typeof activeLine === 'function' ? activeLine() : -1; if (i >= 0) select({ type: 'line', i }); return; }
+    const L = layerInfo(k);
+    if (L.pick) select(L.pick);
+  });
+})();
+
+// Popover Layer: tombol "Layer" di toolbar timeline (toolbar dibuat ulang, jadi klik ditangkap di document)
+function layerPop(open = $('ly-pop').hidden) {
+  const pop = $('ly-pop'), btn = $('tool-layer');
+  if (!open || !btn) { pop.hidden = true; btn?.classList.remove('on'); return; }
+  const r = btn.getBoundingClientRect(), w = 340;
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
+  pop.style.bottom = (window.innerHeight - r.top + 8) + 'px';
+  pop.style.maxHeight = Math.max(220, r.top - 24) + 'px';
+  pop.hidden = false;
+  btn.classList.add('on');
+  renderLayers();
+}
+document.addEventListener('click', e => {
+  if (e.target.closest('#tool-layer')) return layerPop();
+  if (e.target.closest('#ly-close')) return layerPop(false);
+  if (!$('ly-pop').hidden && !lyDrag && !e.target.closest('#ly-pop, .ly-ghost, #props, .stage')) layerPop(false);
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('ly-pop').hidden) layerPop(false); });
+window.addEventListener('resize', () => { if (!$('ly-pop').hidden) layerPop(true); });
+
 function setSide(mode) {
   sideMode = mode;
   document.body.classList.toggle('side-menu', mode !== 'clips');
@@ -3805,6 +4140,7 @@ document.querySelector('.lp-tabs').addEventListener('click', e => {
   if (lp === 'intro') { renderIntro(); selectIntroPanel(); }
   else if (sel.type === 'intro') select({ type: 'clip' });
   if (lp === 'sfx') loadSfxLib();
+  if (lp === 'kit') renderKits();
 });
 $('media-add').onclick = () => $('media-input').click();
 $('media-input').onchange = e => { uploadMedia(e.target.files); e.target.value = ''; };
@@ -3883,14 +4219,18 @@ function copyCv(CW, CH) {
 
 // Gambar efek aktif di atas video pada canvas preview (sebelum media/teks, seperti hasil render).
 // Urutan sama dengan render: gerak kamera → glow → cahaya (screen) → gelap
-function drawEffects(CW, CH) {
+// part 'base': efek yang mengubah gambar video (zoom, guncangan, filter, glow, vignette), di bawah media / teks / subtitle.
+// part 'top': cahaya & transisi overlay (light leak, flash, sweep, flare, fade hitam), di kanvas #fxtop di atas semua lapisan.
+const FX_BASE = ['zoom', 'shake', 'grade', 'glow', 'vignette'];
+let topDip = 0;
+function drawEffects(CW, CH, part = 'base') {
   if (!E.effects?.length || isHidden('fx')) return;
   // Kotak titik fokus zoom (panel kanan): frame saat ini sebelum efek
-  const zp = document.querySelector('.zf-pad canvas');
+  const zp = part === 'base' && document.querySelector('.zf-pad canvas');
   if (zp) zp.getContext('2d').drawImage(cv, 0, 0, zp.width, zp.height);
   const inClip = !fp && t >= E.trim[0] && t <= E.trim[1];
   const rank = { zoom: 0, shake: 0, grade: 0.5, glow: 1, dip: 3, vignette: 3 };
-  const act = E.effects.filter(fx => EFFECTS[fx.type] && fx.intensity && itemOn(fx, inClip))
+  const act = E.effects.filter(fx => EFFECTS[fx.type] && fx.intensity && itemOn(fx, inClip) && FX_BASE.includes(EFFECTS[fx.type].kind) === (part === 'base'))
     .sort((a, b) => (rank[EFFECTS[a.type].kind] ?? 2) - (rank[EFFECTS[b.type].kind] ?? 2));
   for (const fx of act) {
     const ft = itemT(fx);
@@ -3930,7 +4270,7 @@ function drawEffects(CW, CH) {
       ctx.restore();
       continue;
     }
-    if (pre.kind === 'dip') { ctx.fillStyle = `rgba(0,0,0,${a})`; ctx.fillRect(0, 0, CW, CH); continue; }
+    if (pre.kind === 'dip') { topDip = Math.max(topDip, a); continue; }   // fade hitam: lapisan #fxdip paling atas
     if (pre.kind === 'vignette') {
       const g = ctx.createRadialGradient(CW / 2, CH / 2, CH * 0.22, CW / 2, CH / 2, CH * 0.62);
       g.addColorStop(0, 'rgba(0,0,0,0)');
@@ -3972,6 +4312,22 @@ function drawEffects(CW, CH) {
     ctx.drawImage(fxCanvas, 0, 0, CW, CH);
     ctx.globalCompositeOperation = 'source-over';
   }
+}
+
+// Efek overlay paling atas: digambar di atas hitam pada #fxtop (dicampur ke layar dengan mix-blend-mode screen, sama dengan render),
+// fade hitam lewat #fxdip
+function drawTopFx(CW, CH) {
+  const c = $('fxtop'), d = $('fxdip');
+  if (!c) return;
+  if (c.width !== CW || c.height !== CH) { c.width = CW; c.height = CH; }
+  const g = c.getContext('2d');
+  g.globalCompositeOperation = 'source-over';
+  g.fillStyle = '#000'; g.fillRect(0, 0, CW, CH);
+  topDip = 0;
+  const main = ctx;
+  ctx = g;
+  try { drawEffects(CW, CH, 'top'); } finally { ctx = main; }
+  d.style.opacity = topDip;
 }
 
 // Contoh tampilan efek untuk kartu di panel kiri
@@ -4199,7 +4555,7 @@ function drawTexts(inClip) {
     el.style.opacity = A.a;
     const pb = (itemT(c) ?? t) - c.s; // blur menajam saat teks muncul (sama dengan text_fx_body)
     el.style.filter = !editing && c.anim?.blur && pb >= 0 && pb < blurDone(c.anim.smooth) ? `blur(${lerp(SUB_BLUR, 0, tProg(pb, 0, SUB_BLUR_MS, c.anim.smooth)) * $('phone').clientWidth / 1080}px)` : '';
-    el.style.zIndex = i;
+    el.style.zIndex = LZ['t:' + c.id] ?? 10;   // urutan tumpuk dari panel Layer
     sp.style.fontSize = `calc(${c.size}px * var(--k))`;
     sp.style.color = rgba(c.color, c.opacity);
     sp.style.background = boxed ? rgba(c.bg, c.bg_opacity) : 'none';
@@ -5910,6 +6266,7 @@ function renderTimeline() {
   renderTrackCtl();
   drawWave();
   renderTrList();
+  renderLayers();
   if (cv) junctions().forEach(j => { if (E.transitions[j.id]) { staticFrame(j.a, 'last'); staticFrame(j.b, 'first'); } });
   updateCutBtn();
 }
@@ -6345,8 +6702,7 @@ function autoSplitHtml() {
     <div class="splits r3">${SPLIT3_RATIOS.map(r => `<button type="button" class="spl ${E.split.ratio3 === r ? 'on' : ''}" data-split3="${r}">
       <span class="shape">${r.split(':').map(p => `<i style="flex:${p}"></i>`).join('')}</span>${r === SPLIT3_RATIOS[0] ? 'Rata' : r}</button>`).join('')}</div>` : ''}
     ${splitRatioHtml(has3 ? 'Atas : Bawah (bagian 2 orang)' : 'Atas : Bawah')}
-    ${autoSplitOn() ? `<p class="muted small" style="margin:8px 0 0">${splitInfo()}</p>
-    ${splitMomentsHtml()}
+    ${autoSplitOn() ? `${splitMomentsHtml()}
     <div class="p-row"><label>Toleransi<span class="tip" data-tip="Split screen muncul lebih awal sebanyak detik ini. Contoh: momen obrolan terdeteksi di detik 12, toleransi 2 dtk → split mulai di detik 10.">?</span></label>
       <input type="range" min="0" max="5" step="0.25" id="split-lead" value="${E.split.early}">
       <span class="val">${E.split.early.toFixed(2)}s</span></div>` : ''}</div>`;
@@ -6361,9 +6717,7 @@ function manualSplitHtml() {
         <div class="spm-t"><span>Selesai</span>${stepper('se:' + i, m.e)}<button type="button" class="lnk-btn" data-split-ph="se:${i}" title="Pakai posisi playhead">Playhead</button></div></div>
       <div class="spm-acts"><button type="button" class="lnk-btn split-go spm-go" data-split-go="${m.s}" title="Putar split ini">${ic('play')}</button>
         <button type="button" class="lnk-btn spm-del" data-split-del="${i}" title="Hapus split ini">${ic('trash')}</button></div></div>`;
-  return `<div class="split-opts">
-    <div class="split-lbl">Split manual${list.length ? ` (${list.length})` : ''}</div>
-    <p class="muted small" style="margin:0 0 8px">Pilih sendiri bagian yang dibelah: taruh playhead di awal bagian, lalu tambah split. ${E.split.enabled ? 'Split manual menggantikan momen otomatis di durasi yang sama.' : 'Bisa dipakai tanpa Auto split.'}</p>
+  return `<div class="split-opts" style="margin-top:2px">
     <div class="spm-add">${[2, 3].map(n => `<button type="button" class="spl" data-split-add="${n}"><span class="shape">${'<i style="flex:1"></i>'.repeat(n)}</span>+ ${n} layar</button>`).join('')}</div>
     ${list.length ? `<div class="spm-list" style="margin-top:8px">${list.map(row).join('')}</div>` : ''}</div>`;
 }
@@ -6791,15 +7145,15 @@ function renderPropsBody() {
   // Jenis clip (podcast / streaming game) tidak dipilih di sini: terdeteksi otomatis dari kategori video saat clip dibuat
   P.innerHTML = `<div class="card p-card">
     <div class="p-sec">
-      <h3><span>Ikuti pembicara</span><label class="switch"><input type="checkbox" id="follow-on" aria-label="Ikuti pembicara" ${E.follow ? 'checked' : ''}></label></h3>
-      <p class="muted small" style="margin:0">${E.follow ? 'Kamera otomatis mengikuti wajah orang yang sedang bicara.' : 'Mati: video memakai bagian tengah, kamera tidak bergerak.'}</p>
+      <h3><span>Ikuti pembicara<span class="tip" data-tip="Kamera otomatis mengikuti wajah orang yang sedang bicara. Mati: video memakai bagian tengah, kamera tidak bergerak.">?</span></span><label class="switch"><input type="checkbox" id="follow-on" aria-label="Ikuti pembicara" ${E.follow ? 'checked' : ''}></label></h3>
     </div>
     <div class="p-sec">
-      <h3><span>Auto split</span><label class="switch"><input type="checkbox" id="autosplit-on" aria-label="Auto split" ${autoSplitOn() ? 'checked' : ''} ${(E.frame.ratio || 'full') === 'full' ? '' : 'disabled'}></label></h3>
-      <p class="muted small" style="margin:0">${(E.frame.ratio || 'full') !== 'full' ? 'Pakai layout Full untuk memakai Auto split.'
-        : autoSplitOn() ? 'Layar terbelah hanya di momen obrolan antar narasumber yang tampil bersama: 2 orang = 2 layar, 3 orang atau lebih = 3 layar.' : 'Layar otomatis terbelah di momen obrolan antar 2–3 narasumber (maks. 3 layar).'}</p>
+      <h3><span>Auto split<span class="tip" data-tip="${esc('Layar otomatis terbelah di momen obrolan antar 2–3 narasumber yang tampil bersama (2 orang = 2 layar, 3 orang = 3 layar).' + (autoSplitOn() ? ' ' + splitInfo().replace(/<[^>]+>/g, '') : ''))}">?</span></span><label class="switch" ${(E.frame.ratio || 'full') === 'full' ? '' : 'title="Hanya untuk layout Full"'}><input type="checkbox" id="autosplit-on" aria-label="Auto split" ${autoSplitOn() ? 'checked' : ''} ${(E.frame.ratio || 'full') === 'full' ? '' : 'disabled'}></label></h3>
       ${splitOn() ? autoSplitHtml() : ''}
-      ${(E.frame.ratio || 'full') === 'full' ? manualSplitHtml() : ''}
+    </div>
+    <div class="p-sec">
+      <h3><span>Split manual<span class="tip" data-tip="Pilih sendiri bagian yang dibelah: taruh playhead di awal bagian, lalu klik + 2 layar / + 3 layar. Awal & akhir split bisa digeser di timeline. Di durasi yang sama, split manual menggantikan momen Auto split.">?</span></span><label class="switch" ${(E.frame.ratio || 'full') === 'full' ? '' : 'title="Hanya untuk layout Full"'}><input type="checkbox" id="msplit-on" aria-label="Split manual" ${manualSplitUi && (E.frame.ratio || 'full') === 'full' ? 'checked' : ''} ${(E.frame.ratio || 'full') === 'full' ? '' : 'disabled'}></label></h3>
+      ${manualSplitUi && (E.frame.ratio || 'full') === 'full' ? manualSplitHtml() : ''}
     </div>
     <div class="p-sec">
       <h3><span>Layout</span></h3>
@@ -7081,6 +7435,18 @@ function bindProps() {
       return;
     }
     if (e.target.id === 'autosplit-on') { const prev = autoSplitOn(); E.split.enabled = e.target.checked; return applyLayout(prev); }
+    if (e.target.id === 'msplit-on') {
+      const box = e.target;
+      if (box.checked) { manualSplitUi = true; return renderProps(); }
+      const n = E.split.manual.length;
+      // Mematikan = menghapus split manual clip ini (dengan konfirmasi kalau sudah ada)
+      (async () => {
+        if (n && !await bcConfirm({ title: 'Matikan split manual?', text: `${n} split manual di clip ini akan dihapus.`, ok: 'Matikan' })) { box.checked = true; return; }
+        manualSplitUi = false;
+        if (n) { E.split.manual = []; splitChanged(); } else renderProps();
+      })();
+      return;
+    }
     if (e.target.dataset.mixFile !== undefined && e.target.files.length) return uploadMix(e.target.files[0], +e.target.dataset.mixFile);
     if (e.target.dataset.ts && e.target.type === 'number') {
       const v = e.target.dataset.ts.split('.').reduce((o, k) => o[k], E);
@@ -7990,58 +8356,78 @@ $('btn-resub').onclick = async () => {
 
 // Tombol Render: pilih clip ini / semua clip, dan (kalau relevan) dengan / tanpa musik
 const hasMusic = () => !!E?.music.length && !musicMuted();
-const rm = { scope: 'one', music: 'with' };
+// rm.sel = iid clip yang dipilih untuk dirender (bawaan: clip yang sedang dibuka)
+const rm = { sel: new Set(), last: null, music: 'with' };
 try { rm.music = localStorage.getItem('ed-render-music') || 'with'; } catch {}
+const rmItems = () => project?.items?.length ? project.items : [{ iid: IID, title: meta?.item?.title || 'Clip', start: E.trim[0], end: E.trim[1] }];
+const rmOnlyCur = () => rm.sel.size === 1 && rm.sel.has(IID);
 function paintRender() {
-  const n = project?.items.length || 1;
-  const nPend = (project?.items || []).filter(it => !it.uploaded).length;
-  if (n < 2) rm.scope = 'one';
-  if (rm.scope === 'pending' && !nPend) rm.scope = 'one';
-  const pb = $('rmod').querySelector('[data-scope="pending"]');
-  pb.disabled = n < 2 || !nPend;
-  $('rm-pend-sub').textContent = !nPend ? 'Semua clip sudah diupload'
-    : `${nPend} clip${n - nPend ? ` · ${n - nPend} yang sudah diupload dilewati` : ''}`;
-  $('rmod').querySelectorAll('[data-scope]').forEach(b => b.classList.toggle('on', b.dataset.scope === rm.scope));
-  $('rmod').querySelector('[data-scope="all"]').disabled = n < 2;
-  $('rm-one-sub').textContent = meta?.item?.title || 'Clip yang sedang diedit';
-  $('rm-all-sub').textContent = n < 2 ? 'Proyek ini hanya punya 1 clip' : `${n} clip, masing-masing dengan editannya sendiri`;
-  // Pilihan musik: selalu untuk "semua clip"; untuk clip ini hanya kalau clip ini punya musik
-  const showMusic = rm.scope !== 'one' || hasMusic();
-  $('rm-music').hidden = !showMusic;
+  const items = rmItems(), n = rm.sel.size;
+  if (!$('rm-grid').children.length || $('rm-grid').dataset.n !== String(items.length)) {
+    $('rm-grid').dataset.n = items.length;
+    $('rm-grid').innerHTML = items.map((it, i) => `<button type="button" class="rm-t" data-rt="${it.iid}" title="#${i + 1} ${esc(it.title || 'Clip')}">
+      ${project ? `<img src="api.php?action=frame&id=${project.analysis_id}&t=${Math.round((it.start + it.end) / 2 * 10) / 10}" alt="" loading="lazy">` : ''}
+      <span class="no">${i + 1}</span><span class="ck">${ic('check')}</span>
+      <span class="st">${it.iid === IID ? '<span class="cur">Dibuka</span>' : ''}${it.uploaded ? '<span class="up">✓ Upload</span>' : ''}</span></button>`).join('');
+  }
+  $('rm-grid').querySelectorAll('[data-rt]').forEach(b => b.classList.toggle('on', rm.sel.has(b.dataset.rt)));
+  $('rm-cnt').textContent = `${n} dari ${items.length} clip`;
+  $('rmod').querySelector('[data-pick="pend"]').hidden = items.length < 2 || !items.some(it => !it.uploaded) || items.every(it => !it.uploaded);
+  // Pilihan musik latar selalu tampil (clip ini saja maupun banyak clip)
+  $('rm-music').hidden = false;
   $('rmod').querySelectorAll('[data-mu]').forEach(b => b.classList.toggle('on', b.dataset.mu === rm.music));
   const names = [...new Set((E?.music || []).map(m => m.name || 'Musik'))];
   $('rm-music-note').textContent = rm.music === 'both' ? 'Hasilnya 2 file per clip: dengan musik & tanpa musik. Videonya identik, hanya audionya yang beda.'
     : rm.music === 'without' ? 'Hanya suara asli. Musik tetap tersimpan di editor.'
-    : rm.scope !== 'one' ? 'Clip yang punya musik dirender dengan musiknya.' : `Suara asli + ${names.length > 1 ? names.length + ' lagu' : names[0] || 'musik'}`;
-  $('rm-go').innerHTML = `${ic('film')} ${rm.scope === 'all' ? `Render ${n} clip` : rm.scope === 'pending' ? `Render ${nPend} clip` : 'Render clip ini'}`;
+    : !rmOnlyCur() ? 'Clip yang punya musik dirender dengan musiknya.' : !hasMusic() ? 'Clip ini belum punya musik latar, jadi hanya suara asli.' : `Suara asli + ${names.length > 1 ? names.length + ' lagu' : names[0] || 'musik'}`;
+  $('rm-go').innerHTML = `${ic('film')} ${rmOnlyCur() ? 'Render clip ini' : `Render ${n} clip`}`;
+  $('rm-go').disabled = !n;
 }
 $('btn-render').onclick = () => {
   if (!E) return;
-  rm.scope = 'one';
+  rm.sel = new Set([IID]);
+  rm.last = IID;
   paintRender();
   $('rmod').hidden = false;
   $('rm-go').focus();
 };
 $('rmod').addEventListener('click', e => {
-  const sc = e.target.closest('[data-scope]'), mu = e.target.closest('[data-mu]');
-  if (sc && !sc.disabled) { rm.scope = sc.dataset.scope; return paintRender(); }
+  const t = e.target.closest('[data-rt]'), pk = e.target.closest('[data-pick]'), mu = e.target.closest('[data-mu]');
+  if (t) {
+    // Klik = pilih / batal; Shift + klik = pilih semua clip di antara klik terakhir dan clip ini
+    const ids = rmItems().map(it => it.iid), id = t.dataset.rt;
+    if (e.shiftKey && rm.last && ids.includes(rm.last)) {
+      const [a, b] = [ids.indexOf(rm.last), ids.indexOf(id)].sort((x, y) => x - y);
+      const on = !rm.sel.has(id);
+      ids.slice(a, b + 1).forEach(x => on ? rm.sel.add(x) : rm.sel.delete(x));
+    } else rm.sel.has(id) ? rm.sel.delete(id) : rm.sel.add(id);
+    rm.last = id;
+    return paintRender();
+  }
+  if (pk) {
+    const items = rmItems();
+    rm.sel = new Set(pk.dataset.pick === 'cur' ? [IID] : pk.dataset.pick === 'all' ? items.map(it => it.iid)
+      : pk.dataset.pick === 'pend' ? items.filter(it => !it.uploaded).map(it => it.iid) : []);
+    return paintRender();
+  }
   if (mu) { rm.music = mu.dataset.mu; try { localStorage.setItem('ed-render-music', rm.music); } catch {} return paintRender(); }
   if (e.target.closest('#rm-go')) {
     $('rmod').hidden = true;
     const mode = $('rm-music').hidden ? 'with' : rm.music;
-    return rm.scope === 'one' ? renderClip(mode) : renderAll(mode, rm.scope === 'pending');
+    if (!rm.sel.size) return;
+    return rmOnlyCur() ? renderClip(mode) : renderAll(mode, [...rm.sel]);
   }
   if (e.target === $('rmod') || e.target.closest('#rm-cancel')) $('rmod').hidden = true;
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('rmod').hidden) $('rmod').hidden = true; });
 
 // mode musik: 'with' | 'without' | 'both' (2 file per clip)
-async function renderAll(mode, onlyPending = false) {
+async function renderAll(mode, only = null) {
   $('btn-render').disabled = true;
   $('btn-render').innerHTML = '<span class="spin"></span> Mengirim…';
   try {
     await flushGfx();
-    const d = await api('edit_render_all', { id: PID, iid: IID, edit: payload(), no_music: mode === 'without', both_music: mode === 'both', only_pending: onlyPending });
+    const d = await api('edit_render_all', { id: PID, iid: IID, edit: payload(), no_music: mode === 'without', both_music: mode === 'both', ...(only ? { only } : {}) });
     E._migratedHook = false;
     setDirty(false);
     toast(`${d.queued.length} clip masuk antrean render${mode === 'without' ? ' (tanpa musik)' : mode === 'both' ? ' (dengan & tanpa musik)' : ''}`

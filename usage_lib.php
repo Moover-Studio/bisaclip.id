@@ -167,18 +167,30 @@ function usage_cost(array $r): float
         + $outAudio * ($p['out_audio'] ?: $p['out'])) / 1e6;
 }
 
-/** Semua catatan pemakaian sejak $from (timestamp). */
-function usage_records(int $from): array
+/**
+ * Semua catatan pemakaian sejak $from (timestamp): laptop ini ('dev' => 'local') + data export laptop tim yang sudah diimport.
+ * $dev = null: semua; 'local' / id laptop: hanya laptop itu.
+ */
+function usage_records(int $from, ?string $dev = null): array
 {
     $rows = [];
-    foreach (glob(USAGE_DIR . '/gemini-*.jsonl') ?: [] as $f) {
-        if (substr(basename($f, '.jsonl'), 7) < date('Y-m', $from)) {
-            continue;
+    if ($dev === null || $dev === 'local') {
+        foreach (glob(USAGE_DIR . '/gemini-*.jsonl') ?: [] as $f) {
+            if (substr(basename($f, '.jsonl'), 7) < date('Y-m', $from)) {
+                continue;
+            }
+            foreach (file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+                $r = json_decode($line, true);
+                if (is_array($r) && ($r['t'] ?? 0) >= $from) {
+                    $rows[] = ['dev' => 'local'] + $r;
+                }
+            }
         }
-        foreach (file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
-            $r = json_decode($line, true);
-            if (is_array($r) && ($r['t'] ?? 0) >= $from) {
-                $rows[] = $r;
+    }
+    foreach (modal_imports_data($dev) as $imp) {
+        foreach ($imp['gemini'] as $r) {
+            if (($r['t'] ?? 0) >= $from) {
+                $rows[] = modal_import_ids(['dev' => $imp['device']['id']] + $r, $imp['device']['id']);
             }
         }
     }
@@ -204,12 +216,24 @@ function production_log(array $ev): void
     @chmod(PRODUCTION_LOG, 0666);
 }
 
-function production_events(): array
+/** Catatan produksi laptop ini + laptop tim yang diimport (lihat usage_records untuk $dev). */
+function production_events(?string $dev = null, bool $localOnly = false): array
 {
     $out = [];
-    foreach (@file(PRODUCTION_LOG, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
-        if (is_array($e = json_decode($line, true)) && !empty($e['type'])) {
-            $out[] = $e;
+    if ($dev === null || $dev === 'local') {
+        foreach (@file(PRODUCTION_LOG, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+            if (is_array($e = json_decode($line, true)) && !empty($e['type'])) {
+                $out[] = ['dev' => 'local'] + $e;
+            }
+        }
+    }
+    if (!$localOnly) {
+        foreach (modal_imports_data($dev) as $imp) {
+            foreach ($imp['production'] as $e) {
+                if (!empty($e['type'])) {
+                    $out[] = modal_import_ids(['dev' => $imp['device']['id']] + $e, $imp['device']['id']);
+                }
+            }
         }
     }
     return $out;
@@ -288,7 +312,7 @@ function production_backfill(): void
         }
     }
     // Perkiraan biaya analisa sebelum pencatatan biaya aktif (lihat catatan kalibrasi di bawah)
-    $logged = array_flip(array_filter(array_map(fn($r) => in_array($r['flow'] ?? '', ['analyze', 'analyze_more'], true) ? ($r['analysis'] ?? '') : '', usage_records($from))));
+    $logged = array_flip(array_filter(array_map(fn($r) => in_array($r['flow'] ?? '', ['analyze', 'analyze_more'], true) ? ($r['analysis'] ?? '') : '', usage_records($from, 'local'))));
     foreach ($links as $aid => $t) {
         $a = json_decode((string) @file_get_contents(STORAGE_DIR . "/analyses/$aid.json"), true);
         if (isset($logged[$aid]) || !is_array($a) || empty($a['tokens'])) {
@@ -315,9 +339,10 @@ function production_backfill(): void
  * Laporan experiment sejak tanggal mulai, dari catatan permanen: biaya Gemini (USD & Rp), link podcast, clip yang dihasilkan,
  * clip dipakai & terunggah ke Drive — per hari ke-N, per podcast, per fitur & per clip, plus modal per link / clip dan proyeksi.
  */
-function experiment_report(): array
+function experiment_report(?string $dev = null): array
 {
     production_backfill();
+    $devName = modal_device_names();
     $s = experiment_settings();
     $from = experiment_start_ts($s);
     $now = time();
@@ -334,7 +359,7 @@ function experiment_report(): array
     }
     $pods = [];
     $pod = function (string $aid) use (&$pods) {
-        $pods[$aid] ??= ['id' => $aid, 'title' => '', 'url' => '', 'day' => null, 'usd_analyze' => 0.0, 'usd_other' => 0.0, 'clips' => 0, 'renders' => 0, 'est' => false];
+        $pods[$aid] ??= ['dev' => explode(':', $aid, 2)[1] ?? null ? explode(':', $aid, 2)[0] : 'local', 'id' => $aid, 'title' => '', 'url' => '', 'day' => null, 'usd_analyze' => 0.0, 'usd_other' => 0.0, 'clips' => 0, 'renders' => 0, 'est' => false];
         return $aid;
     };
 
@@ -344,7 +369,8 @@ function experiment_report(): array
     $projAn = [];     // proyek => analisa
     $seenRender = $seenLink = $seenDrive = [];
     $usedBy = [];
-    $events = production_events();
+    $events = production_events($dev);
+    $devStat = [];   // per laptop: clip, link, dipakai, biaya
     usort($events, fn($a, $b) => $a['t'] <=> $b['t']);
     foreach ($events as $e) {
         if ($e['t'] < $from) {
@@ -354,6 +380,7 @@ function experiment_report(): array
         if ($e['type'] === 'link' && !isset($seenLink[$e['analysis']])) {
             $seenLink[$e['analysis']] = true;
             $days[$day($n)]['links']++;
+            $devStat[$e['dev']]['links'] = ($devStat[$e['dev']]['links'] ?? 0) + 1;
             $a = $pod((string) $e['analysis']);
             $pods[$a]['title'] = (string) ($e['title'] ?? '') ?: $pods[$a]['title'];
             $pods[$a]['url'] = (string) ($e['url'] ?? '');
@@ -370,7 +397,7 @@ function experiment_report(): array
             }
             // Clip unik = satu item proyek (render ulang bukan clip baru), dihitung di hari render pertamanya
             if (!isset($clips[$key])) {
-                $clips[$key] = ['project' => (string) ($e['project'] ?? ''), 'iid' => (string) ($e['item'] ?? ''), 'analysis' => $aid,
+                $clips[$key] = ['dev' => (string) $e['dev'], 'project' => (string) ($e['project'] ?? ''), 'iid' => (string) ($e['item'] ?? ''), 'analysis' => $aid,
                     'day' => $n, 'ts' => (int) $e['t'], 'renders' => 0, 'jobs' => [], 'uploaded' => '', 'drive_done' => false];
                 $days[$n]['clips']++;
                 if ($aid) {
@@ -399,9 +426,10 @@ function experiment_report(): array
     $models = [];
     $total = 0.0;
     $est = false;
-    foreach (usage_records($from) as $r) {
+    foreach (usage_records($from, $dev) as $r) {
         $usd = (float) ($r['usd'] ?? usage_cost($r));
         $total += $usd;
+        $devStat[$r['dev']]['usd'] = ($devStat[$r['dev']]['usd'] ?? 0) + $usd;
         $days[$day(experiment_day((int) $r['t'], $s))]['usd'] += $usd;
         $isEst = !empty($r['est']);
         $fl = (string) ($r['flow'] ?? 'lain') . ($isEst ? ' (perkiraan)' : '');
@@ -446,14 +474,16 @@ function experiment_report(): array
         $up = $usedBy[$key] ?? '';
         if ($up !== '') {
             $used++;
+            $devStat[$c['dev']]['used'] = ($devStat[$c['dev']]['used'] ?? 0) + 1;
             $ud = experiment_day((new DateTime($up . ' 12:00:00', new DateTimeZone(APP_TZ)))->getTimestamp(), $s);
             if ($ud >= 1) {
                 $days[$day($ud)]['used']++;
             }
         }
         $aid = $c['analysis'];
+        $devStat[$c['dev']]['clips'] = ($devStat[$c['dev']]['clips'] ?? 0) + 1;
         $clipRows[] = [
-            'project' => $c['project'], 'iid' => $c['iid'], 'title' => $c['title'] ?? 'Clip',
+            'dev' => $c['dev'], 'by' => $devName[$c['dev']] ?? $c['dev'], 'project' => $c['project'], 'iid' => $c['iid'], 'title' => $c['title'] ?? 'Clip',
             'podcast' => $c['podcast'] ?: ($aid ? ($pods[$aid]['title'] ?? '') : ''), 'analysis' => $aid,
             'day' => $c['day'], 'ts' => $c['ts'], 'dur' => $c['dur'] ?? null, 'renders' => $c['renders'],
             'idr' => $aid ? ($pods[$aid]['idr_per_clip'] ?? null) : null, 'drive' => $dv, 'uploaded' => $up,
@@ -477,6 +507,12 @@ function experiment_report(): array
     arsort($models);
     return [
         'today' => $today,
+        'dev' => $dev,
+        // Laptop yang datanya ikut dihitung (laptop ini + data export tim yang sudah diimport)
+        'devices' => array_values(array_map(fn($id) => ['id' => $id, 'name' => $devName[$id], 'clips' => $devStat[$id]['clips'] ?? 0,
+            'links' => $devStat[$id]['links'] ?? 0, 'used' => $devStat[$id]['used'] ?? 0, 'idr' => ($devStat[$id]['usd'] ?? 0) * $rate,
+            'idr_per_clip' => !empty($devStat[$id]['clips']) ? ($devStat[$id]['usd'] ?? 0) * $rate / $devStat[$id]['clips'] : null,
+            'exported_at' => $id === 'local' ? null : (modal_imports_data($id)[0]['exported_at'] ?? null)], array_keys($devName))),
         'days' => array_values(array_map(fn($d) => $d + ['idr' => $d['usd'] * $rate], $days)),
         'podcasts' => $pods,
         'clips' => $clipRows,
@@ -545,4 +581,152 @@ function modal_unlock(string $pass): bool
     }
     setcookie('bc_modal', modal_cookie_value(), ['expires' => time() + 365 * 86400, 'path' => '/', 'httponly' => true, 'samesite' => 'Strict']);
     return true;
+}
+
+/* ---------------- Export & import data modal (laptop tim) ---------------- */
+// Laptop tim mengekspor catatan biaya Gemini + catatan produksinya jadi satu file JSON (Pengaturan → Export data modal).
+// Pemilik mengimport file-file itu di halaman Modal & produksi; data per laptop disimpan di storage/usage/imports/<id laptop>.json
+// dan digabung tanpa duplikat (import ulang file yang lebih baru hanya menambah catatan yang belum ada).
+
+const MODAL_IMPORT_DIR = USAGE_DIR . '/imports';
+
+/** Identitas laptop ini untuk file export: id acak permanen + nama (bisa diganti saat export). */
+function modal_device(?string $name = null): array
+{
+    $f = STORAGE_DIR . '/device.json';
+    $d = json_decode((string) @file_get_contents($f), true);
+    if (!is_array($d) || !preg_match('/^[a-f0-9]{12}$/', (string) ($d['id'] ?? ''))) {
+        $d = ['id' => bin2hex(random_bytes(6)), 'name' => preg_replace('/\.local$/', '', php_uname('n')) ?: 'Laptop'];
+    }
+    if ($name !== null && ($name = trim(mb_substr(preg_replace('/[\x00-\x1f]+/u', ' ', $name), 0, 40))) !== '') {
+        $d['name'] = $name;
+    }
+    @file_put_contents($f, json_encode($d, JSON_UNESCAPED_UNICODE));
+    @chmod($f, 0666);
+    return $d;
+}
+
+/** Bulan (YYYY-MM, WIB) sebuah waktu. */
+function modal_month(int $ts): string
+{
+    return (new DateTime('@' . $ts))->setTimezone(new DateTimeZone(APP_TZ))->format('Y-m');
+}
+
+/** Isi file export laptop ini: catatan biaya Gemini & catatan produksi, semua atau satu bulan ($month = YYYY-MM). */
+function modal_export(?string $name = null, ?string $month = null): array
+{
+    production_backfill();
+    $gem = [];
+    foreach (glob(USAGE_DIR . '/gemini-*.jsonl') ?: [] as $f) {
+        foreach (file($f, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+            if (is_array($r = json_decode($line, true))) {
+                $gem[] = $r;
+            }
+        }
+    }
+    $prod = array_map(fn($e) => array_diff_key($e, ['dev' => 1]), production_events('local', true));
+    // Daftar bulan yang punya data (untuk pilihan di halaman export)
+    $months = [];
+    foreach (array_merge($gem, $prod) as $r) {
+        $m = modal_month((int) ($r['t'] ?? 0));
+        $months[$m] = ($months[$m] ?? 0) + 1;
+    }
+    krsort($months);
+    if ($month !== null && preg_match('/^\d{4}-\d{2}$/', $month)) {
+        $in = fn($r) => modal_month((int) ($r['t'] ?? 0)) === $month;
+        $gem = array_values(array_filter($gem, $in));
+        $prod = array_values(array_filter($prod, $in));
+    } else {
+        $month = null;
+    }
+    $ts = array_merge(array_column($gem, 't'), array_column($prod, 't'));
+    return ['format' => 'bisaclip-modal', 'v' => 1, 'device' => modal_device($name), 'exported_at' => time(), 'month' => $month, 'months' => $months,
+        'range' => $ts ? [min($ts), max($ts)] : null, 'settings' => experiment_settings(), 'gemini' => $gem, 'production' => $prod];
+}
+
+/** Simpan satu file export (sudah di-decode). Hasil: ringkasan untuk ditampilkan. Melempar RuntimeException kalau bukan file export. */
+function modal_import(array $x): array
+{
+    if (($x['format'] ?? '') !== 'bisaclip-modal' || !is_array($x['gemini'] ?? null) || !is_array($x['production'] ?? null)
+        || !preg_match('/^[a-f0-9]{12}$/', (string) ($x['device']['id'] ?? ''))) {
+        throw new RuntimeException('Bukan file export data modal BisaClip.');
+    }
+    $id = $x['device']['id'];
+    $name = trim(mb_substr((string) ($x['device']['name'] ?? ''), 0, 40)) ?: 'Laptop ' . substr($id, 0, 4);
+    if ($id === modal_device()['id']) {
+        return ['name' => $name, 'own' => true, 'added' => 0];
+    }
+    @mkdir(MODAL_IMPORT_DIR, 0777, true);
+    $f = MODAL_IMPORT_DIR . "/$id.json";
+    $cur = json_decode((string) @file_get_contents($f), true) ?: ['gemini' => [], 'production' => [], 'files' => 0];
+    $added = 0;
+    $merge = function (array $have, array $new) use (&$added) {
+        $seen = array_flip(array_map(fn($r) => md5(json_encode($r)), $have));
+        foreach ($new as $r) {
+            if (is_array($r) && isset($r['t']) && !isset($seen[$k = md5(json_encode($r))])) {
+                $have[] = $r;
+                $seen[$k] = true;
+                $added++;
+            }
+        }
+        return $have;
+    };
+    $out = [
+        'device' => ['id' => $id, 'name' => $name],
+        'exported_at' => max((int) ($cur['exported_at'] ?? 0), (int) ($x['exported_at'] ?? 0)),
+        'imported_at' => time(),
+        'files' => (int) $cur['files'] + 1,
+        'gemini' => $merge($cur['gemini'], $x['gemini']),
+        'production' => $merge($cur['production'], $x['production']),
+    ];
+    file_put_contents($f, json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    @chmod($f, 0666);
+    return ['name' => $name, 'own' => false, 'added' => $added, 'gemini' => count($x['gemini']), 'production' => count($x['production'])];
+}
+
+/** Data import per laptop ($dev = null: semua; 'local': tidak ada; id: laptop itu saja). */
+function modal_imports_data(?string $dev = null): array
+{
+    static $cache = null;
+    if ($cache === null) {
+        $cache = [];
+        foreach (glob(MODAL_IMPORT_DIR . '/*.json') ?: [] as $f) {
+            if (is_array($d = json_decode((string) file_get_contents($f), true)) && !empty($d['device']['id'])) {
+                $cache[$d['device']['id']] = $d;
+            }
+        }
+    }
+    if ($dev === 'local') {
+        return [];
+    }
+    return $dev === null ? array_values($cache) : (isset($cache[$dev]) ? [$cache[$dev]] : []);
+}
+
+/** id laptop => nama, laptop ini dulu. */
+function modal_device_names(): array
+{
+    $out = ['local' => 'Laptop ini (' . modal_device()['name'] . ')'];
+    foreach (modal_imports_data() as $d) {
+        $out[$d['device']['id']] = $d['device']['name'];
+    }
+    return $out;
+}
+
+/** Ringkasan data import untuk dialog Data tim. */
+function modal_imports_list(): array
+{
+    return array_map(fn($d) => ['id' => $d['device']['id'], 'name' => $d['device']['name'], 'exported_at' => $d['exported_at'] ?? 0,
+        'imported_at' => $d['imported_at'] ?? 0, 'files' => $d['files'] ?? 1, 'gemini' => count($d['gemini']), 'production' => count($d['production'])],
+        modal_imports_data());
+}
+
+/** id job / proyek / analisa / tiket dari laptop lain diberi awalan id laptop supaya tidak tercampur dengan laptop ini. */
+function modal_import_ids(array $r, string $dev): array
+{
+    foreach (['job', 'project', 'analysis', 'ticket'] as $k) {
+        if (isset($r[$k]) && $r[$k] !== '' && $r[$k] !== null) {
+            $r[$k] = $dev . ':' . $r[$k];
+        }
+    }
+    return $r;
 }

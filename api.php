@@ -973,7 +973,7 @@ $action = $_GET['action'] ?? '';
 usage_ctx(['flow' => (string) $action]);
 
 // Data Modal & produksi hanya untuk laptop pemilik / yang sudah membuka kunci dengan sandi
-if (in_array($action, ['experiment', 'experiment_save'], true) && !modal_unlocked()) {
+if (in_array($action, ['experiment', 'experiment_save', 'modal_import', 'modal_imports', 'modal_import_delete'], true) && !modal_unlocked()) {
     respond(['error' => 'Halaman Modal & produksi terkunci. Buka dengan sandi dulu.'], 403);
 }
 switch ($action) {
@@ -1573,6 +1573,16 @@ switch ($action) {
         drive_disconnect();
         respond(['sync' => drive_sync_info()]);
 
+    case 'drive_settings':
+        // Pengaturan → Google Drive (tanpa sandi): nama folder & kirim otomatis. GET = baca saja.
+        $in = $_SERVER['REQUEST_METHOD'] === 'POST' ? input() : [];
+        $patch = array_intersect_key($in, ['drive_root' => 1, 'drive_auto' => 1]);
+        $s = $patch ? experiment_save($patch + experiment_settings()) : experiment_settings();
+        if (isset($patch['drive_root']) && drive_remote_ready()) {
+            drive_finalize();   // nama folder bisa berubah
+        }
+        respond(['settings' => ['drive_root' => $s['drive_root'], 'drive_auto' => $s['drive_auto']], 'sync' => drive_sync_info()]);
+
     case 'drive_client':
         // Simpan OAuth client ID & secret Google sendiri (kosong = hapus); berlaku setelah "Hubungkan Google Drive" lagi
         try {
@@ -1712,7 +1722,59 @@ switch ($action) {
 
     case 'experiment':
         // Halaman Modal & produksi: pengaturan experiment + laporan biaya / kuantiti + status Drive
-        respond(['settings' => experiment_settings(), 'sync' => drive_sync_info(), 'report' => experiment_report()]);
+        // dev: filter laptop ('local' = laptop ini, id = laptop tim dari data import); kosong = semua
+        $dev = (string) ($_GET['dev'] ?? '');
+        $dev = $dev === 'local' || preg_match('/^[a-f0-9]{12}$/', $dev) ? $dev : null;
+        respond(['settings' => experiment_settings(), 'sync' => drive_sync_info(), 'report' => experiment_report($dev), 'imports' => modal_imports_list()]);
+
+    case 'modal_export_info':
+        // Halaman Pengaturan → Export data modal (tanpa sandi: dipakai laptop tim)
+        $x = modal_export(null, isset($_GET['month']) ? (string) $_GET['month'] : null);
+        respond(['device' => $x['device'], 'month' => $x['month'], 'months' => array_keys($x['months']), 'gemini' => count($x['gemini']), 'production' => count($x['production']), 'range' => $x['range'],
+            'usd' => array_sum(array_map(fn($r) => (float) ($r['usd'] ?? usage_cost($r)), $x['gemini']))]);
+
+    case 'modal_export':
+        // Unduh file export: semua catatan biaya Gemini & produksi laptop ini
+        $x = modal_export(isset($_GET['name']) ? (string) $_GET['name'] : null, isset($_GET['month']) ? (string) $_GET['month'] : null);
+        $slug = trim(preg_replace('/[^a-z0-9]+/', '-', strtolower($x['device']['name'])), '-') ?: 'laptop';
+        $fn = 'bisaclip-modal-' . $slug . '-' . ($x['month'] ?: 'semua') . '-' . (new DateTime('now', new DateTimeZone(APP_TZ)))->format('Ymd-Hi') . '.json';
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="' . $fn . '"');
+        header('Cache-Control: no-store');
+        echo json_encode($x, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        exit;
+
+    case 'modal_import':
+        // Halaman Modal & produksi → Data tim: import file export dari laptop tim (boleh banyak sekaligus)
+        $files = $_FILES['files'] ?? null;
+        if (!$files || !is_array($files['tmp_name'])) {
+            respond(['error' => 'Pilih file export dulu.'], 400);
+        }
+        $results = [];
+        foreach ($files['tmp_name'] as $i => $tmp) {
+            $name = (string) ($files['name'][$i] ?? 'file');
+            try {
+                if (($files['error'][$i] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file($tmp)) {
+                    throw new RuntimeException('Gagal diunggah.');
+                }
+                $x = json_decode((string) file_get_contents($tmp), true);
+                $results[] = ['file' => $name] + modal_import(is_array($x) ? $x : []);
+            } catch (Throwable $e) {
+                $results[] = ['file' => $name, 'error' => $e->getMessage()];
+            }
+        }
+        respond(['results' => $results, 'imports' => modal_imports_list()]);
+
+    case 'modal_imports':
+        respond(['imports' => modal_imports_list()]);
+
+    case 'modal_import_delete':
+        $id = (string) (input()['id'] ?? '');
+        if (!preg_match('/^[a-f0-9]{12}$/', $id)) {
+            respond(['error' => 'Data tidak ditemukan.'], 404);
+        }
+        @unlink(MODAL_IMPORT_DIR . "/$id.json");
+        respond(['imports' => modal_imports_list()]);
 
     case 'experiment_save':
         $s = experiment_save((array) (input()['settings'] ?? []));
@@ -2984,6 +3046,8 @@ switch ($action) {
         [$project] = project_item_or_fail($in);
         $noMusic = !empty($in['no_music']);
         $onlyPending = !empty($in['only_pending']); // hanya clip yang belum diupload
+        // only: daftar iid clip yang dipilih di dialog Render (kosong = semua)
+        $only = is_array($in['only'] ?? null) ? array_map('strval', $in['only']) : null;
         $queued = [];
         $skipped = [];
         $uploadedSkipped = 0;
@@ -3005,6 +3069,9 @@ switch ($action) {
             // Clip yang sudah diupload tidak dirender ulang (editan clip yang sedang dibuka tetap tersimpan di atas)
             if ($onlyPending && !empty($item['uploaded'])) {
                 $uploadedSkipped++;
+                continue;
+            }
+            if ($only !== null && !in_array($item['iid'], $only, true)) {
                 continue;
             }
             $item['start'] = $edit['trim'][0];

@@ -764,9 +764,8 @@ function render() {
     // Room campaign (footage lokal) tidak punya link YouTube: tambah clip dibuat dari halaman campaign
   const camp = D.analysis?.campaign_id;
   // Toolbar: jadwal → Drive → tambah clip di kiri; status room & Buka editor (aksi utama) di kanan
-  const driveMenu = done || D.drive_sync ? `<details class="hmenu"><summary class="btn">${ic('upload')} Google Drive<svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></summary>
-      <div class="hmenu-list">${done ? `<button type="button" data-a="drive-all">${ic('upload')}<span>Kirim semua ke Drive<small>Salin clip yang sudah dirender ke bisaclip/hari-N/</small></span></button>` : ''}
-        ${D.drive_sync ? `<a href="${esc(D.drive_sync.url)}" target="_blank" rel="noopener">${ic('external')}<span>Buka folder Drive<small>Folder experiment di Google Drive</small></span></a>` : ''}</div></details>` : '';
+  // Folder Drive & koneksi akun ada di Pengaturan → Google Drive; di sini cukup kirim semua clip
+  const driveMenu = done ? `<button class="btn" data-a="drive-all" title="Salin semua clip yang sudah dirender ke Google Drive (bisaclip/hari-N/)">${ic('upload')} Kirim ke Drive</button>` : '';
   setHTML($('head-actions'), `${done ? `<button class="btn" data-a="rpz-all" title="Jadwalkan clip yang sudah dirender ke TikTok / Reels / Shorts lewat Repliz">${ic('calendar')} Jadwalkan post</button>` : ''}
     ${driveMenu}
     ${camp ? `<a class="btn ghost" href="campaign.php?id=${camp}" title="Kembali ke campaign untuk menyusun clip lain">${ic('film')} Campaign</a>` : `<button class="btn ghost" data-a="more-open" ${moreBusy || D.analysis?.status !== 'done' ? 'disabled' : ''}
@@ -780,7 +779,7 @@ function render() {
   paintLangBar();
   setHTML($('stats'), `${project.finished ? `<span class="pill ok">${ic('check')} Room selesai · ${new Date(project.finished * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</span>` : ''}
     <span class="pill">${project.items.length} clip</span>
-    ${D.drive_sync && !D.drive_sync.ready && Object.keys(drive).length ? `<a class="pill warn" href="modal.php" title="Buka halaman Modal & produksi untuk menghubungkan Google Drive">⚠ Google Drive belum terhubung · hubungkan</a>`
+    ${D.drive_sync && !D.drive_sync.ready && Object.keys(drive).length ? `<a class="pill warn" href="settings.php?tab=drive" title="Hubungkan Google Drive di Pengaturan">⚠ Google Drive belum terhubung · hubungkan</a>`
       : D.drive_sync?.errors && Object.values(drive).some(s => s.error) ? `<span class="pill warn" title="${esc(D.drive_sync.error || '')}">⚠ Ada clip gagal diunggah ke Drive</span>` : ''}
     ${done ? `<span class="pill ok">${done} selesai</span>` : ''}
     ${running ? `<span class="pill warn"><span class="spin" style="width:11px;height:11px"></span> ${running} diproses</span>` : ''}
@@ -978,7 +977,7 @@ const cloudIc = mark => `<svg class="i" viewBox="0 0 24 24" fill="none" stroke="
 function driveBtn(it, j) {
   const s = drive[j.id], ready = D.drive_sync?.ready, at = `data-drv="${j.id}"`;
   if (s?.pending) return !ready
-    ? `<a class="btn sm ghost ico drv err" ${at} href="modal.php" title="Menunggu: hubungkan Google Drive dulu di halaman Modal & produksi">${cloudIc('err')}</a>`
+    ? `<a class="btn sm ghost ico drv err" ${at} href="settings.php?tab=drive" title="Menunggu: hubungkan Google Drive dulu di Pengaturan → Google Drive">${cloudIc('err')}</a>`
     : s.pct != null
       ? `<button class="btn sm ghost ico drv up" ${at} disabled title="Mengunggah ke Google Drive · ${s.pct}%" style="--p:${s.pct}%"><span class="pct">${s.pct}%</span></button>`
       : `<button class="btn sm ghost ico drv" ${at} disabled title="Antri diunggah ke Google Drive"><span class="spin" style="width:12px;height:12px"></span></button>`;

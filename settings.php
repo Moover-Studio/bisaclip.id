@@ -2,7 +2,7 @@
 require __DIR__ . '/config.php';
 require_local();
 ensure_dirs();
-$tab = in_array($_GET['tab'] ?? '', ['compress', 'keys'], true) ? $_GET['tab'] : 'storage';
+$tab = in_array($_GET['tab'] ?? '', ['compress', 'keys', 'export', 'drive'], true) ? $_GET['tab'] : 'storage';
 ?>
 <!doctype html>
 <html lang="id">
@@ -21,6 +21,46 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys'], true) ? $_GET['tab'] :
   .head p, .sec p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
   .sec { margin-top: 18px; padding: 20px; }
   .sec h2 { font-size: 16px; margin: 0 0 4px; }
+  .ex-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+  .ex-grid > div { padding: 12px 14px; border-radius: 12px; background: var(--surface-2); }
+  .ex-grid small { display: block; font-size: 11.5px; color: var(--muted); }
+  .ex-grid b { display: block; margin-top: 3px; font-size: 15px; }
+  .ex-row { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+  /* Google Drive */
+  .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13.5px; }
+  /* Semua pilihan aktif/nonaktif tampil sebagai toggle; menyala biru (gradasi) saat aktif */
+  .switch input { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 36px; height: 20px; margin: 0;
+    border-radius: 999px; border: 1px solid var(--border); background: var(--surface-3); cursor: pointer; transition: background .2s, box-shadow .2s; }
+  .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%;
+    background: #fff; box-shadow: none; transition: transform .2s; }
+  .switch input:checked { background: var(--grad); border-color: transparent; box-shadow: none; }
+  .switch input:checked::after { transform: translateX(16px); }
+  .switch input:disabled { opacity: .5; cursor: default; }
+  .switch input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .dv-acct { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 16px 0; padding: 14px 16px; border-radius: 14px; background: var(--surface-2); }
+  .dv-acct .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dv-acct .dot.ok { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+  .dv-acct .tx { flex: 1; min-width: 180px; }
+  .dv-acct .tx b { display: block; font-size: 14px; }
+  .dv-acct .tx small { display: block; font-size: 12px; color: var(--muted); }
+  .dv-acct .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .dv-acct code { font-size: 11.5px; }
+  .dv-up { margin: -6px 0 16px; padding: 12px 14px; border-radius: 12px; background: rgba(30, 112, 240, .1); border: 1px solid rgba(30, 112, 240, .3); font-size: 12.5px; }
+  .dv-up.err { background: rgba(229, 72, 77, .08); border-color: rgba(229, 72, 77, .3); }
+  .dv-up .bar { height: 6px; margin-top: 8px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+  .dv-up .bar i { display: block; height: 100%; background: var(--accent); }
+  .dv-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; align-items: end; }
+  .dv-auto { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; border-radius: 12px; background: var(--surface-2); }
+  .dv-auto b { display: block; font-size: 13px; }
+  .dv-auto small { display: block; font-size: 11.5px; color: var(--muted); }
+  .dv-adv { margin-top: 14px; }
+  .dv-adv summary { cursor: pointer; font-size: 12.5px; color: var(--muted); }
+  .dv-adv .kf { margin-top: 10px; }
+  .dv-note { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  @media (max-width: 560px) { .dv-grid { grid-template-columns: 1fr; } }
+  .ex-name.ex-month { flex: 0 0 190px; min-width: 160px; }
+  .ex-name { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+  @media (max-width: 560px) { .ex-grid { grid-template-columns: 1fr; } }
   .opts { display: grid; gap: 10px; margin-top: 16px; }
   .opt { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; cursor: pointer; transition: border-color .15s, background .15s; }
   .opt:hover { border-color: var(--surface-3); }
@@ -104,6 +144,8 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys'], true) ? $_GET['tab'] :
       <a href="?tab=storage" class="<?= $tab === 'storage' ? 'on' : '' ?>"><?= icon('layers') ?> Manajemen storage</a>
       <a href="?tab=compress" class="<?= $tab === 'compress' ? 'on' : '' ?>"><?= icon('film') ?> Kompresi hasil clip</a>
       <a href="?tab=keys" class="<?= $tab === 'keys' ? 'on' : '' ?>"><?= icon('lock') ?> API key</a>
+      <a href="?tab=drive" class="<?= $tab === 'drive' ? 'on' : '' ?>"><?= icon('upload') ?> Google Drive</a>
+      <a href="?tab=export" class="<?= $tab === 'export' ? 'on' : '' ?>"><?= icon('download') ?> Export data modal</a>
     </nav>
   </div>
 
@@ -117,6 +159,34 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys'], true) ? $_GET['tab'] :
     <h2>Bersihkan storage</h2>
     <p>Data room, judul, caption, kalender, dan editan clip tidak ikut terhapus.</p>
     <div id="acts"></div>
+  </section>
+  <?php elseif ($tab === 'drive'): ?>
+  <section class="card sec">
+    <h2>Google Drive</h2>
+    <p>Clip yang dikirim masuk ke My Drive/<b id="dv-path">bisaclip</b>/hari-N/.</p>
+    <div class="dv-acct" id="dv-acct"><div class="empty"><span class="spin"></span></div></div>
+    <div class="dv-up" id="dv-up" hidden></div>
+    <div class="dv-grid">
+      <label class="ex-name"><span>Nama folder di My Drive</span><input class="input" id="dv-root" maxlength="60" spellcheck="false"></label>
+      <div class="dv-auto"><span><b>Kirim otomatis</b><small>Setiap clip selesai render</small></span><label class="switch"><input type="checkbox" id="dv-auto"></label></div>
+    </div>
+    <details class="dv-adv"><summary>Client ID Google sendiri (opsional)</summary>
+      <div class="dv-note" id="dv-shared" hidden>Akun ini memakai ID aplikasi bawaan rclone yang sedang dipensiunkan Google. Buat client ID sendiri mengikuti
+        <a href="https://rclone.org/drive/#making-your-own-client-id" target="_blank" rel="noopener">panduan rclone</a>, simpan, lalu klik <b>Ganti akun</b>.</div>
+      <div class="kf"><input class="input" id="dv-cid" placeholder="….apps.googleusercontent.com" autocomplete="off"><input class="input" id="dv-csec" type="password" placeholder="GOCSPX-…" autocomplete="off"></div>
+    </details>
+    <div class="kf" style="margin-top:14px"><button class="btn primary" id="dv-save"><?= icon('check') ?> Simpan</button></div>
+  </section>
+  <?php elseif ($tab === 'export'): ?>
+  <section class="card sec">
+    <h2>Export data modal</h2>
+    <p>Unduh catatan biaya AI & produksi clip di laptop ini, lalu kirim filenya ke admin.</p>
+    <div class="ex-grid" id="ex-sum"><div class="empty"><span class="spin"></span></div></div>
+    <div class="ex-row">
+      <label class="ex-name ex-month"><span>Bulan</span><select class="input" id="ex-month"><option value="">Semua data</option></select></label>
+      <label class="ex-name"><span>Nama kamu / laptop</span><input class="input" id="ex-name" maxlength="40" autocomplete="off" spellcheck="false"></label>
+      <button class="btn primary" id="ex-go"><?= icon('download') ?> Export data modal</button>
+    </div>
   </section>
   <?php elseif ($tab === 'keys'): ?>
   <section class="card sec">
@@ -168,6 +238,96 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys'], true) ? $_GET['tab'] :
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
 <script>
 const TAB = <?= json_encode($tab) ?>;
+// Google Drive: akun (hubungkan / ganti / putuskan), folder, kirim otomatis, client ID sendiri, status unggahan
+if (TAB === 'drive') {
+  let Y = null, S = null, poll = null;
+  const mb = b => (b / 1048576).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' MB';
+  const paint = () => {
+    $('dv-path').textContent = S.drive_root;
+    if (document.activeElement !== $('dv-root')) $('dv-root').value = S.drive_root;
+    $('dv-auto').checked = !!S.drive_auto;
+    $('dv-shared').hidden = !Y.shared_client;
+    $('dv-cid').placeholder = Y.has_client ? 'tersimpan (isi untuk mengganti)' : '….apps.googleusercontent.com';
+    $('dv-acct').innerHTML = !Y.rclone
+      ? `<span class="dot"></span><div class="tx"><b>rclone belum terpasang</b><small>Jalankan sekali di Terminal: <code>bash install/rclone-mac.sh</code></small></div>`
+      : `<span class="dot ${Y.ready ? 'ok' : ''}"></span><div class="tx"><b>${Y.ready ? 'Terhubung' : Y.connecting ? 'Menunggu login Google…' : 'Belum terhubung'}</b>
+          <small>${Y.ready ? esc(Y.email || 'Akun Google') : 'Login akun Google sekali, lalu clip diunggah langsung oleh BisaClip.'}</small></div>
+        <div class="acts">${Y.ready ? `<a class="btn sm" href="${esc(Y.url)}" target="_blank" rel="noopener">${ic('external')} Folder Drive</a>
+          <button class="btn sm ghost" data-dv="connect">Ganti akun</button><button class="btn sm ghost" data-dv="off">Putuskan</button>`
+          : `<button class="btn sm primary" data-dv="connect">Hubungkan Google Drive</button>`}</div>`;
+    // Status unggahan: gagal / sedang mengunggah
+    const R = Y.run || {}, c = R.current, total = Math.max(R.total || 0, (R.done || 0) + (Y.pending || 0));
+    const pct = total ? Math.min(100, ((R.done || 0) + (c ? c.pct / 100 : 0)) / total * 100) : 0;
+    const up = $('dv-up');
+    if (Y.ready && Y.errors) { up.className = 'dv-up err'; up.innerHTML = `<b>${Y.errors} file gagal diunggah.</b> ${esc(Y.error || '')} <button class="btn sm" data-dv="retry" style="margin-left:8px">Coba lagi</button>`; up.hidden = false; }
+    else if (Y.ready && (Y.pending || R.running)) { up.className = 'dv-up'; up.innerHTML = `<b>Mengunggah ${Math.floor(pct)}%</b>${c ? ` · ${esc(c.name)} · ${mb(c.size * c.pct / 100)} / ${mb(c.size)}` : ` · ${Y.pending} file antri`}<div class="bar"><i style="width:${pct}%"></i></div>`; up.hidden = false; }
+    else if (!Y.ready && Y.pending) { up.className = 'dv-up err'; up.innerHTML = `<b>${Y.pending} file menunggu diunggah</b> · hubungkan Google Drive dulu.`; up.hidden = false; }
+    else up.hidden = true;
+    clearTimeout(poll);
+    if (Y.connecting || (Y.ready && (Y.pending || R.running))) poll = setTimeout(load, 2500);
+  };
+  const load = () => api('drive_status').then(d => { Y = d.sync; return S ? paint() : api('drive_settings').then(x => { S = x.settings; paint(); }); }).catch(e => toast(e.message));
+  load();
+  document.addEventListener('click', async e => {
+    const b = e.target.closest('[data-dv]');
+    if (!b) return;
+    try {
+      if (b.dataset.dv === 'connect') {
+        const win = window.open('about:blank', '_blank');   // dibuka saat klik supaya tidak diblokir browser
+        const { url } = await api('drive_connect', {});
+        if (win) win.location = url; else location.href = url;
+        toast('Login dengan akun Google di tab baru, lalu klik Izinkan.');
+        setTimeout(load, 1500);
+      } else if (b.dataset.dv === 'off') {
+        if (!await bcConfirm({ title: 'Putuskan Google Drive?', text: 'Clip berikutnya tidak diunggah sampai dihubungkan lagi. File yang sudah di Drive tidak terhapus.', ok: 'Putuskan' })) return;
+        Y = (await api('drive_disconnect', {})).sync; paint(); toast('Google Drive diputuskan.');
+      } else if (b.dataset.dv === 'retry') {
+        Y = (await api('drive_retry', {})).sync; paint();
+      }
+    } catch (err) { toast(err.message); }
+  });
+  $('dv-auto').onchange = async () => {
+    try { const d = await api('drive_settings', { drive_auto: $('dv-auto').checked }); S = d.settings; Y = d.sync; paint();
+      toast(S.drive_auto ? 'Clip baru otomatis dikirim ke Drive.' : 'Kirim otomatis dimatikan.'); } catch (e) { toast(e.message); }
+  };
+  $('dv-save').onclick = async () => {
+    try {
+      const cid = $('dv-cid').value.trim(), csec = $('dv-csec').value.trim();
+      if (cid || csec) await api('drive_client', { id: cid, secret: csec });
+      const d = await api('drive_settings', { drive_root: $('dv-root').value.trim() || 'bisaclip' });
+      S = d.settings; Y = d.sync; $('dv-cid').value = $('dv-csec').value = ''; paint();
+      toast(cid ? 'Tersimpan. Klik Ganti akun untuk menghubungkan ulang dengan client ID baru.' : 'Tersimpan.');
+    } catch (e) { toast(e.message); }
+  };
+}
+// Export data modal: ringkasan isi file + unduh (nama dipakai untuk mengenali laptop ini di rekap admin)
+if (TAB === 'export') {
+  const nf = new Intl.NumberFormat('id-ID');
+  const day = ts => new Date(ts * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+  const monthName = m => new Date(m + '-01T12:00:00').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+  const info = () => api('modal_export_info', null, $('ex-month').value ? '&month=' + $('ex-month').value : '').then(d => {
+    if (!$('ex-name').value) $('ex-name').value = d.device.name;
+    // Pilihan bulan: bulan yang punya data, terbaru dulu (bawaan: bulan berjalan / terbaru)
+    if ($('ex-month').options.length === 1 && d.months.length) {
+      $('ex-month').insertAdjacentHTML('beforeend', d.months.map(m => `<option value="${m}">${monthName(m)}</option>`).join(''));
+      $('ex-month').value = d.months[0];
+      return info();
+    }
+    $('ex-sum').innerHTML = [
+      ['Catatan biaya AI', nf.format(d.gemini)],
+      ['Catatan produksi', nf.format(d.production)],
+      ['Rentang data', d.range ? `${day(d.range[0])} – ${day(d.range[1])}` : 'Belum ada data'],
+    ].map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('');
+  }).catch(e => { $('ex-sum').innerHTML = `<div class="empty">${esc(e.message)}</div>`; });
+  info();
+  $('ex-month').onchange = info;
+  $('ex-go').onclick = () => {
+    const name = $('ex-name').value.trim();
+    if (!name) { $('ex-name').focus(); return toast('Isi nama kamu dulu'); }
+    location.href = 'api.php?action=modal_export&name=' + encodeURIComponent(name) + ($('ex-month').value ? '&month=' + $('ex-month').value : '');
+    toast('File export diunduh · kirim ke admin');
+  };
+}
 let S = null;
 function paint() {
   const cur = S.settings.clip_codec;

@@ -877,7 +877,7 @@ const AI_H = 2560;
  */
 function ai_upscale(string $id, string $base, string $output, array $edit, array $assPaths, string $cancelFlag, ?array $opening = null): string
 {
-    $assPath = $assPaths['sub'] ?? null ?: ($assPaths['text'] ?? null);
+    $assPath = $assPaths['sub'] ?? null ?: (array_values(array_filter($assPaths))[0] ?? null);
     $info = probe($base);
     $dur = max(0.1, (float) $info['duration']);
     $rate = trim((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=r_frame_rate -of csv=p=0 '
@@ -964,8 +964,7 @@ function ref_layers_pass(string $id, string $file, array $g, array $encoders, st
     $g['tracks']['video']['hide'] = false; // track video disembunyikan hanya berlaku untuk clip
     $ass = ['sub' => null, 'text' => null];
     if ($texts = edit_texts_relative($g)) {
-        $ass['text'] = TMP_DIR . "/$id/reftext.ass";
-        file_put_contents($ass['text'], build_ass_lines([], $g['style'], $g['layout'], $g['hook'], $total, $texts));
+        $ass += edit_text_ass($g, $texts, $g['layout'], $total, TMP_DIR . "/$id/reftext");
     }
     $parts = ['[0:v]null[rv0]'];
     $cur = 'rv0';
@@ -1158,10 +1157,10 @@ function run_clip(string $id, array $job, string $cancelFlag): void
                     file_put_contents($assPaths['sub'], build_ass_lines($lines, $edit['style'], $layout, ['enabled' => false] + $edit['hook'], $dur, []));
                 }
                 if ($hookOn || $texts) {
-                    $assPaths['text'] = TMP_DIR . "/$id/text.ass";
-                    file_put_contents($assPaths['text'], build_ass_lines([], $edit['style'], $layout, $edit['hook'], $dur, $texts));
+                    // Satu file ASS per kelompok teks yang berurutan di tumpukan lapisan (lihat edit_layer_runs)
+                    $assPaths += edit_text_ass($edit, $texts, $layout, $dur, TMP_DIR . "/$id/text");
                 }
-                $assPath = $assPaths['sub'] ?: $assPaths['text'];
+                $assPath = $assPaths['sub'] ?: (array_values(array_filter($assPaths))[0] ?? null);
                 $job['subtitles'] = (bool) $lines;
                 $subNote = $lines ? count($lines) . ' baris subtitle dari editor.' : '';
             } else {

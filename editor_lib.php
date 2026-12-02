@@ -2187,14 +2187,18 @@ function overlay_file_ok($file): bool
  * Potongan filtergraph untuk menempel gambar overlay (lower third) di video 1080x1920 berlabel [$in] -> [$out].
  * Mengembalikan '' kalau overlay tidak aktif. Posisi sama dengan pratinjau di editor.
  */
-function overlay_graph(array $edit, string $in, string $out, bool $withMedia = true): string
+/**
+ * $part: 'base' = efek yang mengubah gambar video (gerak kamera, filter, glow, vignette), dipasang di bawah lapisan media / teks /
+ * subtitle; 'top' = efek overlay cahaya & transisi (light leak, flash, sweep, flare, fade hitam), selalu paling atas di layar.
+ */
+function overlay_graph(array $edit, string $in, string $out, bool $withMedia = true, string $part = 'base'): string
 {
     $parts = [];
     $cur = $in;
     $t0 = (float) $edit['trim'][0];
     $dur = (float) $edit['trim'][1] - $t0;
     // Track video disembunyikan: layar hitam (efek, media & teks tetap tampil)
-    if (!empty($edit['tracks']['video']['hide'])) {
+    if ($part === 'base' && !empty($edit['tracks']['video']['hide'])) {
         $parts[] = "[$cur]drawbox=c=black:t=fill[vhid]";
         $cur = 'vhid';
     }
@@ -2209,6 +2213,10 @@ function overlay_graph(array $edit, string $in, string $out, bool $withMedia = t
         }
         $item = ['s' => round($s, 3), 'e' => round($e, 3), 'd' => round($e - $s, 3), 'k' => $fx['intensity'] / 100, 'pre' => $pre,
             'fx' => (float) ($fx['fx'] ?? 0.5), 'fy' => (float) ($fx['fy'] ?? 0.42)];
+        $top = !in_array($pre['kind'], ['zoom', 'shake', 'grade', 'glow', 'vignette'], true);
+        if ($top !== ($part === 'top')) {
+            continue;
+        }
         $groups[match ($pre['kind']) { 'zoom', 'shake' => 'move', 'grade' => 'grade', 'glow' => 'glow', 'dip', 'vignette' => 'dark', default => 'screen' }][] = $item;
     }
     // 1. Gerak kamera (zoom punch / guncangan): potongan video di rentang efek diubah lalu ditempel kembali
@@ -2339,14 +2347,16 @@ function overlay_graph(array $edit, string $in, string $out, bool $withMedia = t
         return '';
     }
     $parts[] = "[$cur]null[$out]";
-    return implode(";\n", $parts);
+    $g = implode(";\n", $parts);
+    // Label bagian atas dibedakan supaya tidak bentrok dengan bagian dasar di filtergraph yang sama
+    return $part === 'top' ? preg_replace('/\[(fx[a-z]*\d*)\]/', '[t$1]', $g) : $g;
 }
 
 /**
  * Media & grafik di timeline sebagai overlay [$in] -> [$out]. $k = faktor skala layar (1 = 1080x1920, 4/3 = 2K).
  * Mengembalikan '' kalau tidak ada media. Track Media (gambar) & Grafik (template grafik) bisa disembunyikan sendiri-sendiri.
  */
-function media_graph(array $edit, string $in, string $out, float $k = 1.0): string
+function media_graph(array $edit, string $in, string $out, float $k = 1.0, string $tag = ''): string
 {
     $hideMed = !empty($edit['tracks']['media']['hide']);
     $hideGfx = !empty($edit['tracks']['gfx']['hide']);
@@ -2371,8 +2381,8 @@ function media_graph(array $edit, string $in, string $out, float $k = 1.0): stri
         $op = (int) ($m['opacity'] ?? 100);
         $alpha = $op < 100 ? sprintf(',colorchannelmixer=aa=%.3f', max(0, $op) / 100) : '';
         if ($din <= 0 && $dout <= 0) {
-            $parts[] = 'movie=' . OVERLAY_DIR . '/' . $m['file'] . ",scale=$w:-1,format=rgba{$alpha}[mimg$i]";
-            $parts[] = sprintf("[$cur][mimg$i]overlay=x=%d-w/2:y=%d-h/2:enable='between(t,%.3f,%.3f)':format=auto[med$i]", $X, $Y, $s, $e);
+            $parts[] = 'movie=' . OVERLAY_DIR . '/' . $m['file'] . ",scale=$w:-1,format=rgba{$alpha}[mimg$tag$i]";
+            $parts[] = sprintf("[$cur][mimg$tag$i]overlay=x=%d-w/2:y=%d-h/2:enable='between(t,%.3f,%.3f)':format=auto[med$tag$i]", $X, $Y, $s, $e);
         } else {
             // Animasi: gambar dijadikan stream (loop) supaya alpha (fade), skala, dan posisi bisa berubah per frame
             $p = sprintf('clip((t-%.3f)/%.3f,0,1)', $s, max(0.01, $din));
@@ -2393,11 +2403,11 @@ function media_graph(array $edit, string $in, string $out, float $k = 1.0): stri
             if ($scaled) {
                 $chain .= ",scale=w='max(2,trunc($w*($sci)*($sco)/2)*2)':h=-2:eval=frame";
             }
-            $parts[] = "{$chain}[mimg$i]";
-            $parts[] = sprintf("[$cur][mimg$i]overlay=x='%d-w/2+(%s)+(%s)':y='%d-h/2+(%s)+(%s)':enable='between(t,%.3f,%.3f)':format=auto[med$i]",
+            $parts[] = "{$chain}[mimg$tag$i]";
+            $parts[] = sprintf("[$cur][mimg$tag$i]overlay=x='%d-w/2+(%s)+(%s)':y='%d-h/2+(%s)+(%s)':enable='between(t,%.3f,%.3f)':format=auto[med$tag$i]",
                 $X, $kx($dxi), $kx($dxo), $Y, $kx($dyi), $kx($dyo), $s, $e);
         }
-        $cur = "med$i";
+        $cur = "med$tag$i";
     }
     if (!$parts) {
         return '';
@@ -2406,37 +2416,158 @@ function media_graph(array $edit, string $in, string $out, float $k = 1.0): stri
     return implode(";\n", $parts);
 }
 
-/** Urutan lapisan di atas video dari editor (paling atas dulu): media/grafik, teks (+hook), subtitle. */
+/** Simpanan urutan lapisan dari editor: hanya kunci yang dikenal ('sub', 'hook', 'm:<id>', 't:<id>', atau nama kelompok lama). */
 function edit_layer_order(array $edit): array
 {
-    $o = array_values(array_unique(array_filter((array) ($edit['layers'] ?? []), fn($x) => in_array($x, ['media', 'text', 'sub'], true))));
-    foreach (['text', 'sub', 'media'] as $x) {
-        if (!in_array($x, $o, true)) {
-            $o[] = $x;
-        }
-    }
-    return $o;
+    return array_values(array_unique(array_filter(array_map('strval', array_slice((array) ($edit['layers'] ?? []), 0, 200)),
+        fn($x) => in_array($x, ['media', 'text', 'sub', 'hook'], true) || preg_match('/^[mt]:[a-z0-9]{1,32}$/', $x))));
 }
 
 /**
- * Tumpuk lapisan (media, teks, subtitle) sesuai urutan editor di atas [$in] -> [$out] (yuv420p).
- * $ass = ['text' => file ASS teks & hook, 'sub' => file ASS subtitle]; $k = faktor skala layar.
+ * Urutan tumpuk semua elemen di atas video, PALING ATAS DULU: 'm:<id>' (media & grafik), 't:<id>' (teks tambahan),
+ * 'hook' (hook teks lama), 'sub' (subtitle / teks kinetik). Sama persis dengan layerKeys() di editor.
+ * Format lama (kelompok 'text', 'sub', 'media') diurai per elemen. Elemen baru yang belum ada di urutan disisipkan
+ * di atas elemen sejenis teratas (bawaan: teks paling atas, lalu subtitle, media paling bawah).
+ */
+function edit_layer_keys(array $edit): array
+{
+    $media = array_map(fn($m) => 'm:' . $m['id'], array_values($edit['media'] ?? []));
+    $texts = array_map(fn($t) => 't:' . $t['id'], array_values($edit['texts'] ?? []));
+    $hook = !empty($edit['hook']['enabled']) && trim((string) ($edit['hook']['text'] ?? '')) !== '' ? ['hook'] : [];
+    $all = array_merge($media, $texts, $hook, ['sub']);
+    $out = [];
+    foreach (edit_layer_order($edit) as $k) {
+        if ($k === 'media') {
+            array_push($out, ...array_reverse($media));
+        } elseif ($k === 'text') {
+            array_push($out, ...array_reverse($texts), ...$hook);
+        } else {
+            $out[] = $k;
+        }
+    }
+    $out = array_values(array_unique(array_filter($out, fn($k) => in_array($k, $all, true))));
+    $type = fn($k) => $k === 'sub' ? 's' : ($k === 'hook' ? 't' : $k[0]);
+    foreach ($all as $k) {
+        if (in_array($k, $out, true)) {
+            continue;
+        }
+        $at = null;
+        foreach ($out as $i => $x) {
+            if ($type($x) === $type($k)) { $at = $i; break; }
+        }
+        if ($at === null) {
+            if ($type($k) === 't') {
+                $at = 0;
+            } elseif ($k === 'sub') {
+                $at = 0;
+                foreach ($out as $i => $x) {
+                    if ($type($x) === 't') { $at = $i + 1; }
+                }
+            } else {
+                $at = count($out);
+            }
+        }
+        array_splice($out, $at, 0, [$k]);
+    }
+    return $out;
+}
+
+/**
+ * Urutan tumpuk dikelompokkan per jenis yang berurutan, PALING BAWAH DULU (urutan render):
+ * ['k' => 'media', 'ids' => [...]] / ['k' => 'text', 'n' => indeks, 'ids' => [...], 'hook' => bool] / ['k' => 'sub'].
+ * Teks dalam satu kelompok memakai satu file ASS ('text' . n), lihat edit_text_ass().
+ */
+function edit_layer_runs(array $edit): array
+{
+    $runs = [];
+    $n = 0;
+    foreach (array_reverse(edit_layer_keys($edit)) as $k) {
+        $kind = $k === 'sub' ? 'sub' : ($k[0] === 'm' ? 'media' : 'text');
+        $last = count($runs) - 1;
+        if ($kind !== 'sub' && $last >= 0 && $runs[$last]['k'] === $kind) {
+            $i = $last;
+        } else {
+            $runs[] = ['k' => $kind, 'ids' => [], 'hook' => false] + ($kind === 'text' ? ['n' => $n++] : []);
+            $i = count($runs) - 1;
+        }
+        if ($k === 'hook') {
+            $runs[$i]['hook'] = true;
+        } elseif ($kind !== 'sub') {
+            $runs[$i]['ids'][] = substr($k, 2);
+        }
+    }
+    return $runs;
+}
+
+/**
+ * File ASS teks tambahan & hook per kelompok lapisan: ['text0' => path, 'text1' => path, ...].
+ * $texts = edit_texts_relative(); $prefix = path tanpa akhiran (mis. TMP_DIR/<id>/text).
+ */
+function edit_text_ass(array $edit, array $texts, string $layout, float $dur, string $prefix): array
+{
+    $out = [];
+    $byId = array_column($texts, null, 'id');
+    $hookOn = !empty($edit['hook']['enabled']) && trim((string) ($edit['hook']['text'] ?? '')) !== '';
+    foreach (edit_layer_runs($edit) as $r) {
+        if ($r['k'] !== 'text') {
+            continue;
+        }
+        $list = array_values(array_filter(array_map(fn($id) => $byId[$id] ?? null, $r['ids'])));
+        $hook = $r['hook'] && $hookOn ? $edit['hook'] : ['enabled' => false] + ($edit['hook'] ?? []);
+        if (!$list && empty($hook['enabled'])) {
+            continue;
+        }
+        $file = $prefix . $r['n'] . '.ass';
+        file_put_contents($file, build_ass_lines([], $edit['style'], $layout, $hook, $dur, $list));
+        $out['text' . $r['n']] = $file;
+    }
+    return $out;
+}
+
+/**
+ * Tumpuk semua lapisan (media & grafik, teks, subtitle) sesuai urutan per elemen dari editor di atas [$in] -> [$out] (yuv420p),
+ * lalu efek overlay cahaya & transisi di paling atas. $ass = ['sub' => file ASS subtitle, 'text<n>' => file ASS kelompok teks]
+ * (kunci lama 'text' = semua teks dalam satu file); $k = faktor skala layar.
  */
 function layers_chain(array $edit, string $in, string $out, array $ass, float $k = 1.0): string
 {
     $parts = [];
     $cur = $in;
-    foreach (array_reverse(edit_layer_order($edit)) as $n => $layer) {
-        if ($layer === 'media') {
-            $g = media_graph($edit, $cur, "lm$n", $k);
+    $runs = edit_layer_runs($edit);
+    $textRuns = count(array_filter($runs, fn($r) => $r['k'] === 'text'));
+    $legacyText = false;
+    foreach ($runs as $n => $r) {
+        if ($r['k'] === 'media') {
+            $byId = array_column(array_values($edit['media'] ?? []), null, 'id');
+            $sub = array_values(array_filter(array_map(fn($id) => $byId[$id] ?? null, $r['ids'])));
+            $g = media_graph(['media' => $sub] + $edit, $cur, "lm$n", $k, "r{$n}_");
             if ($g !== '') {
                 $parts[] = $g;
                 $cur = "lm$n";
             }
-        } elseif (!empty($ass[$layer])) {
-            $parts[] = "[$cur]ass=filename={$ass[$layer]}:fontsdir=" . SUB_FONTS_DIR . "[la$n]";
+            continue;
+        }
+        $file = $r['k'] === 'sub' ? ($ass['sub'] ?? null) : ($ass['text' . $r['n']] ?? null);
+        // Pemanggil lama: satu file 'text' untuk semua teks, dipasang di kelompok teks teratas
+        if ($r['k'] === 'text' && !$file && !empty($ass['text']) && !$legacyText && $r['n'] === $textRuns - 1) {
+            $file = $ass['text'];
+            $legacyText = true;
+        }
+        if ($file) {
+            $parts[] = "[$cur]ass=filename=$file:fontsdir=" . SUB_FONTS_DIR . "[la$n]";
             $cur = "la$n";
         }
+    }
+    // Efek overlay (light leak, flash, sweep, flare, fade hitam): selalu paling atas
+    $top = overlay_graph($edit, $cur, 'ltop', false, 'top');
+    if ($top !== '') {
+        if (abs($k - 1) > 1e-6) {
+            $W = (int) round(1080 * $k / 2) * 2;
+            $H = (int) round(1920 * $k / 2) * 2;
+            $top = str_replace(['s=1080x1920', 'scale=1080:1920'], ["s={$W}x{$H}", "scale=$W:$H"], $top);
+        }
+        $parts[] = $top;
+        $cur = 'ltop';
     }
     $parts[] = "[$cur]format=yuv420p[$out]";
     return implode(";\n", $parts);
