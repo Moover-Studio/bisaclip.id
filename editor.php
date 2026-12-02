@@ -1817,7 +1817,8 @@ function pickFont(tg, k) {
     if (!m?.gfx) return;
     m.gfx.tf = k;
     const ws = k ? FONTS.find(f => f.k === k)?.w || [] : [400, 500, 600, 700, 800, 900];
-    if (m.gfx.tw && !ws.includes(+m.gfx.tw)) m.gfx.tw = '';
+    // Font baru tanpa ketebalan ini: pakai ketebalan terdekat yang tersedia (bukan kembali ke bawaan)
+    if (m.gfx.tw && !ws.includes(+m.gfx.tw)) m.gfx.tw = ws.length ? String(ws.reduce((a, w) => Math.abs(w - +m.gfx.tw) < Math.abs(a - +m.gfx.tw) ? w : a)) : '';
     fpkOpen = null;
     changed(); renderProps(); scheduleGfx(m, true);
     if (!m.ref) syncGfxOthers(m);
@@ -2203,7 +2204,7 @@ function migrateHook() {
   const m = { id: Math.random().toString(36).slice(2, 10), file: '', name: 'Grafik ' + GFX.hook.name, s: round3(t0),
     e: round3(Math.min(t1, t0 + Math.min(H.duration || 3.5, Math.max(0.5, t1 - t0 - 0.1)))), x: H.x ?? 0.5, y: 0.17, w: 0.87,
     ...(hf ? { ref: hf.id, s: 0, e: round3(hf.dur) } : {}),
-    gfx: { type: 'hook', label: '', text: String(H.text).trim(), c1: '#FFFFFF', c2: (H.bg || '#FFFFFF').toUpperCase(), c3: (H.color || '#111111').toUpperCase() },
+    gfx: { type: 'hook', label: '', text: String(H.text).trim(), tw: '700', c1: '#FFFFFF', c2: (H.bg || '#FFFFFF').toUpperCase(), c3: (H.color || '#111111').toUpperCase() },
     anim: { ...GFX_ANIM }, _fromHook: true };
   E.media.push(m);
   H.enabled = false;
@@ -2314,7 +2315,7 @@ function addGraphic(type) {
   }
   const pre = GFX[type];
   const m = { id: Math.random().toString(36).slice(2, 10), file: '', name: 'Grafik ' + pre.name, s: 0, e: 0, x: 0.5, y: 0.3, w: 0.84,
-    gfx: { type, label: pre.label, text: clipHookText().slice(0, 200) || pre.text, c1: pre.c1, c2: pre.c2, c3: pre.c3, ...(pre.c4 ? { c4: pre.c4, c5: pre.c5 } : {}) },
+    gfx: { type, label: pre.label, text: clipHookText().slice(0, 200) || pre.text, tw: '700', c1: pre.c1, c2: pre.c2, c3: pre.c3, ...(pre.c4 ? { c4: pre.c4, c5: pre.c5 } : {}) },
     anim: { ...GFX_ANIM } };
   gfxGeom(m, type);
   E.media.push(m);
