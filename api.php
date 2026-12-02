@@ -1166,7 +1166,7 @@ switch ($action) {
         }
         // Mode timestamp: user menentukan sendiri potongan clip (detik), AI hanya menulis judul/hook/caption
         $manual = [];
-        foreach (array_slice((array) ($in['manual_clips'] ?? []), 0, 21) as $i => $m) {
+        foreach (array_slice((array) ($in['manual_clips'] ?? []), 0, 76) as $i => $m) {
             $ms = round((float) ($m['start'] ?? -1), 2);
             $me = round((float) ($m['end'] ?? -1), 2);
             $no = 'Clip ' . ($i + 1);
@@ -1178,8 +1178,8 @@ switch ($action) {
             }
             $manual[] = ['start' => $ms, 'end' => $me, 'note' => mb_substr(trim((string) ($m['note'] ?? '')), 0, 200)];
         }
-        if (count($manual) > 20) {
-            respond(['error' => 'Maksimal 20 clip per video.'], 400);
+        if (count($manual) > 75) {
+            respond(['error' => 'Maksimal 75 clip per video.'], 400);
         }
         if ($manual) {
             [$clipMin, $clipMax, $maxClips, $concepts, $brand] = [CLIP_MIN_SEC, CLIP_MAX_SEC, count($manual), [], null];
@@ -2781,6 +2781,71 @@ switch ($action) {
             }
             array_unshift($list, ['id' => bin2hex(random_bytes(5)), 'name' => $name, 'edit' => $edit, 'created_at' => time(), 'updated_at' => time()]);
         }
+        write_presets($list);
+        respond(['presets' => $list]);
+
+    /* ---------- Logo preset (halaman Brand kit preset): diunggah per preset, diaktifkan per clip di editor ---------- */
+    case 'preset_logo_add':
+        // multipart: id (preset) + file (PNG / JPG / WEBP). Posisi bawaan: pojok kanan atas, lebar 22% layar
+        $id = preg_replace('/[^a-z0-9]/', '', (string) ($_POST['id'] ?? ''));
+        $list = read_presets();
+        $k = array_search($id, array_column($list, 'id'), true);
+        if ($k === false) {
+            respond(['error' => 'Preset tidak ditemukan.'], 404);
+        }
+        if (count($list[$k]['logos'] ?? []) >= 8) {
+            respond(['error' => 'Maksimal 8 logo per preset.'], 400);
+        }
+        [$file, $w, $h] = save_image_upload();
+        $nm = trim(mb_substr(preg_replace('/\.\w+$/', '', basename((string) ($_FILES['file']['name'] ?? 'Logo'))), 0, 40)) ?: 'Logo';
+        $list[$k]['logos'][] = ['id' => bin2hex(random_bytes(4)), 'file' => $file, 'name' => $nm, 'ar' => $h ? round($w / $h, 4) : 1,
+            'pos' => 'tr', 'w' => 0.22, 'opacity' => 100];
+        $list[$k]['updated_at'] = time();
+        write_presets($list);
+        respond(['presets' => $list]);
+
+    case 'preset_logo_update':
+        // pos: tl/tc/tr/bl/bc/br · w: lebar (pecahan layar) · opacity · name
+        $in = input();
+        $list = read_presets();
+        foreach ($list as &$p) {
+            if ($p['id'] !== ($in['id'] ?? '')) {
+                continue;
+            }
+            foreach ($p['logos'] ?? [] as &$l) {
+                if ($l['id'] !== ($in['logo'] ?? '')) {
+                    continue;
+                }
+                if (in_array($in['pos'] ?? '', ['tl', 'tc', 'tr', 'bl', 'bc', 'br'], true)) {
+                    $l['pos'] = $in['pos'];
+                }
+                if (isset($in['w'])) {
+                    $l['w'] = round(max(0.05, min(0.9, (float) $in['w'])), 3);
+                }
+                if (isset($in['opacity'])) {
+                    $l['opacity'] = (int) max(10, min(100, (int) $in['opacity']));
+                }
+                if (isset($in['name'])) {
+                    $l['name'] = trim(mb_substr((string) $in['name'], 0, 40)) ?: $l['name'];
+                }
+            }
+            unset($l);
+            $p['updated_at'] = time();
+        }
+        unset($p);
+        write_presets($list);
+        respond(['presets' => $list]);
+
+    case 'preset_logo_delete':
+        $in = input();
+        $list = read_presets();
+        foreach ($list as &$p) {
+            if ($p['id'] === ($in['id'] ?? '')) {
+                $p['logos'] = array_values(array_filter($p['logos'] ?? [], fn($l) => $l['id'] !== ($in['logo'] ?? '')));
+                $p['updated_at'] = time();
+            }
+        }
+        unset($p);
         write_presets($list);
         respond(['presets' => $list]);
 

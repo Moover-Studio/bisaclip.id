@@ -493,7 +493,7 @@ ensure_dirs();
   </div>
   <div class="cta-row">
   <a class="camp-cta" href="brandkit.php"><span class="ic"><?= icon('gfx') ?></span>
-    <span><b>Brand kit tim</b><small>Logo & template headline tim</small></span>
+    <span><b>Brand kit preset</b><small>Preset editor & logo brand</small></span>
     <?= icon('arrow-right') ?></a>
   <a class="camp-cta" href="modal.php"><span class="ic"><?= icon('chart') ?></span>
     <span><b>Modal & produksi</b><small>Clip per hari, modal per clip & kirim ke Drive</small></span>
@@ -951,7 +951,7 @@ function renderModal() {
 }
 
 /* ---------- Clip dari timestamp: potongan ditentukan user, AI hanya menulis judul/hook/caption ---------- */
-const TS_MAX = 20;
+const TS_MAX = 75;
 const tsCfg = { on: store.get('clip-ts') === '1', rows: [] };
 // "1:02:30", "02:15", "2.15" (titik sebagai pemisah menit), atau detik saja "135"
 function tsParse(v) {
@@ -966,6 +966,8 @@ const tsFmt = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math
 function tsCheck(r) {
   const a = tsParse(r.s), b = tsParse(r.e), dur = video?.duration || 0;
   if (r.s.trim() === '' && r.e.trim() === '') return { ok: false, msg: 'Isi menit awal & akhir', empty: true };
+  // Baru satu kolom yang diisi: belum dianggap salah
+  if (r.s.trim() === '' || r.e.trim() === '') return { ok: false, msg: r.s.trim() === '' ? 'Isi waktu awal' : 'Isi waktu akhir', pending: true };
   if (isNaN(a)) return { ok: false, msg: 'Format waktu awal salah (contoh 02:15)' };
   if (isNaN(b)) return { ok: false, msg: 'Format waktu akhir salah (contoh 03:40)' };
   if (b <= a) return { ok: false, msg: 'Waktu akhir harus setelah waktu awal' };
@@ -997,6 +999,9 @@ function renderTs() {
   tsValidate();
 }
 // Cek tiap baris tanpa render ulang (fokus & kursor di input tetap)
+// Baris yang kolom waktunya sudah ditinggalkan (blur) setelah diisi
+const tsDone = new WeakSet();
+let tsForce = false;   // setelah klik Mulai dengan isian belum benar: semua baris bermasalah ditandai
 function tsValidate() {
   if (!tsCfg.on) return;
   let ok = 0, total = 0, bad = 0;
@@ -1004,9 +1009,10 @@ function tsValidate() {
     const c = tsCheck(r), row = $('ts-rows').querySelector(`[data-ts="${i}"]`);
     if (c.ok) { ok++; total += c.b - c.a; } else bad++;
     if (!row) return;
-    // Baris yang belum disentuh tidak langsung ditandai merah
-    row.classList.toggle('bad', !c.ok && !c.empty);
-    row.querySelector('.msg').textContent = c.msg;
+    // Merah hanya setelah kolom waktu baris ini selesai diisi (ditinggalkan), bukan selagi mengetik / baru ditambah
+    const show = c.ok || (!c.empty && (tsForce || (!c.pending && tsDone.has(r))));
+    row.classList.toggle('bad', !c.ok && show);
+    row.querySelector('.msg').textContent = show ? c.msg : '';
   });
   $('estimate').innerHTML = `<div class="big"><em>${ok} clip</em> dari timestamp${total ? ` · total ${tsFmt(total)}` : ''}</div>`;
   $('m-start').disabled = !ok || bad > 0;
@@ -1020,8 +1026,30 @@ $('ts-on').onclick = () => {
 $('ts-rows').addEventListener('input', e => {
   const row = e.target.closest('[data-ts]'), k = e.target.dataset.k;
   if (!row || !k) return;
-  tsCfg.rows[+row.dataset.ts][k] = e.target.value;
+  // Kolom waktu: cukup ketik angkanya, titik dua dipasang otomatis (215 → 2:15, 0215 → 02:15, 13045 → 1:30:45)
+  const el = e.target;
+  if ((k === "s" || k === "e") && /^[\d:]*$/.test(el.value)) {
+    const pos = el.selectionStart ?? el.value.length, atEnd = pos === el.value.length;
+    const before = el.value.slice(0, pos).replace(/\D/g, "").length;
+    const d = el.value.replace(/\D/g, "").slice(0, 6);
+    const v = d.length <= 2 ? d : d.length <= 4 ? `${d.slice(0, -2)}:${d.slice(-2)}` : `${d.slice(0, -4)}:${d.slice(-4, -2)}:${d.slice(-2)}`;
+    if (v !== el.value) {
+      el.value = v;
+      // Kursor tetap setelah angka yang sama
+      let p = v.length;
+      if (!atEnd) { let n = 0; p = 0; while (p < v.length && n < before) { if (/\d/.test(v[p])) n++; p++; } }
+      el.setSelectionRange(p, p);
+    }
+  }
+  tsCfg.rows[+row.dataset.ts][k] = el.value;
+  if (k === 's' || k === 'e') tsDone.delete(tsCfg.rows[+row.dataset.ts]);
   tsValidate();
+});
+$('ts-rows').addEventListener('focusout', e => {
+  const row = e.target.closest('[data-ts]'), k = e.target.dataset.k;
+  if (!row || (k !== 's' && k !== 'e')) return;
+  const r = tsCfg.rows[+row.dataset.ts];
+  if (r && r.s.trim() && r.e.trim()) { tsDone.add(r); tsValidate(); }
 });
 $('ts-rows').addEventListener('click', e => {
   const b = e.target.closest('[data-ts-del]');
@@ -1262,7 +1290,7 @@ $('br-save').onclick = async () => {
 
 $('m-start').onclick = async () => {
   const manual = tsCfg.on ? tsCfg.rows.map(r => ({ ...tsCheck(r), note: r.note.trim() })) : [];
-  if (tsCfg.on && (!manual.length || manual.some(c => !c.ok))) { toast('Periksa lagi timestamp clip yang ditandai merah.'); return tsValidate(); }
+  if (tsCfg.on && (!manual.length || manual.some(c => !c.ok))) { tsForce = true; toast('Periksa lagi timestamp clip yang ditandai merah.'); return tsValidate(); }
   if (!tsCfg.on && brandCfg.enabled && !brandCfg.name.trim()) { toast('Isi nama brand, atau matikan clip campaign brand.'); return $('br-name').focus(); }
   $('m-start').disabled = true;
   try {
