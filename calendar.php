@@ -332,7 +332,7 @@ function render() {
   $('stats').innerHTML = `<span class="pill ok">${clips.length} clip diupload</span><span class="pill">${days} hari aktif</span>
     ${clips.length ? `<span class="pill">rata-rata ${(clips.length / days).toFixed(1).replace('.', ',')} clip/hari aktif</span>` : ''}
     <span class="pill">${data.total} clip sepanjang waktu</span>
-    ${data.repliz ? `<span class="pill" title="Jadwal posting di Repliz bulan ini (dari BisaClip & dasbor Repliz)">${ic('calendar')} ${(data.posts || []).filter(p => p.date.startsWith(month) && p.status !== 'error').length} posting Repliz</span>` : ''}`;
+    ${data.repliz ? `<span class="pill" title="Semua posting di akun Repliz bulan ini — dari laptop ini, anggota tim lain, dan dasbor Repliz">${ic('calendar')} ${(data.posts || []).filter(p => p.date.startsWith(month) && p.status !== 'error').length} posting Repliz</span>` : ''}`;
 
   // 6 baris x 7 hari, dimulai Senin sebelum/tanggal 1
   const first = parse(month), start = new Date(first);
@@ -460,7 +460,7 @@ function openDayPosts(date) {
   const ok = groups.filter(g => g.list.some(p => p.status !== 'error')), fail = groups.length - ok.length;
   const card = ({ p, list }) => {
     const img = p.aid ? `<img src="${thumb({ analysis_id: p.aid, start: p.start, end: p.end })}" alt="" loading="lazy">`
-      : p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div class="none">Posting dari dasbor Repliz<br>(tanpa pratinjau)</div>';
+      : p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<div class="none">Posting tim / Repliz<br>(tanpa pratinjau)</div>';
     // Sumber video pratinjau: file clip lokal, atau media yang tersimpan di Repliz
     const src = p.file ? `downloads/${encodeURIComponent(p.file)}?v=${p.job}` : p.media || '';
     const errOnly = list.every(x => x.status === 'error');
@@ -471,7 +471,7 @@ function openDayPosts(date) {
       <div class="pm-bd"><div class="pm-t" title="${esc(p.title)}">${esc(p.title)}</div>
         ${cap ? `<div class="pm-c" title="${esc(cap)}">${esc(cap)}</div>` : ''}
         ${list.map(x => `<div class="pm-acc" ${x.error ? `title="${esc(x.error)}"` : ''}>${pfIcon(x.platform)}<span>${esc(x.account)}</span><em class="ps ${x.status}">${RPZ_ST[x.status] || x.status}</em></div>`).join('')}
-        ${p.pid ? `<a class="btn sm ghost" href="studio.php?id=${esc(p.pid)}">Buka di Clip Studio</a>` : ''}</div></div>`;
+        ${p.pid ? `<a class="btn sm ghost" href="studio.php?id=${esc(p.pid)}">Buka di Clip Studio</a>` : p.url ? `<a class="btn sm ghost" href="${esc(p.url)}" target="_blank" rel="noopener">Lihat posting</a>` : ''}</div></div>`;
   };
   const m = document.createElement('div');
   m.className = 'np-modal';
@@ -501,11 +501,11 @@ const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m;
 function postsHtml() {
   const all = postsOn(sel), ok = all.filter(p => p.status !== 'error'), fail = all.length - ok.length;
   const row = p => {
-    const tag = p.pid ? `a class="post ${p.status}" href="studio.php?id=${esc(p.pid)}" title="Buka di Clip Studio"` : `div class="post ${p.status}" title="Dibuat di dasbor Repliz"`;
+    const tag = p.pid ? `a class="post ${p.status}" href="studio.php?id=${esc(p.pid)}" title="Buka di Clip Studio"` : p.url ? `a class="post ${p.status}" href="${esc(p.url)}" target="_blank" rel="noopener" title="Lihat posting"` : `div class="post ${p.status}" title="Dijadwalkan anggota tim lain atau dari dasbor Repliz"`;
     return `<${tag}><span class="tm">${p.time.replace(':', '.')}</span>
       <div style="min-width:0"><div class="tt">${esc(p.title)}</div>
-        <div class="ac">${pfIcon(p.platform)}${esc(RPZ_PF[p.platform] || 'Repliz')} · ${esc(p.account)}${p.source === 'repliz' ? ' · dasbor Repliz' : ''}</div></div>
-      <span class="ps ${p.status}" ${p.error ? `title="${esc(p.error)}"` : ''}>${RPZ_ST[p.status] || p.status}</span></${p.pid ? 'a' : 'div'}>`;
+        <div class="ac">${pfIcon(p.platform)}${esc(RPZ_PF[p.platform] || 'Repliz')} · ${esc(p.account)}${p.source === 'repliz' ? ' · tim' : ''}</div></div>
+      <span class="ps ${p.status}" ${p.error ? `title="${esc(p.error)}"` : ''}>${RPZ_ST[p.status] || p.status}</span></${p.pid || p.url ? 'a' : 'div'}>`;
   };
   if (!all.length) return `<div class="posts"><div class="muted small">Belum ada posting terjadwal. Jadwalkan dari Clip Studio → Jadwalkan.</div></div>`;
   return `<div class="posts">${ok.map(row).join('') || '<div class="muted small">Tidak ada posting aktif.</div>'}

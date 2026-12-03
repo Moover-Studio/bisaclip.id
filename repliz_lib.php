@@ -579,15 +579,7 @@ function repliz_taken(bool $fresh = false): array
     if ($fresh || !is_array($c) || ($c['at'] ?? 0) < time() - 60) {
         $remote = [];
         try {
-            foreach (['pending', 'process'] as $st) {
-                [$code, $d] = repliz_http('GET', "/public/schedule?page=1&limit=100&status=$st", null, 8);
-                foreach ((array) ($code === 200 ? $d['docs'] ?? [] : []) as $s) {
-                    if (($ts = strtotime((string) ($s['scheduleAt'] ?? ''))) && !empty($s['accountId'])) {
-                        $remote[] = [$ts, (string) $s['accountId'], (string) ($s['_id'] ?? $s['id'] ?? ''), $st, mb_substr((string) (($s['title'] ?? '') ?: ($s['description'] ?? '')), 0, 400),
-                            (string) ($s['medias'][0]['thumbnail'] ?? ''), (string) ($s['medias'][0]['url'] ?? '')];
-                    }
-                }
-            }
+            $remote = array_merge(repliz_schedule_list('pending', 20), repliz_schedule_list('process', 5));
             repliz_write_json($cacheF, ['at' => time(), 'list' => $remote]);
         } catch (Throwable) {
             $remote = (array) ($c['list'] ?? []);
@@ -601,6 +593,53 @@ function repliz_taken(bool $fresh = false): array
         $taken[(int) $ts][] = $acc;
     }
     return array_map(fn($l) => array_values(array_unique($l)), $taken);
+}
+
+/**
+ * Semua jadwal di akun Repliz dengan status $st (semua halaman, maks. $maxPages x 100) — termasuk yang dibuat anggota tim lain
+ * dari laptop mereka atau dari dasbor Repliz. Baris: [ts, id akun, id jadwal, status, teks, thumbnail, media, url posting, nama akun, platform].
+ */
+function repliz_schedule_list(string $st, int $maxPages = 10): array
+{
+    $out = [];
+    for ($page = 1; $page <= $maxPages; $page++) {
+        [$code, $d] = repliz_http('GET', "/public/schedule?page=$page&limit=100&status=$st", null, 12);
+        if ($code !== 200) {
+            if ($page === 1) {
+                throw new RuntimeException("Repliz HTTP $code");
+            }
+            break;
+        }
+        foreach ((array) ($d['docs'] ?? []) as $s) {
+            if (($ts = strtotime((string) ($s['scheduleAt'] ?? ''))) && !empty($s['accountId'])) {
+                $out[] = [$ts, (string) $s['accountId'], (string) ($s['_id'] ?? $s['id'] ?? ''), (string) ($s['status'] ?? $st),
+                    mb_substr((string) (($s['title'] ?? '') ?: ($s['description'] ?? '')), 0, 400),
+                    (string) ($s['medias'][0]['thumbnail'] ?? ''), (string) ($s['medias'][0]['url'] ?? ''),
+                    (string) ($s['meta']['url'] ?? ''), (string) ($s['account']['name'] ?? $s['account']['username'] ?? ''), (string) ($s['account']['type'] ?? '')];
+            }
+        }
+        if (empty($d['hasNextPage'])) {
+            break;
+        }
+    }
+    return $out;
+}
+
+/** Jadwal Repliz yang sudah tayang / gagal (untuk Kalender), di-cache 5 menit. */
+function repliz_schedule_done(): array
+{
+    $f = REPLIZ_DIR . '/remote_done.json';
+    $c = json_decode((string) @file_get_contents($f), true);
+    if (is_array($c) && ($c['at'] ?? 0) >= time() - 300) {
+        return (array) $c['list'];
+    }
+    try {
+        $list = array_merge(repliz_schedule_list('success', 10), repliz_schedule_list('error', 5));
+        repliz_write_json($f, ['at' => time(), 'list' => $list]);
+        return $list;
+    } catch (Throwable) {
+        return (array) ($c['list'] ?? []);
+    }
 }
 
 /** Kalender pilihan jadwal: $days hari mulai hari ini, tiap hari berisi slot jam upload (timestamp, jam, nama slot). */
@@ -662,8 +701,13 @@ function repliz_calendar_posts(string $from, string $to, callable $readProject):
     }
     repliz_taken();   // menyegarkan cache jadwal Repliz (maks. sekali per menit)
     $c = json_decode((string) @file_get_contents(REPLIZ_DIR . '/remote_taken.json'), true);
-    foreach ((array) ($c['list'] ?? []) as $r) {
-        [$ts, $acc, $sid, $st, $txt, $thumb, $media] = $r + [0, '', '', 'pending', '', '', ''];
+    $seen = [];
+    foreach (array_merge((array) ($c['list'] ?? []), repliz_schedule_done()) as $r) {
+        [$ts, $acc, $sid, $st, $txt, $thumb, $media, $purl, $aname, $atype] = $r + [0, '', '', 'pending', '', '', '', '', '', ''];
+        if (isset($seen[$sid])) {
+            continue;
+        }
+        $seen[$sid] = true;
         if (!$sid || isset($ours[$sid])) {
             continue;
         }
@@ -673,9 +717,10 @@ function repliz_calendar_posts(string $from, string $to, callable $readProject):
         }
         $a = $accs[$acc] ?? null;
         $out[] = ['id' => 'r' . $sid, 'at' => (int) $ts, 'date' => $d->format('Y-m-d'), 'time' => $d->format('H:i'),
-            'status' => $st === 'process' ? 'process' : 'scheduled', 'error' => null, 'url' => null,
-            'platform' => (string) ($a['type'] ?? ''), 'account' => (string) ($a['name'] ?? $a['username'] ?? 'Akun Repliz'),
-            'title' => strtok($txt, "\n") ?: 'Posting dari dasbor Repliz', 'pid' => '', 'aid' => '', 'start' => 0, 'end' => 0, 'source' => 'repliz',
+            'status' => ['process' => 'process', 'success' => 'posted', 'error' => 'error'][$st] ?? 'scheduled',
+            'error' => $st === 'error' ? 'Gagal diposting oleh Repliz' : null, 'url' => preg_match('#^https://#', $purl) ? $purl : null,
+            'platform' => (string) ($a['type'] ?? $atype), 'account' => (string) ($a['name'] ?? $a['username'] ?? ($aname ?: 'Akun Repliz')),
+            'title' => strtok($txt, "\n") ?: 'Posting Repliz', 'pid' => '', 'aid' => '', 'start' => 0, 'end' => 0, 'source' => 'repliz',
             'job' => '', 'file' => '', 'caption' => trim((string) preg_replace('/^[^\n]*\n?/', '', $txt, 1)),
             'thumb' => preg_match('#^https://#', $thumb) ? $thumb : '', 'media' => preg_match('#^https://#', $media) ? $media : ''];
     }
