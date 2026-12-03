@@ -889,7 +889,7 @@ function run_analysis(string $id, array $job, string $tmpDir, string $cancelFlag
     if ($moreOf) {
         // Buang yang masih tumpang tindih (>15%) dengan clip lama, lalu tambahkan ke analisa awal.
         // Clip baru dimasukkan ke proyek oleh api.php (aksi studio) memakai indeks new_scenes.
-        $kept = array_values(array_filter($kept, function ($c) use ($taken) {
+        $kept = $manual ? $kept : array_values(array_filter($kept, function ($c) use ($taken) {
             foreach ($taken as $t) {
                 if (min($c['end'], $t['end']) - max($c['start'], $t['start']) > 0.15 * ($c['end'] - $c['start'])) {
                     return false;

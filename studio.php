@@ -378,6 +378,41 @@ if (!valid_job_id($id)) {
   .m-note { margin-top: 18px; padding: 12px 14px; border-radius: 12px; font-size: 12px; line-height: 1.5; color: var(--muted);
     background: rgba(30, 112, 240, .1); border: 1px solid rgba(30, 112, 240, .28); }
   .m-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  /* Tambah clip: pilihan AI / timestamp sendiri */
+  #more-modal .m-card { transition: max-width .15s; }
+  #more-modal .m-card.ts-mode { max-width: 600px; }
+  .more-mode { display: grid; grid-template-columns: 1fr 1fr; width: 100%; margin-bottom: 18px; border-radius: 12px; }
+  .more-mode button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 10px; border-radius: 9px; }
+  .more-mode button .i { width: 14px; height: 14px; }
+  .ts-rows { display: grid; gap: 8px; max-height: 46vh; overflow-y: auto; }
+  .ts-row { display: grid; grid-template-columns: 52px 82px 10px 82px minmax(0, 1fr) 30px; align-items: center; gap: 6px; padding: 8px 8px 8px 12px;
+    border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+  .ts-row.bad { border-color: rgba(255, 107, 107, .45); }
+  .ts-row .no { font-size: 12px; font-weight: 700; color: var(--text-2); }
+  .ts-row .sep { text-align: center; color: var(--muted); }
+  .ts-row .input { height: 34px; padding: 0 9px; font-size: 13px; border-radius: 8px; font-variant-numeric: tabular-nums; text-align: center; min-width: 0; }
+  .ts-row .ts-note { text-align: left; }
+  .ts-row .x { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
+  .ts-row .x .i { width: 14px; height: 14px; }
+  .ts-row .msg { grid-column: 2 / -1; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -2px; }
+  .ts-row .msg:empty { display: none; }
+  .ts-row .msg .warn { color: #f5a623; }
+  .ts-row.bad .msg { color: var(--err); }
+  .ts-acts { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+  .ts-paste { margin-top: 10px; }
+  .ts-paste[hidden] { display: none; }
+  .ts-paste textarea { width: 100%; min-height: 96px; padding: 9px 12px; font: inherit; font-size: 13px; line-height: 1.5; resize: vertical; border-radius: 9px; }
+  .ts-pacts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .ts-sum { margin-top: 12px; font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .lnk-btn { display: inline-flex; align-items: center; gap: 4px; font: inherit; font-size: 11.5px; font-weight: 600;
+    border: 0; background: none; color: var(--accent-fg); cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+  .lnk-btn .i { width: 13px; height: 13px; }
+  .lnk-btn:hover { background: var(--accent-soft); }
+  @media (max-width: 560px) {
+    .ts-row { grid-template-columns: 40px minmax(0, 1fr) 10px minmax(0, 1fr) 30px; }
+    .ts-row .ts-note { grid-column: 2 / 5; grid-row: 2; }
+    .ts-row .msg { grid-row: 3; grid-column: 2 / -1; }
+  }
   /* Bersihkan room */
   .cleanc { display: flex; align-items: center; gap: 14px; padding: 14px 16px; margin-bottom: 16px; border-radius: 18px;
     border: 1px solid rgba(31, 157, 92, .35); background: linear-gradient(120deg, rgba(31, 157, 92, .12), transparent 60%), var(--surface); }
@@ -496,6 +531,11 @@ if (!valid_job_id($id)) {
       <div class="grow"><h3 id="more-title">Tambah clip</h3><p id="more-sub"></p></div>
       <button class="btn sm ghost" id="more-close" title="Tutup (Esc)"><?= icon('x') ?></button>
     </div>
+    <div class="seg more-mode" id="more-mode" role="tablist">
+      <button type="button" data-mm="ai" role="tab"><?= icon('sparkles') ?> AI cari momen</button>
+      <button type="button" data-mm="ts" role="tab"><?= icon('scissors') ?> Timestamp sendiri</button>
+    </div>
+    <div id="more-ai">
     <div class="m-label">Jumlah clip tambahan</div>
     <div class="counter">
       <button class="btn" id="more-dec" aria-label="Kurangi">−</button>
@@ -509,6 +549,21 @@ if (!valid_job_id($id)) {
     </div>
     <div class="m-note">AI menganalisa ulang video yang sama dan hanya mengambil momen di luar clip yang sudah ada.
       Clip lama tidak berubah. Kalau momen yang layak tinggal sedikit, hasilnya bisa lebih sedikit dari jumlah yang diminta.</div>
+    </div>
+    <div id="more-ts" hidden>
+      <div class="ts-rows" id="ts-rows"></div>
+      <div class="ts-acts">
+        <button type="button" class="btn sm" id="ts-add"><?= icon('plus') ?> Tambah baris</button>
+        <button type="button" class="lnk-btn" id="ts-paste-open"><?= icon('paste') ?> Tempel daftar timestamp</button>
+      </div>
+      <div class="ts-paste" id="ts-paste-box" hidden>
+        <textarea class="input" id="ts-paste" rows="4" placeholder="Satu clip per baris, mis.&#10;02:15 - 03:40 Cerita awal karier&#10;1:02:30 - 1:04:10 Tips manajemen waktu"></textarea>
+        <div class="ts-pacts"><button type="button" class="btn sm ghost" id="ts-paste-x">Batal</button>
+          <button type="button" class="btn sm primary" id="ts-paste-go">Masukkan ke daftar</button></div>
+      </div>
+      <div class="ts-sum" id="ts-sum"></div>
+      <div class="m-note">Clip dipotong persis di menit yang kamu isi. AI hanya menulis judul, hook, & caption. Clip lama tidak berubah.</div>
+    </div>
     <div class="m-foot">
       <button class="btn ghost" id="more-cancel">Batal</button>
       <button class="btn primary" id="more-start"><?= icon('sparkles') ?> Cari clip tambahan</button>
@@ -652,12 +707,12 @@ function steps() {
   // 1b. Tambah clip (job analyze_more terakhir)
   const M = D.more;
   if (M && ACTIVE.includes(M.status)) {
-    out.push({ key: 'more', title: 'Mencari clip tambahan', state: 'active', progress: M.progress || 0,
-      sub: `${M.stage || 'Menunggu…'} · hingga ${M.max_clips} clip ${M.clip_min}–${M.clip_max} dtk`,
+    out.push({ key: 'more', title: M.manual_clips?.length ? 'Membuat clip dari timestamp' : 'Mencari clip tambahan', state: 'active', progress: M.progress || 0,
+      sub: M.manual_clips?.length ? `${M.stage || 'Menunggu…'} · ${M.manual_clips.length} clip` : `${M.stage || 'Menunggu…'} · hingga ${M.max_clips} clip ${M.clip_min}–${M.clip_max} dtk`,
       act: `<button class="btn sm ghost" data-a="more-cancel">${ic('ban')} Batalkan</button>` });
   } else if (M && M.status === 'done') {
-    out.push({ key: 'more', title: 'Mencari clip tambahan', state: 'done',
-      sub: M.clip_count ? `${M.clip_count} clip baru ditambahkan` : 'AI tidak menemukan momen baru yang layak. Coba durasi lain.' });
+    out.push({ key: 'more', title: M.manual_clips?.length ? 'Membuat clip dari timestamp' : 'Mencari clip tambahan', state: 'done',
+      sub: M.clip_count ? `${M.clip_count} clip baru ditambahkan${M.manual_clips?.length ? ' dari timestamp' : ''}` : 'AI tidak menemukan momen baru yang layak. Coba durasi lain.' });
   } else if (M) {
     out.push({ key: 'more', title: 'Mencari clip tambahan', state: 'error',
       sub: M.status === 'cancelled' ? 'Dibatalkan.' : (M.error || 'Gagal mencari clip tambahan.'),
@@ -1541,8 +1596,146 @@ const moreDurs = () => {
     { min: 30, max: 60, label: 'Umum Reels/TikTok' }, { min: 60, max: 90, label: 'Lebih lengkap' }]
     .filter((d, i, all) => i === 0 || d.min !== all[0].min || d.max !== all[0].max);
 };
+/* Tambah clip dari timestamp (sama dengan "Clip dari timestamp" di beranda) */
+const TS_MAX = 75;
+more.mode = store.get('more-mode') === 'ts' ? 'ts' : 'ai';
+more.rows = [];
+function tsParse(v) {
+  v = String(v || '').trim().replace(/[.,](?=\d{2}(?:\D|$))/g, ':').replace(',', '.');
+  if (!v || !/^\d+(?::\d{1,2}){0,2}(?:\.\d+)?$/.test(v)) return NaN;
+  const p = v.split(':').map(Number);
+  if (p.slice(1).some(x => x >= 60)) return NaN;
+  return p.reduce((a, b) => a * 60 + b, 0);
+}
+const tsFmt = s => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+function tsCheck(r) {
+  const a = tsParse(r.s), b = tsParse(r.e), dur = project?.video?.duration || 0;
+  if (r.s.trim() === '' && r.e.trim() === '') return { ok: false, msg: '', empty: true };
+  if (r.s.trim() === '' || r.e.trim() === '') return { ok: false, msg: r.s.trim() === '' ? 'Isi waktu awal' : 'Isi waktu akhir', pending: true };
+  if (isNaN(a)) return { ok: false, msg: 'Format waktu awal salah (contoh 02:15)' };
+  if (isNaN(b)) return { ok: false, msg: 'Format waktu akhir salah (contoh 03:40)' };
+  if (b <= a) return { ok: false, msg: 'Waktu akhir harus setelah waktu awal' };
+  if (dur && a >= dur) return { ok: false, msg: `Melebihi durasi video (${tsFmt(dur)})` };
+  if (dur && b > dur + 1) return { ok: false, msg: `Waktu akhir melebihi durasi video (${tsFmt(dur)})` };
+  if (b - a < 3) return { ok: false, msg: 'Minimal 3 detik' };
+  if (b - a > 180) return { ok: false, msg: `Durasi ${tsFmt(b - a)}, maksimal 3 menit per clip` };
+  // Bertumpuk dengan clip yang sudah ada di room: boleh, cukup diberi tahu
+  const hit = project.items.findIndex(it => Math.min(b, it.end) - Math.max(a, it.start) > 0.5 * (b - a));
+  return { ok: true, a, b: dur ? Math.min(b, dur) : b, msg: `Durasi ${tsFmt(b - a)}`, warn: hit >= 0 ? `mirip clip #${hit + 1} yang sudah ada` : '' };
+}
+const tsDone = new WeakSet();
+let tsForce = false;
+function renderTs() {
+  if (!more.rows.length) more.rows.push({ s: '', e: '', note: '' });
+  setHTML($('ts-rows'), more.rows.map((r, i) => `<div class="ts-row" data-ts="${i}">
+      <span class="no">Clip ${i + 1}</span>
+      <input class="input" data-k="s" value="${esc(r.s)}" placeholder="00:00" inputmode="numeric" aria-label="Clip ${i + 1} mulai">
+      <span class="sep">–</span>
+      <input class="input" data-k="e" value="${esc(r.e)}" placeholder="00:00" inputmode="numeric" aria-label="Clip ${i + 1} selesai">
+      <input class="input ts-note" data-k="note" value="${esc(r.note)}" maxlength="200" placeholder="Topik / catatan (opsional)" aria-label="Clip ${i + 1} catatan">
+      <button type="button" class="btn sm ghost danger x" data-ts-del="${i}" title="Hapus baris" aria-label="Hapus clip ${i + 1}" ${more.rows.length < 2 ? 'disabled' : ''}>${ic('x')}</button>
+      <span class="msg"></span></div>`).join(''));
+  $('ts-add').disabled = more.rows.length >= TS_MAX;
+  tsValidate();
+}
+function tsValidate() {
+  let ok = 0, total = 0, bad = 0;
+  more.rows.forEach((r, i) => {
+    const c = tsCheck(r), row = $('ts-rows').querySelector(`[data-ts="${i}"]`);
+    if (c.ok) { ok++; total += c.b - c.a; } else if (!c.empty || more.rows.length === 1) bad++;
+    if (!row) return;
+    const show = c.ok || (!c.empty && (tsForce || (!c.pending && tsDone.has(r))));
+    row.classList.toggle('bad', !c.ok && show);
+    row.querySelector('.msg').innerHTML = show ? esc(c.msg) + (c.warn ? ` · <span class="warn">${esc(c.warn)}</span>` : '') : '';
+  });
+  $('ts-sum').textContent = ok ? `${ok} clip baru dari timestamp · total ${tsFmt(total)}` : '';
+  if (more.mode === 'ts') $('more-start').disabled = !ok || bad > 0;
+}
+$('ts-rows').addEventListener('input', e => {
+  const row = e.target.closest('[data-ts]'), k = e.target.dataset.k, el = e.target;
+  if (!row || !k) return;
+  // Titik dua dipasang otomatis (215 → 2:15, 13045 → 1:30:45)
+  if ((k === 's' || k === 'e') && /^[\d:]*$/.test(el.value)) {
+    const pos = el.selectionStart ?? el.value.length, atEnd = pos === el.value.length;
+    const before = el.value.slice(0, pos).replace(/\D/g, '').length;
+    const d = el.value.replace(/\D/g, '').slice(0, 6);
+    const v = d.length <= 2 ? d : d.length <= 4 ? `${d.slice(0, -2)}:${d.slice(-2)}` : `${d.slice(0, -4)}:${d.slice(-4, -2)}:${d.slice(-2)}`;
+    if (v !== el.value) {
+      el.value = v;
+      let p = v.length;
+      if (!atEnd) { let n = 0; p = 0; while (p < v.length && n < before) { if (/\d/.test(v[p])) n++; p++; } }
+      el.setSelectionRange(p, p);
+    }
+  }
+  more.rows[+row.dataset.ts][k] = el.value;
+  if (k === 's' || k === 'e') tsDone.delete(more.rows[+row.dataset.ts]);
+  tsValidate();
+});
+$('ts-rows').addEventListener('focusout', e => {
+  const row = e.target.closest('[data-ts]'), k = e.target.dataset.k;
+  if (!row || (k !== 's' && k !== 'e')) return;
+  const r = more.rows[+row.dataset.ts];
+  if (r && r.s.trim() && r.e.trim()) { tsDone.add(r); tsValidate(); }
+});
+$('ts-rows').addEventListener('click', e => {
+  const b = e.target.closest('[data-ts-del]');
+  if (!b) return;
+  more.rows.splice(+b.dataset.tsDel, 1);
+  renderTs();
+});
+$('ts-rows').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !e.target.dataset.k) return;
+  e.preventDefault();
+  const i = +e.target.closest('[data-ts]').dataset.ts, order = ['s', 'e', 'note'], k = order.indexOf(e.target.dataset.k);
+  if (k < 2) return $('ts-rows').querySelector(`[data-ts="${i}"] [data-k="${order[k + 1]}"]`).focus();
+  if (i === more.rows.length - 1) $('ts-add').click();
+  else $('ts-rows').querySelector(`[data-ts="${i + 1}"] [data-k="s"]`).focus();
+});
+$('ts-add').onclick = () => {
+  if (more.rows.length >= TS_MAX) return;
+  const prev = more.rows[more.rows.length - 1], c = prev && tsCheck(prev);
+  more.rows.push({ s: c?.ok ? prev.e.trim() : '', e: '', note: '' });
+  renderTs();
+  $('ts-rows').querySelector(`.ts-row:last-child [data-k="${c?.ok ? 'e' : 's'}"]`).focus();
+};
+$('ts-paste-open').onclick = () => { $('ts-paste-box').hidden = !$('ts-paste-box').hidden; if (!$('ts-paste-box').hidden) $('ts-paste').focus(); };
+$('ts-paste-x').onclick = () => { $('ts-paste-box').hidden = true; };
+$('ts-paste-go').onclick = () => {
+  const TS = /\d{1,2}(?:[:.]\d{2}){1,2}/g, rows = [];
+  for (const line of $('ts-paste').value.split('\n')) {
+    const t = line.match(TS);
+    if (!t || t.length < 2) continue;
+    const note = line.replace(TS, ' ').replace(/^\s*(?:clip\s*)?\d+\s*[.)\]:-]?\s*/i, '').replace(/^(?:[\s\-–—:|>~]|(?:to|sampai|s\/d)(?=\s|$))+|[\s\-–—:|]+$/gi, '').replace(/\s{2,}/g, ' ').trim();
+    rows.push({ s: t[0].replace('.', ':'), e: t[1].replace('.', ':'), note });
+  }
+  if (!rows.length) return toast('Tidak ada timestamp terbaca. Contoh: 02:15 - 03:40');
+  more.rows = [...more.rows.filter(r => r.s.trim() || r.e.trim()), ...rows].slice(0, TS_MAX);
+  $('ts-paste').value = '';
+  $('ts-paste-box').hidden = true;
+  renderTs();
+  toast(`${rows.length} clip dimasukkan`);
+};
+$('more-mode').onclick = e => {
+  const b = e.target.closest('[data-mm]');
+  if (!b || b.dataset.mm === more.mode) return;
+  more.mode = b.dataset.mm;
+  store.set('more-mode', more.mode);
+  renderMore();
+  if (more.mode === 'ts') setTimeout(() => $('ts-rows').querySelector('.ts-row:last-child [data-k="s"]')?.focus(), 30);
+};
+
 function renderMore() {
-  $('more-sub').textContent = `AI mencari momen baru di luar ${project.items.length} clip yang sudah ada.`;
+  const ts = more.mode === 'ts';
+  $('more-mode').querySelectorAll('[data-mm]').forEach(b => { b.classList.toggle('on', b.dataset.mm === more.mode); b.setAttribute('aria-selected', b.dataset.mm === more.mode); });
+  $('more-ai').hidden = ts;
+  $('more-ts').hidden = !ts;
+  document.querySelector('#more-modal .m-card').classList.toggle('ts-mode', ts);
+  $('more-start').innerHTML = ts ? `${ic('plus')} Buat clip` : `${ic('sparkles')} Cari clip tambahan`;
+  $('more-sub').textContent = ts ? `Tentukan sendiri menit clip baru. Room ini sudah punya ${project.items.length} clip.`
+    : `AI mencari momen baru di luar ${project.items.length} clip yang sudah ada.`;
+  if (ts) { renderTs(); return; }
+  $('more-start').disabled = false;
   $('more-cnt').textContent = more.count;
   $('more-dec').disabled = more.count <= 1;
   $('more-inc').disabled = more.count >= 10;
@@ -1648,10 +1841,11 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('hist-m
 function openMore() {
   if (!project) return;
   more.dur = 0;
-  renderMore();
+  tsForce = false;
   $('more-modal').hidden = false;
-  $('more-start').disabled = false;
-  $('more-start').focus();
+  renderMore();
+  if (more.mode === 'ts') setTimeout(() => $('ts-rows').querySelector('.ts-row:last-child [data-k="s"]')?.focus(), 30);
+  else $('more-start').focus();
 }
 const closeMore = () => { $('more-modal').hidden = true; };
 $('more-close').onclick = $('more-cancel').onclick = closeMore;
@@ -1662,11 +1856,18 @@ $('more-inc').onclick = () => { more.count++; renderMore(); };
 $('more-durs').onclick = e => { const b = e.target.closest('[data-d]'); if (b) { more.dur = +b.dataset.d; renderMore(); } };
 $('more-start').onclick = async () => {
   const d = moreDurs()[more.dur];
+  let manual = [];
+  if (more.mode === 'ts') {
+    const checks = more.rows.map(tsCheck).filter(c => !c.empty);
+    if (!checks.length || checks.some(c => !c.ok)) { tsForce = true; toast('Periksa lagi timestamp yang ditandai merah.'); return tsValidate(); }
+    manual = more.rows.map(r => [r, tsCheck(r)]).filter(([, c]) => c.ok).map(([r, c]) => ({ start: c.a, end: c.b, note: r.note }));
+  }
   $('more-start').disabled = true;
   try {
-    await api('analyze_more', { id: project.id, count: more.count, clip_min: d.min, clip_max: d.max });
+    await api('analyze_more', { id: project.id, count: more.count, clip_min: d.min, clip_max: d.max, manual_clips: manual });
     closeMore();
-    toast('AI mulai mencari clip tambahan');
+    if (manual.length) more.rows = [];
+    toast(manual.length ? `${manual.length} clip dari timestamp sedang dibuat` : 'AI mulai mencari clip tambahan');
     load();
   } catch (err) {
     toast(err.message);

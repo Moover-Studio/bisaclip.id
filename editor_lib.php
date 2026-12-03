@@ -1115,7 +1115,7 @@ function base_layout(array $edit): string
  * 4 = frame pertama setelah cut tidak dihitung, wajah latar belakang (poster kecil) tidak dipilih kamera.
  * Resep dengan versi lebih lama dideteksi ulang sekali (editor dibuka / render).
  */
-const TRACK_VERSION = 4;
+const TRACK_VERSION = 5;
 
 /** Momen split: detik sebelum & sesudah pergantian pembicara, jarak gabung antar momen, durasi minimal. */
 const SPLIT_CTX = 3.0;

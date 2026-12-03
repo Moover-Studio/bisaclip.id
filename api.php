@@ -1311,23 +1311,41 @@ switch ($action) {
         if ($clipMin < 10 || $clipMax > 180 || $clipMax - $clipMin < 10) {
             respond(['error' => 'Rentang durasi clip tidak valid.'], 400);
         }
+        // Tambah clip dari timestamp: potongan ditentukan user, AI hanya menulis judul/hook/caption (sama dengan Buat Clip)
+        $manual = [];
+        foreach (array_slice((array) ($in['manual_clips'] ?? []), 0, 76) as $i => $m) {
+            $ms = round((float) ($m['start'] ?? -1), 2);
+            $me = round((float) ($m['end'] ?? -1), 2);
+            $no = 'Clip ' . ($i + 1);
+            if ($ms < 0 || $me <= $ms) {
+                respond(['error' => "$no: waktu akhir harus setelah waktu mulai."], 400);
+            }
+            if ($me - $ms < 3 || $me - $ms > 180) {
+                respond(['error' => "$no: durasi harus 3 detik sampai 3 menit."], 400);
+            }
+            $manual[] = ['start' => $ms, 'end' => $me, 'note' => mb_substr(trim((string) ($m['note'] ?? '')), 0, 200)];
+        }
+        if (count($manual) > 75) {
+            respond(['error' => 'Maksimal 75 clip per proses.'], 400);
+        }
         $id = bin2hex(random_bytes(8));
         write_job([
             'id' => $id,
             'kind' => 'analyze_more',
+            'manual_clips' => $manual, // kosong = AI mencari momen baru sendiri
             'analysis_id' => $aid,
             'project_id' => $pid,
             'url' => $an['url'],
             'clip_min' => $clipMin,
             'clip_max' => $clipMax,
-            'max_clips' => max(1, min(10, (int) ($in['count'] ?? 3))),
+            'max_clips' => $manual ? count($manual) : max(1, min(10, (int) ($in['count'] ?? 3))),
             'style' => ($an['style'] ?? '') === 'gaming' ? 'gaming' : 'podcast',
             // Clip tambahan memakai bahasa yang sama dengan analisa awal room
             'out_lang' => in_array($an['out_lang_used'] ?? '', ['id', 'en'], true) ? $an['out_lang_used'] : ($an['out_lang'] ?? 'auto'),
-            'concepts' => $an['concepts'] ?? [],      // clip tambahan memakai konsep yang sama dengan analisa awal
+            'concepts' => $manual ? [] : $an['concepts'] ?? [],      // clip tambahan memakai konsep yang sama dengan analisa awal
             'concept_note' => $an['concept_note'] ?? '',
             'caption_style' => $an['caption_style'] ?? 'auto',
-            'brand' => $an['brand'] ?? null,          // clip tambahan juga mengikuti campaign brand yang sama
+            'brand' => $manual ? null : $an['brand'] ?? null,        // clip tambahan juga mengikuti campaign brand yang sama
             'title' => $an['title'] ?? '',
             'thumbnail' => $an['thumbnail'] ?? '',
             'status' => 'queued',

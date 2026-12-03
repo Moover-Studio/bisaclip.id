@@ -127,6 +127,12 @@ BG_FACE_RATIO = 0.45
 SMOOTH_SEC = 1.0      # lebar jendela perataan gerakan mulut (berpusat: ikut melihat ke depan)
 SWITCH_COST = 4.0     # "harga" pindah kamera ke orang lain; makin besar makin jarang pindah
 MIN_PRESENCE = 0.15   # wajah yang muncul < 15% shot diabaikan (deteksi sesaat)
+# Deteksi cut kamera (lihat main)
+CUT_HARD = 35.0       # beda gambar sebesar ini selalu cut
+CUT_RATIO = 2.5       # selain itu harus >= 2,5x beda gambar normal beberapa frame terakhir
+# Shot lebar: wajah terbesar < 10% tinggi layar. Gerakan mulut wajah sekecil ini tidak bisa dipercaya untuk memilih
+# pembicara, jadi kamera tidak berpindah-pindah di dalam shot itu (satu posisi per shot).
+WIDE_FH = 0.10
 
 
 def choose_speakers(frames, speaking, shot_cuts, fps):
@@ -186,6 +192,8 @@ def choose_speakers(frames, speaking, shot_cuts, fps):
         # Viterbi: skor kumulatif terbaik per wajah, dengan biaya pindah
         if T == 1:
             path = [0] * L
+        elif big < WIDE_FH:
+            path = [int(np.argmax(np.where(emit > 0, emit, 0).sum(axis=1) + present.sum(axis=1) * 1e-3))] * L
         else:
             score = emit[:, 0].copy()
             back = np.zeros((T, L), dtype=np.int32)
@@ -239,7 +247,14 @@ def main():
         small = cv2.resize(gray, (64, 36)).astype(np.float32)
         diff = float(np.mean(np.abs(small - prev_small))) if prev_small is not None else 0.0
         cut_diffs.append(round(diff, 1))
-        is_cut = prev_small is not None and diff > 12
+        # Cut asli = lonjakan sesaat (data uji: 58–61) dibanding frame sebelumnya (±2). Kamera pan / orang bergerak cepat
+        # menghasilkan beda 11–17 terus-menerus: dulu dianggap cut di tiap frame, shot terpecah 0,1 dtk & crop meminjam shot lain.
+        recent = sorted(cut_diffs[-6:-1])
+        base = recent[len(recent) // 2] if recent else 0.0
+        is_cut = prev_small is not None and diff > 12 and (diff > CUT_HARD or diff > CUT_RATIO * max(base, 2.0))
+        # Sesaat setelah cut, gerakan di shot baru belum punya pembanding: cut kedua < 0,6 dtk hanya kalau lonjakannya besar
+        if is_cut and diff <= CUT_HARD and i - shot_cuts[-1] < int(fps * 0.6):
+            is_cut = False
         if is_cut:
             shot_cuts.append(i)
             tracks = []
@@ -340,12 +355,46 @@ def main():
             seg_start = k
 
     # Gabungkan segmen sangat pendek ke segmen sebelumnya supaya kamera tidak berkedip
-    merged = []
+    # — tapi hanya di dalam shot yang sama: segmen pendek di awal shot baru tidak boleh memakai posisi shot sebelumnya
+    # (dulu crop shot lebar terbawa ke close-up berikutnya → layar berisi sofa kosong).
+    cut_t = {round(c / fps, 3) for c in shot_cuts}
+    # Wajah yang bergerak cepat menghasilkan potongan 0,1–0,2 dtk berurutan: digabung jadi satu segmen gerak (posisi
+    # rata-rata) dulu, bukan dibuang ke segmen sebelumnya (kamera dulu tertinggal & wajah keluar frame).
+    grouped = []
     for s in segments:
-        if merged and s['end'] - s['start'] < 0.5:
-            merged[-1]['end'] = s['end']
+        g = grouped[-1] if grouped else None
+        short = s['end'] - s['start'] < 0.3 and round(s['start'], 3) not in cut_t and s['track'] >= 0
+        if short and g is not None and g.get('_run') and g['track'] == s['track']:
+            w0, w1 = g['end'] - g['start'], s['end'] - s['start']
+            for k in ('cx', 'cy', 'fh'):
+                g[k] = (g[k] * w0 + s[k] * w1) / (w0 + w1)
+            g['end'] = s['end']
         else:
-            merged.append(s)
+            grouped.append(dict(s, _run=short))
+    for g in grouped:
+        g.pop('_run', None)
+    segments = grouped
+    merged = []
+    carry = None
+    for s in segments:
+        if carry is not None:          # segmen pendek di awal shot: digabung ke segmen berikutnya di shot yang sama
+            if round(s['start'], 3) not in cut_t:
+                s['start'] = carry['start']
+            else:
+                merged.append(carry)
+            carry = None
+        dur = s['end'] - s['start']
+        if dur < 0.5 and round(s['start'], 3) in cut_t:
+            carry = s
+            continue
+        # di dalam shot: batas lebih pendek, supaya kamera tetap mengikuti wajah yang bergerak cepat
+        if dur < 0.3 and round(s['start'], 3) not in cut_t:
+            if merged:
+                merged[-1]['end'] = s['end']
+                continue
+        merged.append(s)
+    if carry is not None:
+        merged.append(carry)
     if len(merged) > 1 and merged[0]['end'] - merged[0]['start'] < 0.5:
         merged[1]['start'] = merged[0]['start']
         merged.pop(0)

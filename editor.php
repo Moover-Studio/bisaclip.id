@@ -1841,7 +1841,7 @@ function defaultVoice() {
   try { v = localStorage.getItem('ed-intro-voice') || ''; } catch {}
   return voiceInfo(v) ? v : 'Puck';
 }
-const TRACK_V = 4; // versi deteksi pembicara = TRACK_VERSION di editor_lib.php
+const TRACK_V = 5; // versi deteksi pembicara = TRACK_VERSION di editor_lib.php
 const PAPER_DUR = 0.63; // transisi kertas robek: 19 frame @30 fps (tools/paper_tear.py)
 const OP_LETTERBOX = <?= OPENING_LETTERBOX ?>;
 const FONT_CATS = [['sans', 'Sans'], ['display', 'Display / tebal'], ['serif', 'Serif'], ['script', 'Tulisan tangan']];
@@ -3160,7 +3160,7 @@ function updatePhoneScale() {
 // Sama dengan speaker_crop() di clip.php: wajah di tengah, tinggi wajah ±24% layar
 function speakerCrop(seg, W, H, a = 9 / 16) {
   const minH = Math.min(H, Math.max(H * 0.5, 640));
-  let ch = seg && seg.fh > 0 ? seg.fh * H / 0.24 : H;
+  let ch = seg && seg.fh >= 0.1 ? seg.fh * H / 0.24 : H; // shot lebar (wajah < 10%): crop setinggi layar, tidak di-zoom
   ch = Math.max(minH, Math.min(H, ch));
   let cw = ch * a;
   if (cw > W) { cw = W; ch = Math.min(H, W / a); }

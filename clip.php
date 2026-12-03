@@ -207,7 +207,9 @@ function speaker_segments(string $id, array $job, float $start, float $dur, stri
 function speaker_crop(array $seg, int $W, int $H, float $aspect = 9 / 16): array
 {
     $minH = min($H, max($H * 0.5, 640)); // batasi zoom supaya gambar tidak pecah
-    $ch = $seg['fh'] > 0 ? $seg['fh'] * $H / 0.24 : $H;
+    // Shot lebar (wajah < 10% tinggi layar, mis. 5 orang di sofa): crop setinggi layar. Zoom ke wajah sekecil itu
+    // membuat gambar buram (diperbesar ±4x) & orang di sebelahnya terpotong setengah.
+    $ch = $seg['fh'] > 0 && $seg['fh'] >= 0.1 ? $seg['fh'] * $H / 0.24 : $H;
     $ch = max($minH, min($H, $ch));
     $cw = $ch * $aspect;
     if ($cw > $W) {
