@@ -133,9 +133,38 @@ CUT_RATIO = 2.5       # selain itu harus >= 2,5x beda gambar normal beberapa fra
 # Shot lebar: wajah terbesar < 10% tinggi layar. Gerakan mulut wajah sekecil ini tidak bisa dipercaya untuk memilih
 # pembicara, jadi kamera tidak berpindah-pindah di dalam shot itu (satu posisi per shot).
 WIDE_FH = 0.10
+# Wajah terkecil yang dinilai (bagian tinggi layar). Dulu 6%: narasumber yang duduk bersandar di shot lebar (wajah ±5%)
+# tidak pernah terdeteksi, kamera malah ke orang lain yang wajahnya lebih besar. Butuh input ±1280 px supaya wajah sekecil
+# ini tetap terbaca (lihat pemanggil di PHP).
+MIN_FACE = 0.035
+
+# Ciri pakaian (histogram warna HSV area dada di bawah wajah), untuk mengenali orang yang sama di shot lain
+LOOK_EVERY = 3        # dihitung tiap 3 frame (cukup, lebih hemat)
+HEAD_MOVE_MAX = 0.12  # pergeseran kepala per frame (bagian tinggi wajah) di atas ini: gerakan mulut frame itu tidak dinilai
+LOOK_WEIGHT = 0.8     # bobot kemiripan pakaian vs gerakan mulut saat memilih pembicara di shot lebar
+LOOK_RANGE = 8.0      # shot close-up yang dipakai sebagai acuan: maks. 8 dtk sebelum / sesudah shot lebar
+LOOK_TALK = 2.0       # rata-rata gerakan mulut saat ada suara yang dianggap pasti sedang bicara
 
 
-def choose_speakers(frames, speaking, shot_cuts, fps):
+def look_desc(frame_bgr, cx, cy, w, h):
+    H, W = frame_bgr.shape[:2]
+    x0, x1 = int(max(0, cx - w * 1.1)), int(min(W, cx + w * 1.1))
+    y0, y1 = int(min(H - 2, cy + h * 0.75)), int(min(H, cy + h * 2.1))
+    if x1 - x0 < 6 or y1 - y0 < 6:
+        return None
+    hsv = cv2.cvtColor(frame_bgr[y0:y1, x0:x1], cv2.COLOR_BGR2HSV)
+    hist = cv2.calcHist([hsv], [0, 1, 2], None, [12, 4, 4], [0, 180, 0, 256, 0, 256]).flatten()
+    s = float(hist.sum())
+    return hist / s if s > 0 else None
+
+
+def look_sim(a, b):
+    if a is None or b is None:
+        return 0.0
+    return float(np.minimum(a, b).sum())   # irisan histogram, 0..1
+
+
+def choose_speakers(frames, speaking, shot_cuts, fps, looks=None):
     """Pembicara per frame: [(track_id, cx, cy, fh) | None].
 
     Tiap shot dinilai utuh (bukan frame demi frame): gerakan mulut tiap wajah diratakan dengan jendela berpusat
@@ -145,6 +174,9 @@ def choose_speakers(frames, speaking, shot_cuts, fps):
     Shot tanpa wajah → None (crop tengah), tidak meminjam posisi wajah dari shot lain."""
     n = len(frames)
     target = [None] * n
+    looks = looks or {}
+    wide_later = []   # shot lebar: diputuskan setelah pembicara shot close-up di sekitarnya diketahui
+    anchors = []      # (mulai, selesai, ciri pakaian pembicara, bobot) dari shot close-up
     half = max(1, int(fps * SMOOTH_SEC / 2))
     gap = int(fps * 1.0)  # wajah yang hilang sebentar (kedip deteksi) dianggap tetap ada
     for a, b in zip(shot_cuts[:-1], shot_cuts[1:]):
@@ -193,7 +225,13 @@ def choose_speakers(frames, speaking, shot_cuts, fps):
         if T == 1:
             path = [0] * L
         elif big < WIDE_FH:
-            path = [int(np.argmax(np.where(emit > 0, emit, 0).sum(axis=1) + present.sum(axis=1) * 1e-3))] * L
+            # Rata-rata porsi gerakan mulut selama wajah itu terlihat (bukan jumlah): wajah yang lebih sering / lebih jelas
+            # terdeteksi tidak otomatis menang atas pembicara yang wajahnya hanya sesekali terbaca (duduk bersandar, menoleh).
+            seen = present.sum(axis=1)
+            avg = np.where(present, share, 0).sum(axis=1) / np.maximum(seen, 1)
+            avg = np.where(seen >= max(4, 0.2 * L), avg, -1.0)
+            path = [int(np.argmax(avg + seen * 1e-4))] * L
+            wide_later.append((a, b, tids, avg, seen, pos))
         else:
             score = emit[:, 0].copy()
             back = np.zeros((T, L), dtype=np.int32)
@@ -208,6 +246,15 @@ def choose_speakers(frames, speaking, shot_cuts, fps):
             path[-1] = int(np.argmax(score))
             for k in range(L - 1, 0, -1):
                 path[k - 1] = int(back[path[k], k])
+        if big >= WIDE_FH:
+            # Pembicara utama shot close-up ini jadi acuan pakaian untuk shot lebar di sekitarnya — hanya kalau mulutnya
+            # memang bergerak saat ada suara. Shot reaksi (orang yang mendengarkan, data uji: rata-rata 0,4 vs 5 saat
+            # bicara) tidak dipakai, supaya kamera di shot lebar tidak ikut ke orang itu.
+            main = tids[max(set(path), key=path.count)]
+            mm = list(mot.get(main, {}).values())
+            wgt = min(1.0, float(np.mean(mm)) / LOOK_TALK) if len(mm) >= 3 else 0.0
+            if main in looks and wgt >= 0.3:
+                anchors.append((a, b, looks[main], wgt))
         # Posisi wajah terpilih; di frame tanpa deteksi pakai posisi terdekat wajah itu
         for k in range(L):
             t = tids[path[k]]
@@ -215,6 +262,29 @@ def choose_speakers(frames, speaking, shot_cuts, fps):
             if p is None:
                 near = min(pos[t], key=lambda q: abs(q - k))
                 p = pos[t][near]
+            target[a + k] = (t, p[0], p[1], p[2])
+    # Shot lebar: gerakan mulut wajah sekecil ini sering keliru (tertawa / menggeleng terbaca seperti bicara). Ditambah
+    # petunjuk kedua: orang yang pakaiannya mirip pembicara di shot close-up sebelum / sesudahnya.
+    rng = fps * LOOK_RANGE
+    for a, b, tids, avg, seen, pos in wide_later:
+        # Acuan yang paling dekat waktunya jauh lebih kuat (berkurang separuh tiap 2 dtk): biasanya kamera close-up
+        # tepat sebelum / sesudah shot lebar menyorot orang yang sama yang sedang bicara
+        near = [(an, w * 0.5 ** ((a - s1 if s1 <= a else s0 - b) / (fps * 2.0))) for s0, s1, an, w in anchors
+                if s1 <= a and a - s1 <= rng or s0 >= b and s0 - b <= rng]
+        if not near:
+            continue
+        top = float(avg.max())
+        mot = np.where(avg >= 0, avg / top, -1.0) if top > 0 else np.where(avg >= 0, 0.0, -1.0)
+        sim = np.array([max(look_sim(looks.get(t), an) * w for an, w in near) for t in tids])
+        if sim.max() > 0:
+            sim = sim / sim.max()
+        score = np.where(avg >= 0, mot + LOOK_WEIGHT * sim, -1.0)
+        t = tids[int(np.argmax(score + seen * 1e-4))]
+        L = b - a
+        for k in range(L):
+            p = pos[t].get(k)
+            if p is None:
+                p = pos[t][min(pos[t], key=lambda q: abs(q - k))]
             target[a + k] = (t, p[0], p[1], p[2])
     return target
 
@@ -227,6 +297,7 @@ def main():
     det = cv2.FaceDetectorYN.create(args.model, '', (W, H), score_threshold=0.6, nms_threshold=0.3, top_k=10)
 
     tracks = []          # {id, cx, cy, fh, last}
+    look_acc = {}        # id track → [jumlah histogram pakaian, banyaknya]
     next_id = 0
     frames = []          # per frame: list (track_id, cx, cy, fh, motion)
     cam_pts = []         # semua wajah (termasuk yang kecil) untuk deteksi webcam: (frame, cx, cy, fh)
@@ -267,7 +338,7 @@ def main():
                 x, y, w, h = f[:4]
                 if h >= H * 0.03:
                     cam_pts.append((i, float((x + w / 2) / W), float((y + h / 2) / H), float(h / H)))
-                if h < H * 0.06:
+                if h < H * MIN_FACE:
                     continue  # wajah terlalu kecil (latar belakang)
                 rmx, rmy, lmx, lmy = f[10:14]
                 dets.append((x + w / 2, y + h / 2, w, h, rmx, rmy, lmx, lmy))
@@ -284,10 +355,13 @@ def main():
                 dist = np.hypot(t['cx'] - cx, t['cy'] - cy)
                 if dist < max(w, t['fh'] * 0.8) * 0.9 and dist < best_dist:
                     best, best_dist = t, dist
-            if best is None:
+            fresh = best is None
+            if fresh:
                 best = {'id': next_id, 'cx': cx, 'cy': cy, 'fh': h, 'last': i}
                 next_id += 1
                 tracks.append(best)
+            # Seberapa jauh kepala bergeser sejak frame sebelumnya (bagian tinggi wajah)
+            head_move = 1.0 if fresh or best['last'] != i - 1 else float(np.hypot(best['cx'] - cx, best['cy'] - cy)) / max(h, 1.0)
             best.update(cx=cx, cy=cy, fh=h, last=i)
             used.add(best['id'])
 
@@ -296,10 +370,17 @@ def main():
             # jadi tidak terhitung, sehingga poster / foto wajah yang ikut bergoyang bersama kamera tetap ±0.
             motion = 0.0
             # Frame pertama setelah pergantian kamera dibandingkan dengan shot lain: bukan gerakan mulut
-            if prev_gray is not None and not is_cut:
+            # Kepala yang bergerak cepat (membungkuk tertawa, bangkit, menoleh) atau wajah yang baru muncul: selisih area
+            # mulut tidak bisa dibaca sebagai bicara (data uji: orang tertawa terbaca 17, lebih tinggi dari yang bicara).
+            if prev_gray is not None and not is_cut and head_move <= HEAD_MOVE_MAX:
                 motion = mouth_motion(gray, prev_gray, d, W, H)
             row.append((best['id'], float(cx / W), float(cy / H), float(h / H), round(float(motion), 3)))
-
+            if i % LOOK_EVERY == 0:
+                ld = look_desc(frame, cx, cy, w, h)
+                if ld is not None:
+                    acc = look_acc.setdefault(best['id'], [np.zeros_like(ld), 0])
+                    acc[0] += ld
+                    acc[1] += 1
         tracks = [t for t in tracks if i - t['last'] <= int(fps * 1.0)]
         frames.append(row)
         prev_gray = gray
@@ -332,7 +413,8 @@ def main():
     if static:
         frames = [[r for r in row if r[0] not in static] for row in frames]
 
-    target = choose_speakers(frames, speaking, shot_cuts, fps)
+    looks = {t: v / c for t, (v, c) in look_acc.items() if c}
+    target = choose_speakers(frames, speaking, shot_cuts, fps, looks)
 
     # Susun segmen: segmen baru saat wajah target berganti atau pindah posisi jauh (cut kamera)
     segments = []

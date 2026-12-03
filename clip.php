@@ -175,7 +175,7 @@ function speaker_segments(string $id, array $job, float $start, float $dur, stri
     update_job($id, ['status' => 'converting', 'stage' => 'Mendeteksi wajah & pembicara…', 'progress' => 0]);
     $raw = '';
     run(ytdlp_cmd() . ' -j --no-playlist --no-warnings'
-        . ' -f ' . escapeshellarg('bv*[height<=480][protocol=https]/bv*[height<=480]/bv*')
+        . ' -f ' . escapeshellarg('bv*[height<=720][protocol=https]/bv*[height<=720]/bv*')
         . ' -S ' . escapeshellarg('res,fps') . ' --socket-timeout 20 -- ' . escapeshellarg($job['url']),
         function ($line) use (&$raw) {
             if ($line !== '' && $line[0] === '{') {
@@ -186,8 +186,8 @@ function speaker_segments(string $id, array $job, float $start, float $dur, stri
     if (!is_array($f) || empty($f['url']) || empty($f['width']) || empty($f['height'])) {
         return [];
     }
-    $w = 640;
-    $h = (int) (round(640 * $f['height'] / $f['width'] / 2) * 2);
+    $w = TRACK_W;
+    $h = (int) (round(TRACK_W * $f['height'] / $f['width'] / 2) * 2);
     [$inputs] = clip_inputs($f, null, $start);
     $words = is_file("$tmpDir/words_clip.json") ? ' --words ' . escapeshellarg("$tmpDir/words_clip.json") : '';
     $out = "$tmpDir/track.json";
@@ -524,27 +524,33 @@ function camera_runs(array $segs, ?array $cuts, int $W, int $H, float $aspect): 
         }
         $r['cw'] = (int) (floor($cw / 2) * 2);
         $r['ch'] = (int) (floor($ch / 2) * 2);
+        // Key: [t, x, y, lompat, ikut]. "ikut" = orang yang sama bergeser (tr sama dengan segmen sebelumnya): kamera
+        // mengikutinya, jadi tidak dibuang walau singkat & tidak pernah dilompatkan.
         $keys = [];
+        $prevTr = null;
         foreach ($r['segs'] as $k => $seg) {
             [$x, $y] = speaker_xy($seg, $r['cw'], $r['ch'], $W, $H);
+            $tr = (int) ($seg['tr'] ?? -1);
+            $follow = $k > 0 && $tr >= 0 && $tr === $prevTr;
+            $prevTr = $tr;
             $last = end($keys);
             if ($k > 0 && abs($x - $last[1]) < $W * CAM_DEADZONE && abs($y - $last[2]) < $H * CAM_DEADZONE) {
                 continue; // pembicara hampir di posisi yang sama: kamera diam
             }
-            $jump = $k > 0 && (abs($x - $last[1]) > $W * CAM_JUMP || abs($y - $last[2]) > $H * CAM_JUMP);
-            $keys[] = [$k === 0 ? $r['start'] : $seg['start'], $x, $y, $jump];
+            $keys[] = [$k === 0 ? $r['start'] : $seg['start'], $x, $y, false, $follow];
         }
-        // Selaan singkat (< CAM_HOLD detik) tidak menggerakkan kamera bolak-balik
-        $keys = array_values(array_filter($keys, fn($kv, $k) => $k === 0 || (($keys[$k + 1][0] ?? $r['end']) - $kv[0]) >= CAM_HOLD,
+        // Selaan singkat (< CAM_HOLD detik) tidak menggerakkan kamera bolak-balik — kecuali kamera sedang mengikuti gerakan
+        $keys = array_values(array_filter($keys, fn($kv, $k) => $k === 0 || $kv[4] || (($keys[$k + 1][0] ?? $r['end']) - $kv[0]) >= CAM_HOLD,
             ARRAY_FILTER_USE_BOTH));
         // Awal shot yang singkat (deteksi wajah belum stabil) juga tidak dipakai: shot langsung dibuka di posisi berikutnya
-        while (count($keys) > 1 && $keys[1][0] - $keys[0][0] < CAM_HOLD) {
+        while (count($keys) > 1 && !$keys[1][4] && $keys[1][0] - $keys[0][0] < CAM_HOLD) {
             [$keys[0][1], $keys[0][2]] = [$keys[1][1], $keys[1][2]];
             array_splice($keys, 1, 1);
         }
-        // Setelah selaan dibuang, jenis perpindahan dihitung ulang dari posisi kamera sebelumnya
+        // Jenis perpindahan dari posisi kamera sebelumnya; geser "ikut" berlangsung sepanjang segmennya (maks. CAM_PAN)
         foreach ($keys as $k => $kv) {
-            $keys[$k][3] = $k > 0 && (abs($kv[1] - $keys[$k - 1][1]) > $W * CAM_JUMP || abs($kv[2] - $keys[$k - 1][2]) > $H * CAM_JUMP);
+            $keys[$k][3] = $k > 0 && !$kv[4] && (abs($kv[1] - $keys[$k - 1][1]) > $W * CAM_JUMP || abs($kv[2] - $keys[$k - 1][2]) > $H * CAM_JUMP);
+            $keys[$k][5] = $kv[4] ? max(0.25, min(CAM_PAN, ($keys[$k + 1][0] ?? $r['end']) - $kv[0])) : CAM_PAN;
         }
         $r['keys'] = $keys;
         unset($r['segs']);
@@ -570,7 +576,7 @@ function camera_expr(array $keys, int $axis, float $t0): string
             $e .= sprintf('+%.1f*gte(t,%.3f)', $d, $tk);
             continue;
         }
-        $p = sprintf('clip((t-%.3f)/%.3f,0,1)', $tk, CAM_PAN);
+        $p = sprintf('clip((t-%.3f)/%.3f,0,1)', $tk, $keys[$k][5] ?? CAM_PAN);
         $e .= sprintf('+%.1f*pow(%2$s,3)*(%2$s*(6*%2$s-15)+10)', $d, $p);
     }
     return $e;

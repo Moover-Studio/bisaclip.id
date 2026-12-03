@@ -741,9 +741,9 @@ function prepare_edit(string $jobId, array $job, string $cancelFlag): array
     }
     // 3. Segmen kamera dari proxy
     update_job($jobId, ['stage' => 'Menyiapkan editor: mendeteksi wajah & pembicara…', 'progress' => 0]);
-    $pw = 640;
     $pp = probe($proxy);
-    $ph = $pp['width'] ? (int) (round(640 * $pp['height'] / $pp['width'] / 2) * 2) : 360;
+    $pw = TRACK_W;
+    $ph = $pp['width'] ? (int) (round(TRACK_W * $pp['height'] / $pp['width'] / 2) * 2) : (int) (TRACK_W * 9 / 16);
     $trackOut = "$tmpDir/track.json";
     run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . escapeshellarg($proxy)
         . " -an -vf fps=10,scale=$pw:$ph -f rawvideo -pix_fmt bgr24 - | $nice" . escapeshellarg(PYTHON) . ' '
@@ -921,7 +921,7 @@ function track_to_edit(?array $track, float $padStart, array $cuts = []): array
     $segments = [];
     foreach ($track['segments'] ?? [] as $s) {
         $segments[] = ['s' => round($s['start'] + $padStart, 3), 'e' => round($s['end'] + $padStart, 3),
-            'cx' => round($s['cx'], 4), 'cy' => round($s['cy'], 4), 'fh' => round($s['fh'], 4)];
+            'cx' => round($s['cx'], 4), 'cy' => round($s['cy'], 4), 'fh' => round($s['fh'], 4), 'tr' => (int) ($s['track'] ?? -1)];
     }
     $shots = [];
     foreach ($track['shots'] ?? [] as $s) {
@@ -1008,10 +1008,10 @@ function retrack_edit(string $pid, string $iid): array
     file_put_contents("$tmp/words.json", json_encode($words));
     $pp = json_decode((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=width,height -of json '
         . escapeshellarg($proxy)), true)['streams'][0] ?? ['width' => 854, 'height' => 480];
-    $h = (int) (round(640 * $pp['height'] / $pp['width'] / 2) * 2);
+    $h = (int) (round(TRACK_W * $pp['height'] / $pp['width'] / 2) * 2);
     [$code] = run_with_timeout(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . escapeshellarg($proxy)
-        . " -an -vf fps=10,scale=640:$h -f rawvideo -pix_fmt bgr24 - | " . escapeshellarg(PYTHON) . ' '
-        . escapeshellarg(APP_DIR . '/tools/speaker_track.py') . " --width 640 --height $h --fps 10"
+        . " -an -vf fps=10,scale=" . TRACK_W . ":$h -f rawvideo -pix_fmt bgr24 - | " . escapeshellarg(PYTHON) . ' '
+        . escapeshellarg(APP_DIR . '/tools/speaker_track.py') . ' --width ' . TRACK_W . " --height $h --fps 10"
         . ' --model ' . escapeshellarg(FACE_MODEL) . ' --words ' . escapeshellarg("$tmp/words.json")
         . ' --out ' . escapeshellarg("$tmp/track.json"), 120);
     $track = json_decode((string) @file_get_contents("$tmp/track.json"), true);
@@ -1115,7 +1115,9 @@ function base_layout(array $edit): string
  * 4 = frame pertama setelah cut tidak dihitung, wajah latar belakang (poster kecil) tidak dipilih kamera.
  * Resep dengan versi lebih lama dideteksi ulang sekali (editor dibuka / render).
  */
-const TRACK_VERSION = 5;
+const TRACK_VERSION = 6;
+/** Lebar frame untuk deteksi wajah (px). 1280: wajah kecil di shot lebar (±4% tinggi layar) masih terbaca. */
+const TRACK_W = 1280;
 
 /** Momen split: detik sebelum & sesudah pergantian pembicara, jarak gabung antar momen, durasi minimal. */
 const SPLIT_CTX = 3.0;
@@ -2666,7 +2668,7 @@ function edit_segments_relative(array $edit): array
         if ($s['e'] <= $t0 || $s['s'] >= $t1) {
             continue;
         }
-        $out[] = ['start' => max(0, $s['s'] - $t0), 'end' => min($t1, $s['e']) - $t0, 'cx' => $s['cx'], 'cy' => $s['cy'], 'fh' => $s['fh']];
+        $out[] = ['start' => max(0, $s['s'] - $t0), 'end' => min($t1, $s['e']) - $t0, 'cx' => $s['cx'], 'cy' => $s['cy'], 'fh' => $s['fh'], 'tr' => (int) ($s['tr'] ?? -1)];
     }
     return $out;
 }

@@ -1841,7 +1841,7 @@ function defaultVoice() {
   try { v = localStorage.getItem('ed-intro-voice') || ''; } catch {}
   return voiceInfo(v) ? v : 'Puck';
 }
-const TRACK_V = 5; // versi deteksi pembicara = TRACK_VERSION di editor_lib.php
+const TRACK_V = 6; // versi deteksi pembicara = TRACK_VERSION di editor_lib.php
 const PAPER_DUR = 0.63; // transisi kertas robek: 19 frame @30 fps (tools/paper_tear.py)
 const OP_LETTERBOX = <?= OPENING_LETTERBOX ?>;
 const FONT_CATS = [['sans', 'Sans'], ['display', 'Display / tebal'], ['serif', 'Serif'], ['script', 'Tulisan tangan']];
@@ -3208,17 +3208,24 @@ function cameraRuns(a) {
     let ch = r.ch, cw = ch * a;
     if (cw > W) { cw = W; ch = Math.min(H, W / a); }
     r.cw = Math.floor(cw / 2) * 2; r.ch = Math.floor(ch / 2) * 2;
-    let keys = [];
+    // Key: [t, x, y, lompat, ikut, durasi geser] — sama dengan camera_runs() di clip.php
+    let keys = [], prevTr = null;
     r.segs.forEach((seg, k) => {
       const x = Math.max(0, Math.min(W - r.cw, seg.cx * W - r.cw / 2));
       const y = seg.fh > 0 ? Math.max(0, Math.min(H - r.ch, seg.cy * H - r.ch * 0.36)) : (H - r.ch) / 2;
+      const tr = seg.tr ?? -1, follow = k > 0 && tr >= 0 && tr === prevTr;
+      prevTr = tr;
       const last = keys[keys.length - 1];
       if (k > 0 && Math.abs(x - last[1]) < W * CAM_DEADZONE && Math.abs(y - last[2]) < H * CAM_DEADZONE) return;
-      keys.push([k === 0 ? r.s : seg.s, x, y]);
+      keys.push([k === 0 ? r.s : seg.s, x, y, false, follow]);
     });
-    keys = keys.filter((kv, k) => k === 0 || ((keys[k + 1]?.[0] ?? r.e) - kv[0]) >= CAM_HOLD);
+    keys = keys.filter((kv, k) => k === 0 || kv[4] || ((keys[k + 1]?.[0] ?? r.e) - kv[0]) >= CAM_HOLD);
     // Awal shot yang singkat juga tidak dipakai (sama dengan camera_runs)
-    while (keys.length > 1 && keys[1][0] - keys[0][0] < CAM_HOLD) { keys[0] = [keys[0][0], keys[1][1], keys[1][2]]; keys.splice(1, 1); }
+    while (keys.length > 1 && !keys[1][4] && keys[1][0] - keys[0][0] < CAM_HOLD) { keys[0] = [keys[0][0], keys[1][1], keys[1][2], false, keys[0][4]]; keys.splice(1, 1); }
+    keys.forEach((kv, k) => {
+      kv[3] = k > 0 && !kv[4] && (Math.abs(kv[1] - keys[k - 1][1]) > W * CAM_JUMP || Math.abs(kv[2] - keys[k - 1][2]) > H * CAM_JUMP);
+      kv[5] = kv[4] ? Math.max(0.25, Math.min(CAM_PAN, (keys[k + 1]?.[0] ?? r.e) - kv[0])) : CAM_PAN;
+    });
     r.keys = keys;
   }
   camCache = { key, runs };
@@ -3233,8 +3240,8 @@ function camAt(time, a = 9 / 16) {
   const W0 = E.src.w, H0 = E.src.h;
   let x = r.keys[0][1], y = r.keys[0][2];
   for (let k = 1; k < r.keys.length; k++) {
-    const jump = Math.abs(r.keys[k][1] - r.keys[k - 1][1]) > W0 * CAM_JUMP || Math.abs(r.keys[k][2] - r.keys[k - 1][2]) > H0 * CAM_JUMP;
-    const p = jump ? (time >= r.keys[k][0] ? 1 : 0) : smooth(Math.max(0, Math.min(1, (time - r.keys[k][0]) / CAM_PAN)));
+    const jump = r.keys[k][3];
+    const p = jump ? (time >= r.keys[k][0] ? 1 : 0) : smooth(Math.max(0, Math.min(1, (time - r.keys[k][0]) / (r.keys[k][5] || CAM_PAN))));
     x += (r.keys[k][1] - r.keys[k - 1][1]) * p;
     y += (r.keys[k][2] - r.keys[k - 1][2]) * p;
   }
