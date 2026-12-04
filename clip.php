@@ -708,12 +708,14 @@ function footage_concat(string $id, string $output, array $seq, array $encoders,
     $inputs = '';
     $lens = $fits = $hasAudio = [];
     foreach ($seq as $n => $it) {
-        $isMain = $it === 'main';
+        // Potongan clip (dipecah di titik footage sisipan): bagian [awal, akhir] dari clip hasil render
+        $part = is_array($it) && isset($it['main']) ? $it['main'] : null;
+        $isMain = $it === 'main' || $part !== null;
         $file = $isMain ? $output : OVERLAY_DIR . '/' . $it['file'];
         $isImg = !$isMain && $it['kind'] === 'image';
         $info = $isImg ? null : ($isMain ? $main : probe($file));
-        $d = round($isMain ? (float) $main['duration'] : min((float) $it['dur'], $isImg ? 60 : ((float) $info['duration'] ?: $it['dur'])), 3);
-        $inputs .= ($isImg ? " -loop 1 -framerate $fps" : '') . " -t $d -i " . escapeshellarg($file);
+        $d = round($part ? min((float) $main['duration'] - $part[0], $part[1] - $part[0]) : ($isMain ? (float) $main['duration'] : min((float) $it['dur'], $isImg ? 60 : ((float) $info['duration'] ?: $it['dur']))), 3);
+        $inputs .= ($isImg ? " -loop 1 -framerate $fps" : '') . ($part ? sprintf(' -ss %.3f', $part[0]) : '') . " -t $d -i " . escapeshellarg($file);
         if ($isMain) {
             $fits[$n] = "scale=$W:$H";
         } else {
@@ -727,7 +729,7 @@ function footage_concat(string $id, string $output, array $seq, array $encoders,
     $extra = count($seq);
     $voIn = [];
     foreach ($seq as $n => $it) {
-        $vo = $it !== 'main' && !empty($it['vo']) && $voiceDir !== '' ? "$voiceDir/{$it['vo']}" : '';
+        $vo = !seq_is_main($it) && !empty($it['vo']) && $voiceDir !== '' ? "$voiceDir/{$it['vo']}" : '';
         if ($vo !== '' && is_file($vo) && !$mute) {
             $inputs .= ' -i ' . escapeshellarg($vo);
             $voIn[$n] = $extra++;
@@ -736,7 +738,7 @@ function footage_concat(string $id, string $output, array $seq, array $encoders,
     // Transisi masuk ke potongan n (n ≥ 1): [nama xfade, durasi], durasi dibatasi panjang kedua sisi
     $tin = [];
     foreach ($seq as $n => $it) {
-        $tr = $n > 0 ? ($trans[$it === 'main' ? 'main' : $it['id']] ?? null) : null;
+        $tr = $n > 0 ? ($trans[$it === 'main' ? 'main' : $it['id']] ?? null) : null;   // potongan clip: id 'main' / 'main.N'
         if ($tr && isset(TRANSITION_PRESETS[$tr['type'] ?? ''])) {
             $xf = TRANSITION_PRESETS[$tr['type']]['xf'];
             $tin[$n] = [$xf, round(min((float) $tr['dur'], $lens[$n - 1], $lens[$n]), 3)];
@@ -757,7 +759,7 @@ function footage_concat(string $id, string $output, array $seq, array $encoders,
             ? "[{$voIn[$n]}:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=0:$d,asetpts=PTS-STARTPTS[a$n]"
             : ($hasAudio[$n]
                 ? "[$n:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=0:$d,asetpts=PTS-STARTPTS"
-                    . ($it !== 'main' && (int) ($it['vol'] ?? 100) !== 100 ? ',volume=' . number_format(($it['vol'] ?? 100) / 100, 2, '.', '') : '') . "[a$n]"
+                    . (!seq_is_main($it) && (int) ($it['vol'] ?? 100) !== 100 ? ',volume=' . number_format(($it['vol'] ?? 100) / 100, 2, '.', '') : '') . "[a$n]"
                 : "anullsrc=r=48000:cl=stereo,atrim=0:$d,asetpts=PTS-STARTPTS[a$n]");
         $alabels .= "[a$n]";
         $len = $padIn + $d + $padOut;
@@ -1121,7 +1123,7 @@ function run_clip(string $id, array $job, string $cancelFlag): void
     // Animasi opening di awal video hasil akhir: dipasang di render clip, atau di sambungan footage kalau video diawali footage
     $opening = $edit['opening'] ?? null;
     $preSeq = $opening ? edit_footage_sequence($edit) : [];
-    $openingAt = !$opening ? null : ($preSeq && $preSeq[0] !== 'main' ? 'footage' : 'main');
+    $openingAt = !$opening ? null : ($preSeq && !seq_is_main($preSeq[0]) ? 'footage' : 'main');
     $baseFile = TMP_DIR . "/$id/base.mp4";
     $aiNote = '';
     $assPaths = ['sub' => null, 'text' => null]; // ASS per lapisan (clip proyek)

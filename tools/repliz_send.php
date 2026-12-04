@@ -36,7 +36,7 @@ for ($round = 0; $round < 50; $round++) {
             }
             $saveRun(['running' => true, 'job' => $jid, 'pct' => 0, 'stage' => 'upload']);
             $url = repliz_upload_file((string) $jid, $path, fn(int $p) => $saveRun(['running' => true, 'job' => $jid, 'pct' => $p, 'stage' => 'upload']));
-            $thumb = repliz_upload_thumb((string) $jid, $path);   // gambar sampul pratinjau (gagal = tanpa thumbnail)
+            $thumb = repliz_upload_thumb((string) $jid, $path);   // sampul bawaan: frame detik 1,5 (gagal = tanpa thumbnail)
         } catch (Throwable $e) {
             $failedJobs[$jid] = true;
             foreach ($tickets as $t) {
@@ -47,7 +47,9 @@ for ($round = 0; $round < 50; $round++) {
         }
         foreach ($tickets as $t) {
             try {
-                $sid = repliz_create_schedule($t, $url, $thumb);
+                // Sampul dari editor sampul (gagal diunggah = pakai frame detik 1,5)
+                $cv = preg_match('/^[a-f0-9]{16}$/', (string) ($t['cover'] ?? '')) ? repliz_upload_cover((string) $jid, $t['cover']) : '';
+                $sid = repliz_create_schedule($t, $url, $cv ?: $thumb);
                 repliz_write_json(repliz_ticket_path($t['id']), ['status' => 'scheduled', 'schedule_id' => $sid, 'media_url' => $url, 'thumb' => $thumb,
                     'sent_at' => time(), 'error' => null] + $t);
             } catch (Throwable $e) {

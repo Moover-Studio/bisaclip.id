@@ -247,7 +247,7 @@ function acquire_prepare_slot(string $id, string $cancelFlag)
 }
 
 // Project manual (beranda → Buat project): siapkan media & render timeline
-if (in_array($job['kind'] ?? '', ['mproj_media', 'mproj_render'], true)) {
+if (in_array($job['kind'] ?? '', ['mproj_media', 'mproj_render', 'mproj_sub'], true)) {
     require_once __DIR__ . '/editor_lib.php';
     require_once __DIR__ . '/clip.php';
     require_once __DIR__ . '/mproject_lib.php';
@@ -256,6 +256,8 @@ if (in_array($job['kind'] ?? '', ['mproj_media', 'mproj_render'], true)) {
         mkdir($tmpDir, 0777, true);
         if ($job['kind'] === 'mproj_media') {
             run_mproj_media($id, $job, $tmpDir, $cancelFlag);
+        } elseif ($job['kind'] === 'mproj_sub') {
+            run_mproj_sub($id, $job, $tmpDir, $cancelFlag);
         } else {
             // Render = encode berat: antre bersama render clip
             $lock = fopen(STORAGE_DIR . '/render.lock', 'c');

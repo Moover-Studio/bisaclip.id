@@ -693,11 +693,17 @@ function sub_box_tags(int $size): string
     return "\\xbord$x\\ybord$y";
 }
 
-function build_ass_lines(array $lines, array $style, string $layout, array $hook, float $duration, array $texts = []): string
+function build_ass_lines(array $lines, array $style, string $layout, array $hook, float $duration, array $texts = [], ?array $canvas = null): string
 {
     $vertical = $layout !== 'landscape';
     [$w, $h] = $vertical ? [1080, 1920] : [1920, 1080];
     $scale = $vertical ? 1 : 0.72;
+    if ($canvas) {
+        // Project manual: kanvas sesuai rasio (sisi pendek 1080). Ukuran huruf dirancang untuk lebar 1080 (9:16);
+        // kanvas melebar memakai skala lanskap yang sama dengan editor clip. Sama dengan subScale() di project.php.
+        [$w, $h] = [(int) $canvas[0], (int) $canvas[1]];
+        $scale = $w <= $h ? $w / 1080 : 0.72 * $h / 1080;
+    }
     $subSize = (int) round($style['size'] * $scale);
     $subMargin = (int) round($h * (1 - $style['pos']));
     $hookSize = $vertical ? (int) ($hook['size'] ?? 68) : 46;
@@ -817,4 +823,122 @@ function build_ass_lines(array $lines, array $style, string $layout, array $hook
         }
     }
     return $ass;
+}
+
+/**
+ * Rapikan gaya subtitle dari browser (format sama dengan editor clip, lihat save_edit di editor_lib.php).
+ * Dipakai project manual (edit manual).
+ */
+function sub_style_clean($st): array
+{
+    $st = is_array($st) ? $st : [];
+    $num = fn($v, $a, $b) => max($a, min($b, is_numeric($v) ? (float) $v : $a));
+    $hex = fn($v, $d) => preg_match('/^#[0-9A-Fa-f]{6}$/', (string) $v) ? strtoupper($v) : $d;
+    return [
+        'size' => (int) $num($st['size'] ?? 98, 40, 180),
+        'color' => $hex($st['color'] ?? '', '#FFFFFF'),
+        'highlight' => $hex($st['highlight'] ?? '', '#FFD400'),
+        'pos' => round($num($st['pos'] ?? 0.72, 0.1, 0.95), 4),
+        'x' => round($num($st['x'] ?? 0.5, 0.03, 0.97), 4),
+        'bold' => !empty($st['bold']),
+        'weight' => sub_font_weight($st),
+        'italic' => !empty($st['italic']),
+        'underline' => !empty($st['underline']),
+        'spacing' => round($num($st['spacing'] ?? 1, -5, 30), 1),
+        'align' => in_array($st['align'] ?? '', ['left', 'center', 'right'], true) ? $st['align'] : 'center',
+        'opacity' => (int) $num($st['opacity'] ?? 100, 0, 100),
+        'stroke' => $hex($st['stroke'] ?? '', '#000000'),
+        'stroke_w' => round($num($st['stroke_w'] ?? 7, 0, 20), 1),
+        'uppercase' => !empty($st['uppercase']),
+        'font' => sub_font_key($st['font'] ?? null),
+        'chunk' => (int) $num($st['chunk'] ?? 0, 0, 4),
+        'tpl' => preg_match('/^[a-z0-9-]{1,30}$/', (string) ($st['tpl'] ?? '')) ? $st['tpl'] : '',
+    ] + sub_hl_cfg($st);
+}
+
+/**
+ * Kata Whisper → baris subtitle yang enak dibaca (gaya CapCut): putus di akhir kalimat, jeda > 0,5 dtk, maks. $maxWords kata
+ * atau ±24 huruf. Baris yang terlalu singkat tampil (< 0,7 dtk, terasa "terlalu cepat") digabung dengan baris berikutnya
+ * kalau masih satu kalimat & tidak ada jeda. Masukan [[mulai, akhir, teks], …]; keluaran [{s, e, words: [{s, e, w}]}].
+ */
+function sub_words_to_lines(array $words, int $maxWords = 4): array
+{
+    $maxWords = max(1, min(8, $maxWords));
+    $maxChars = 10 + $maxWords * 4;
+    // Tanda "-" dari Whisper = pergantian pembicara: tidak ditampilkan, tapi jadi awal baris baru
+    $clean = [];
+    $turn = false;
+    foreach ($words as $w) {
+        $t = trim((string) $w[2]);
+        if (preg_match('/^[-–—]+$/u', $t)) {
+            $turn = true;
+            continue;
+        }
+        $t = preg_replace('/^[-–—]+\s*/u', '', $t);
+        if ($t === '') {
+            continue;
+        }
+        $clean[] = [$w[0], $w[1], $t, $turn];
+        $turn = false;
+    }
+    $words = $clean;
+    $lines = [];
+    $cur = [];
+    foreach (array_values($words) as $i => $w) {
+        $cur[] = $w;
+        $next = $words[$i + 1] ?? null;
+        $text = implode(' ', array_column($cur, 2));
+        $end = (bool) preg_match('/[.!?…]["”]?$/u', $w[2]);
+        $comma = (bool) preg_match('/[,;:]["”]?$/u', $w[2]);
+        $gap = $next ? $next[0] - $w[1] : 9;
+        if (!$next || $end || $gap > 0.5 || count($cur) >= $maxWords || mb_strlen($text . ' ' . $next[2]) > $maxChars
+            || ($comma && count($cur) >= 2) || $next[3]) {
+            $lines[] = $cur;
+            $cur = [];
+        }
+    }
+    // Gabungkan baris yang tampil terlalu singkat (< 0,7 dtk) dengan baris sebelahnya: masih satu kalimat, pembicara sama,
+    // tanpa jeda, total tidak kepanjangan. Mis. "Jadi segala jenis batuk" + "bisa." → satu baris.
+    $out = [];
+    foreach ($lines as $l) {
+        $prev = $out ? $out[count($out) - 1] : null;
+        if ($prev && !$l[0][3]) {
+            $pl = end($prev);
+            $short = $pl[1] - $prev[0][0] < 0.7 || end($l)[1] - $l[0][0] < 0.7;
+            $joined = implode(' ', array_column(array_merge($prev, $l), 2));
+            if ($short && !preg_match('/[.!?…]["”]?$/u', $pl[2]) && $l[0][0] - $pl[1] < 0.3
+                && count($prev) + count($l) <= $maxWords + 2 && mb_strlen($joined) <= $maxChars + 8) {
+                $out[count($out) - 1] = array_merge($prev, $l);
+                continue;
+            }
+        }
+        $out[] = $l;
+    }
+    return array_map(fn($l) => ['s' => round($l[0][0], 3), 'e' => round(end($l)[1], 3),
+        'words' => array_map(fn($w) => ['s' => round($w[0], 3), 'e' => round($w[1], 3), 'w' => $w[2]], $l)], $out);
+}
+
+/** Baris subtitle (format editor) → potongan ASS [[mulai, akhir, teks], …], dipecah per N kata kalau "kata per tampilan" diatur. */
+function sub_lines_ass(array $lines, int $chunk, float $total): array
+{
+    $out = [];
+    foreach ($lines as $l) {
+        $words = [];
+        foreach ($l['words'] ?? [] as $w) {
+            if ($w['s'] < $total) {
+                $words[] = [(float) $w['s'], min($total, (float) $w['e']), (string) $w['w']];
+            }
+        }
+        if (!$words) {
+            continue;
+        }
+        $parts = $chunk > 0 ? array_chunk($words, $chunk) : [$words];
+        foreach ($parts as $k => $part) {
+            if (isset($parts[$k + 1])) {
+                $part[count($part) - 1][1] = max($part[count($part) - 1][1], $parts[$k + 1][0][0]);
+            }
+            $out[] = $part;
+        }
+    }
+    return $out;
 }

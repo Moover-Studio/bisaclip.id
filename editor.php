@@ -484,6 +484,17 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .film { position: absolute; left: 0; right: 0; top: 106px; height: 36px; display: flex; border-radius: 8px; overflow: hidden;
     background: var(--surface-2); pointer-events: none; }
   .film > * { flex: 1 1 0; min-width: 0; height: 100%; }
+  .film > .fw { position: absolute; top: 0; bottom: 0; overflow: hidden; flex: none; border-right: 2px solid var(--bg); }
+  .film .fi { position: absolute; top: 0; bottom: 0; display: flex; }
+  .film .fi > * { flex: 1 1 0; min-width: 0; height: 100%; }
+  /* Sambungan bagian yang dihapus: klik = pulihkan, + = selipkan footage / gambar di sambungan ini */
+  .sc-gapj { position: absolute; top: 100px; z-index: 3; width: 14px; height: 14px; margin-left: -7px; display: grid; place-items: center; border: 0; border-radius: 50%; padding: 0;
+    background: #f5a623; color: #1a1205; cursor: pointer; font-size: 9px; font-weight: 800; box-shadow: 0 0 0 2px var(--bg); }
+  .sc-gapj:hover { transform: scale(1.15); }
+  .sc-midadd { position: absolute; top: 45px; z-index: 3; width: 16px; height: 16px; margin-left: 9px; display: grid; place-items: center; border: 0; border-radius: 50%; padding: 0;
+    background: var(--accent); color: #fff; cursor: pointer; box-shadow: 0 0 0 2px var(--bg); }
+  .sc-midadd .i { width: 10px; height: 10px; stroke-width: 3; }
+  .sc-midadd:hover, .sc-midadd.on { transform: scale(1.2); background: #5B9BFF; }
   .film img { display: block; width: 100%; object-fit: cover; border-right: 1px solid rgba(0, 0, 0, .45); animation: fadein .25s; }
   .film .ph { border-right: 1px solid var(--bg); background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)) 0 0 / 200% 100%;
     animation: shimmer 1.2s linear infinite; }
@@ -1031,6 +1042,9 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .hookbox { width: fit-content; margin: 0 auto; }
   .sub .sbox { display: inline-block; max-width: 100%; }
   /* Seleksi teks di preview ala editor: bingkai + titik sudut + toolbar mengambang */
+  .seg.mfill { display: flex; flex: 1; } .seg.mfill button { flex: 1; padding: 4px 0; }
+  .mimg.fill { object-fit: cover; } .mimg.fill.contain { object-fit: contain; }
+  .mbg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; filter: blur(calc(28px * var(--k) * 4)) brightness(.8); transform: scale(1.08); pointer-events: none; }
   .selbox { position: absolute; z-index: 220; pointer-events: none; border: 1.5px solid var(--accent); border-radius: 4px;
     box-shadow: 0 0 0 1px rgba(0, 0, 0, .35); }
   .selbox > i { position: absolute; width: 10px; height: 10px; background: #fff; border: 1.5px solid var(--accent); border-radius: 3px;
@@ -1603,6 +1617,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .sc-media, .sc-text, .sc-fx, .sc-music { font-size: 11.5px; border-radius: 8px; }
   .sc-media .mth { width: 18px; height: 18px; }
   .film, .sc-foot, .sc-dim, .sc-clip, .sc-seg, .sc-cut, .sc-gap { top: 52px; height: 40px; }
+  .sc-gapj { top: 45px; }
   .sc-op { top: 52px; height: 15px; }
   .wave { top: 74px; height: 18px; }
   .sc-tr { top: 61px; }
@@ -2643,6 +2658,7 @@ function animAt(a, s, e, time) {
 const animCss = A => `translate(calc(${A.dx}px * var(--k)), calc(${A.dy}px * var(--k))) scale(${A.s})`;
 
 let E = null;            // resep edit
+let midPrevT = -1;      // posisi clip frame sebelumnya (deteksi melewati titik footage sisipan)
 let fp = null;           // footage yang sedang tampil di preview: { i: indeks E.footage, at: detik } — null = clip utama
 let playing = false, lastTick = 0;
 const fvid = document.createElement('video');  // pemutar footage video
@@ -2727,6 +2743,8 @@ function adoptEdit(d) {
   E.texts = E.texts || [];
   E.cuts = E.cuts || [];
   E.gaps = E.gaps || [];
+  // Musik tidak boleh lebih panjang dari file-nya (sisa lagu dari off)
+  for (const m of E.music || []) if (m.dur > 0) m.e = round3(Math.max(m.s + 0.2, Math.min(m.e, m.s + m.dur - (m.off || 0))));
   E.effects = (E.effects || []).filter(fx => EFFECTS[fx.type]);
   E.footage = E.footage || [];
   E.music = E.music || [];
@@ -3921,15 +3939,29 @@ function drawMedia(inClip) {
     el.dataset.mi = i;
     el.classList.toggle('gfx', !!m.gfx);
     el.hidden = isHidden(medTrack(m)) || !itemOn(m, inClip);
-    el.style.left = `calc(${m.x * 1080}px * var(--k))`;
-    el.style.top = `calc(${m.y * 1920}px * var(--k))`;
-    el.style.width = `calc(${m.w * 1080}px * var(--k))`;
+    // Isi layar: Penuh = gambar menutupi layar (terpotong), Blur = gambar utuh di tengah dengan latar blur dari gambar yang sama
+    const fill = !m.gfx && m.fill;
+    el.classList.toggle('fill', !!fill);
+    el.classList.toggle('contain', fill === 'blur');
+    el.style.left = `calc(${(fill ? 0.5 : m.x) * 1080}px * var(--k))`;
+    el.style.top = `calc(${(fill ? 0.5 : m.y) * 1920}px * var(--k))`;
+    el.style.width = `calc(${(fill ? 1 : m.w) * 1080}px * var(--k))`;
+    el.style.height = fill ? 'calc(1920px * var(--k))' : '';
     const A = animAt(m.anim, m.s, m.e, itemT(m) ?? t);
     el.style.transform = `translate(-50%, -50%) ${animCss(A)}`;
     el.style.opacity = A.a * (m.opacity ?? 100) / 100;
     el.style.zIndex = LZ['m:' + m.id] ?? 10;
+    let bg = L.querySelector(`[data-mbg="${m.id}"]`);
+    if (fill === 'blur') {
+      if (!bg) { bg = document.createElement('img'); bg.className = 'mbg'; bg.alt = ''; bg.dataset.mbg = m.id; L.insertBefore(bg, el); }
+      if (bg.dataset.f !== src) { bg.src = src; bg.dataset.f = src; }
+      bg.hidden = el.hidden;
+      bg.style.opacity = el.style.opacity;
+      bg.style.zIndex = el.style.zIndex;
+    } else bg?.remove();
   });
   L.querySelectorAll('.mimg').forEach(el => { if (!keep.has(el.dataset.mid)) el.remove(); });
+  L.querySelectorAll('.mbg').forEach(el => { if (!keep.has(el.dataset.mbg)) el.remove(); });
 }
 
 // Geser gambar media di preview: magnet ke garis tengah & batas area aman, tidak bisa keluar layar
@@ -3939,6 +3971,7 @@ function bindMediaDrag() {
     if (!el || e.button !== 0) return;
     e.stopPropagation();
     const i = +el.dataset.mi, m = E.media[i];
+    if (m.fill && !m.gfx) { pause(); if (sel.type !== 'media' || sel.i !== i) select({ type: 'media', i }); return; }   // isi layar: tidak digeser
     const k = $('phone').clientWidth / 1080, r = el.getBoundingClientRect();
     const w = r.width / k, h = r.height / k, x0 = m.x * 1080, y0 = m.y * 1920, sx = e.clientX, sy = e.clientY;
     let moving = false;
@@ -4154,6 +4187,7 @@ $('media-grid').addEventListener('click', async e => {
   }
   if (e.target.closest('#media-empty')) return $('media-input').click();
   const tile = e.target.closest('[data-mf]');
+  if (tile && midInsertAt !== null && E) return addMidFootage(mediaLib.find(m => m.file === tile.dataset.mf), midInsertAt);
   if (tile) addMediaToTimeline(mediaLib.find(m => m.file === tile.dataset.mf));
 });
 // Seret media dari pustaka ke timeline: track media = overlay, track video = footage di awal / akhir
@@ -4415,7 +4449,9 @@ const gapAt = time => (E.gaps || []).find(([a, b]) => time >= a && time < b - 0.
 
 function videoMarks() {
   const cuts = E.cuts.filter(c => c > E.trim[0] && c < E.trim[1]).map(c => `<span class="sc-cut" style="left:${x(c)}px"></span>`).join('');
-  const gaps = E.gaps.map(([a, b]) => `<span class="sc-gap" style="left:${x(a)}px;width:${x(b) - x(a)}px"></span>`).join('');
+  // Bagian terhapus tidak tampil (timeline merapat); di sambungannya ada penanda kecil untuk memulihkan
+  const gaps = baseGaps().map(([a, b]) => `<button type="button" class="sc-gapj" data-gapj="${a}" style="left:${x(a)}px" title="Bagian ${fmtTs(b - a)} dihapus di sini · klik untuk memulihkan">↺</button>`).join('')
+    + midPoints().map(at => `<button type="button" class="sc-midadd${midInsertAt === at ? ' on' : ''}" data-midadd="${at}" style="left:${x(at) - (midF().filter(f => Math.abs(f.at - at) <= 1e-6).reduce((a, f) => a + f.dur, 0)) * pps}px" title="Selipkan footage / gambar di sambungan ini">${ic('plus')}</button>`).join('');
   let seg = '';
   if (sel.type === 'video') { const [a, b] = segAt(sel.at); seg = `<span class="sc-seg" style="left:${x(a)}px;width:${x(b) - x(a)}px"></span>`; }
   return gaps + cuts + seg;
@@ -4717,7 +4753,7 @@ let inlineEd = null; // { kind: 'line' | 'hook', i, el }
 // Bingkai seleksi mengikuti teks yang dipilih (subtitle baris aktif atau hook) selama teks itu tampil
 // Nilai yang diubah saat kotak seleksi diperbesar / diperkecil
 function resizeTarget() {
-  if (sel.type === 'media' && E.media[sel.i] && !isLocked(medTrack(E.media[sel.i]))) {
+  if (sel.type === 'media' && E.media[sel.i] && !isLocked(medTrack(E.media[sel.i])) && !(E.media[sel.i].fill && !E.media[sel.i].gfx)) {
     const m = E.media[sel.i];
     return { get: () => m.w, set: v => { m.w = Math.round(v * 1e4) / 1e4; }, min: 0.05, max: 1.5 };
   }
@@ -4851,6 +4887,7 @@ function deleteSelectedText() {
 function seek(time) {
   if (fp) { fp = null; fvid.pause(); if (playing) vid.play(); }
   t = Math.max(E.base[0], Math.min(E.base[1], time));
+  midPrevT = t;   // posisi sesudah sisipan: sisipan di titik ini tidak diulang
   vid.currentTime = t - E.pad[0];
   updateTime();
   draw();
@@ -4968,17 +5005,48 @@ function setRangeEdge(edge) {
 /* ---------- Footage tambahan (awal / akhir clip) ---------- */
 // Waktu "virtual" timeline: footage awal, lalu rentang video (base), lalu footage akhir
 const preF = () => E.footage.filter(f => f.pos === 'pre');
-const postF = () => E.footage.filter(f => f.pos !== 'pre');
+const postF = () => E.footage.filter(f => f.pos !== 'pre' && f.pos !== 'mid');
+// Footage sisipan: diputar di sambungan potongan clip (at = detik video asli tempat sisipan, di dalam trim), urut menurut at
+const midF = () => E.footage.filter(f => f.pos === 'mid' && f.at > E.trim[0] + 0.01 && f.at < E.trim[1] - 0.01).sort((a, b) => a.at - b.at);
+const midsBefore = (tm, incl) => midF().reduce((a, f) => a + ((incl ? f.at <= tm + 1e-6 : f.at < tm - 1e-6) ? f.dur : 0), 0);
+const midTotal = () => sumDur(midF());
 const sumDur = list => list.reduce((a, f) => a + f.dur, 0);
 const preDur = () => sumDur(preF());
-const baseDur = () => E.base[1] - E.base[0];
+// Bagian yang dihapus (gap) dirapatkan di timeline seperti editor manual: timeline = rentang editor tanpa bagian terhapus.
+// cvT: detik video asli → detik timeline (dari awal rentang, + E.base[0]); ucvT: kebalikannya (titik sambungan → sesudah bagian terhapus)
+const baseGaps = () => (E.gaps || []).map(([a, b]) => [Math.max(a, E.base[0]), Math.min(b, E.base[1])]).filter(([a, b]) => b - a > 0.001).sort((p, q) => p[0] - q[0]);
+const gapsBefore = tm => baseGaps().reduce((acc, [a, b]) => acc + Math.max(0, Math.min(b, tm) - a), 0);
+// Footage sisipan ikut di dalam rentang clip: bagian clip sesudah titik sisip bergeser sepanjang footage itu
+const cvT = tm => tm - gapsBefore(tm) + midsBefore(tm, true);
+function ucvT(u) {
+  let s = E.base[0] + u;
+  // Urut menurut posisi di video asli; sisipan didahulukan dari bagian terhapus di titik yang sama
+  const ev = [...midF().map(f => [f.at, 0, f]), ...baseGaps().map(g => [g[0], 1, g])].sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  for (const [pos, k, o] of ev) {
+    if (s < pos - 1e-6) break;
+    if (k === 1) s += o[1] - o[0];
+    else if (s < pos + o.dur) return pos;   // di dalam footage sisipan: titik sambungnya
+    else s -= o.dur;
+  }
+  return s;
+}
+const baseDur = () => E.base[1] - E.base[0] - gapsBefore(E.base[1]) + midTotal();
+// Footage sisipan di posisi timeline v (null = bukan di sisipan)
+function midAtV(v) {
+  for (const f of midF()) { const a = footStart(f); if (v >= a - 1e-6 && v < a + f.dur) return { f, at: v - a }; }
+  return null;
+}
 const totalDur = () => preDur() + baseDur() + sumDur(postF());
 function footStart(f) {
+  if (f.pos === 'mid') {   // tepat sebelum bagian clip sesudah titik sisip; sisipan lain di titik yang sama berurutan
+    const M = midF();
+    return preDur() + f.at - gapsBefore(f.at) - E.base[0] + M.filter(g => g.at < f.at - 1e-6 || (Math.abs(g.at - f.at) <= 1e-6 && M.indexOf(g) < M.indexOf(f))).reduce((a, g) => a + g.dur, 0);
+  }
   let v = f.pos === 'pre' ? 0 : preDur() + baseDur();
   for (const g of f.pos === 'pre' ? preF() : postF()) { if (g === f) break; v += g.dur; }
   return v;
 }
-const curV = () => fp && E.footage[fp.i] ? footStart(E.footage[fp.i]) + fp.at : preDur() + t - E.base[0];
+const curV = () => fp && E.footage[fp.i] ? footStart(E.footage[fp.i]) + fp.at : preDur() + cvT(t) - E.base[0];
 const footUrl = f => 'previews/overlays/' + f.file;
 const footThumb = f => 'previews/overlays/' + (f.kind === 'video' ? f.file.replace(/\.\w+$/, '.thumb.jpg') : f.file);
 
@@ -4987,46 +5055,71 @@ const footThumb = f => 'previews/overlays/' + (f.kind === 'video' ? f.file.repla
    dan s/e = detik dari awal footage itu di video akhir, jadi bisa mulai di detik 0 video & berlanjut melewati sambungan ke clip. */
 // Video akhir: footage awal → bagian clip yang dipertahankan → footage akhir
 const keptBefore = tm => (tm - E.trim[0]) - (E.gaps || []).reduce((a, [p, q]) => a + Math.max(0, Math.min(q, tm) - Math.max(p, E.trim[0])), 0);
-const outTotal = () => preDur() + keptDur() + sumDur(postF());
+const outTotal = () => preDur() + keptDur() + midTotal() + sumDur(postF());
+// Mulai footage sisipan di video akhir
+const midOrderBefore = f => footStart(f) - (preDur() + f.at - gapsBefore(f.at) - E.base[0]);   // sisipan sebelum f (detik)
+const midOutStart = f => preDur() + keptBefore(f.at) + midOrderBefore(f);
+// Detik clip yang dipertahankan (dari awal trim) → detik video asli, melompati bagian terhapus
+function srcOfKept(k) {
+  let src = E.trim[0] + k;
+  for (const [a, b] of baseGaps()) if (b > E.trim[0] && src >= Math.max(a, E.trim[0]) - 1e-6) src += b - Math.max(a, E.trim[0]);
+  return Math.min(src, E.trim[1]);
+}
 function segStartO(id) {
   if (id === 'main') return preDur();
   const f = E.footage.find(g => g.id === id);
   if (!f) return null;
-  return f.pos === 'pre' ? footStart(f) : preDur() + keptDur() + footStart(f) - preDur() - baseDur();
+  if (f.pos === 'mid') return midF().includes(f) ? midOutStart(f) : null;
+  return f.pos === 'pre' ? footStart(f) : preDur() + keptDur() + midTotal() + footStart(f) - preDur() - baseDur();
 }
 // Detik video akhir di posisi putar sekarang (null = di luar video akhir, mis. bagian clip di luar trim)
 const outNow = () => fp && E.footage[fp.i] ? segStartO(E.footage[fp.i].id) + fp.at
-  : t < E.trim[0] - 0.01 || t > E.trim[1] + 0.01 ? null : preDur() + keptBefore(Math.max(E.trim[0], Math.min(E.trim[1], t)));
+  : t < E.trim[0] - 0.01 || t > E.trim[1] + 0.01 ? null : preDur() + keptBefore(Math.max(E.trim[0], Math.min(E.trim[1], t))) + midsBefore(t, true);
 // Timeline editor (virtual: footage + seluruh rentang clip termasuk bagian di luar trim) ↔ video akhir
 function vOfOut(o) {
-  const P = preDur(), K = keptDur();
+  const P = preDur(), K = keptDur(), M = midTotal();
   if (o <= P) return o;
-  if (o <= P + K) return P + E.trim[0] - E.base[0] + (o - P);
-  return P + baseDur() + (o - P - K);
+  if (o <= P + K + M) {   // video akhir → bagian clip (detik video asli, melompati bagian terhapus) atau footage sisipan → timeline
+    let before = 0;
+    for (const f of midF()) {
+      const mo = midOutStart(f);
+      if (o < mo - 1e-6) break;
+      if (o < mo + f.dur) return footStart(f) + (o - mo);
+      before += f.dur;
+    }
+    return P + cvT(srcOfKept(o - P - before)) - E.base[0];
+  }
+  return P + baseDur() + (o - P - K - M);
 }
 function outOfV(v) {
   const P = preDur(), B = baseDur();
   if (v < P) return v;
-  if (v <= P + B) return P + keptBefore(Math.max(E.trim[0], Math.min(E.trim[1], E.base[0] + v - P)));
-  return P + keptDur() + (v - P - B);
+  if (v <= P + B) {
+    const m = midAtV(v);
+    if (m) return midOutStart(m.f) + m.at;
+    const src = ucvT(v - P);
+    return P + keptBefore(Math.max(E.trim[0], Math.min(E.trim[1], src))) + midsBefore(src, true);
+  }
+  return P + keptDur() + midTotal() + (v - P - B);
 }
 // Rentang item di timeline editor (detik virtual)
 function itemV(m) {
-  if (!m.ref) return [preDur() + Math.max(m.s, E.base[0]) - E.base[0], preDur() + Math.min(m.e, E.base[1]) - E.base[0]];
+  // Item clip boleh melewati awal / akhir clip ke footage tambahan (s < awal clip = footage awal, e > akhir clip = footage akhir)
+  if (!m.ref) { const P = preDur() - E.base[0], T = totalDur(); return [Math.max(0, Math.min(T, P + cvT(m.s))), Math.max(0, Math.min(T, P + cvT(m.e)))]; }
   const o = segStartO(m.ref);
   return o === null ? [0, 0] : [vOfOut(o + m.s), vOfOut(o + m.e)];
 }
 // Waktu item (satuan s/e item) di posisi putar sekarang; null = item ini tidak sedang berjalan di bagian ini
 function itemT(m) {
-  if (!m.ref) return fp ? null : t;
+  if (!m.ref) return fp ? ucvT(curV() - preDur()) : t;   // di footage: lanjutan waktu clip (sebelum awal / sesudah akhir clip)
   const o = outNow(), b = segStartO(m.ref);
   return o === null || b === null ? null : o - b;
 }
-const itemOn = (m, inClip) => { if (!m.ref) return inClip && inSpan(m.s, m.e); const lt = itemT(m); return lt !== null && lt >= m.s && lt < m.e; };
+const itemOn = (m, inClip) => { if (!m.ref && !fp) return inClip && inSpan(m.s, m.e); const lt = itemT(m); return lt !== null && lt >= m.s && lt < m.e; };
 // Posisi timeline v → tempelan: di rentang clip = detik video asli, di footage = ref + detik dari awal footage itu
 function itemAnchor(v) {
   const P = preDur(), B = baseDur();
-  if (v >= P && v <= P + B) return { ref: null, s: E.base[0] + v - P };
+  if (v >= P && v <= P + B) return { ref: null, s: ucvT(v - P) };
   const a = sfxAnchor(v);
   return { ref: a.ref, s: a.at };
 }
@@ -5037,6 +5130,8 @@ const refNoteHtml = `<p class="muted small" style="margin:10px 0 0">Item ini ada
 // Pindah ke posisi virtual v (detik dari awal timeline)
 function seekV(v) {
   const P = preDur(), B = baseDur();
+  const mid = v >= P && v <= P + B ? midAtV(v) : null;
+  if (mid) return setFoot(E.footage.indexOf(mid.f), Math.max(0, Math.min(mid.f.dur - 0.02, mid.at)));
   const list = v < P ? preF() : v > P + B ? postF() : [];
   if (list.length) {
     let s = v < P ? 0 : P + B;
@@ -5045,7 +5140,7 @@ function seekV(v) {
       s += f.dur;
     }
   }
-  seek(E.base[0] + v - P);
+  seek(ucvT(v - P));
 }
 
 const footImgs = {};
@@ -5686,19 +5781,21 @@ const sfxUrl = file => 'previews/sfx/' + encodeURIComponent(file);
 const sfxMuted = () => !!E?.tracks?.sfx?.mute;
 // Posisi virtual timeline (detik) sebuah SFX, dan kebalikannya: posisi → tempelan ke footage / clip
 function sfxStart(x) {
-  if (x.ref === 'main') return preDur() + x.at - E.base[0];
+  if (x.ref === 'main') return preDur() + cvT(x.at) - E.base[0];
   const f = E.footage.find(g => g.id === x.ref);
   return f ? footStart(f) + x.at : 0;
 }
 function sfxAnchor(v) {
   const P = preDur(), B = baseDur();
+  const mid = v >= P && v <= P + B ? midAtV(v) : null;   // di footage sisipan: menempel ke footage itu
+  if (mid) return { ref: mid.f.id, at: round3(Math.max(0, Math.min(mid.f.dur, mid.at))) };
   const list = v < P ? preF() : v > P + B ? postF() : [];
   let s0 = v < P ? 0 : P + B;
   for (const f of list) {
     if (v < s0 + f.dur || f === list.at(-1)) return { ref: f.id, at: round3(Math.max(0, Math.min(f.dur, v - s0))) };
     s0 += f.dur;
   }
-  return { ref: 'main', at: round3(E.base[0] + Math.max(0, Math.min(B, v - P))) };
+  return { ref: 'main', at: round3(ucvT(Math.max(0, Math.min(B, v - P)))) };
 }
 function sfxTimelineHtml() {
   if (!E.sfx.length) return `<div class="sc-mempty" style="--top:266px"><span class="st">${ic('volume')} SFX: tambahkan dari menu Sound effect di panel kiri</span></div>`;
@@ -5983,7 +6080,14 @@ paintTrTab();
 
 // Footage berikutnya; setelah footage awal terakhir lanjut ke clip, setelah footage akhir terakhir berhenti
 function nextFoot() {
-  const f = E.footage[fp.i], list = f.pos === 'pre' ? preF() : postF(), nx = list[list.indexOf(f) + 1];
+  const f = E.footage[fp.i];
+  if (f.pos === 'mid') {   // sisipan selesai: sisipan berikutnya di titik yang sama, atau lanjut clip dari titik sisip
+    const M = midF(), nx = M[M.indexOf(f) + 1];
+    if (nx && Math.abs(nx.at - f.at) <= 1e-6) return setFoot(E.footage.indexOf(nx), 0);
+    seek(f.at); midPrevT = f.at;
+    return;
+  }
+  const list = f.pos === 'pre' ? preF() : postF(), nx = list[list.indexOf(f) + 1];
   if (nx) return setFoot(E.footage.indexOf(nx), 0);
   if (f.pos === 'pre') return seek(E.trim[0]);
   fp.at = f.dur;
@@ -5995,6 +6099,33 @@ function endMain() {
   const f = postF()[0];
   if (f) setFoot(E.footage.indexOf(f), 0); else pause();
 }
+
+/* ---------- Footage sisipan di sambungan potongan clip ---------- */
+// Titik sambungan di dalam trim: titik potong (gunting) & ujung bagian yang dihapus
+function midPoints() {
+  const pts = [...E.cuts, ...baseGaps().map(g => g[1])].filter(c => c > E.trim[0] + 0.05 && c < E.trim[1] - 0.05 && !gapAt(c));
+  return [...new Set(pts.map(round3))].sort((a, b) => a - b);
+}
+let midInsertAt = null;   // titik sisip yang menunggu media dipilih di panel Media
+function startMidInsert(at) {
+  midInsertAt = at;
+  pause();
+  document.querySelector('[data-lp="media"]')?.click();
+  renderTimeline();
+  toast('Pilih video / gambar di panel Media untuk diselipkan di sambungan ini (Esc = batal)');
+}
+function addMidFootage(lib, at) {
+  midInsertAt = null;
+  const f = { id: Math.random().toString(36).slice(2, 10), file: lib.file, name: lib.name, kind: lib.kind === 'video' ? 'video' : 'image',
+    pos: 'mid', at: round3(at), dur: lib.kind === 'video' ? round3(lib.dur) : 3 };
+  E.footage.push(f);
+  pause();
+  changed();
+  select({ type: 'footage', i: E.footage.indexOf(f) });
+  setFoot(E.footage.indexOf(f), 0);
+  toast(`Footage diselipkan di ${fmtTs(at - E.base[0])} · +${fmtTs(f.dur)}`);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && midInsertAt !== null) { midInsertAt = null; renderTimeline(); } });
 
 // Masukkan footage dari pustaka media. pos 'pre' / 'post', k = urutan di dalam kelompoknya
 function addFootage(lib, pos, k) {
@@ -6032,6 +6163,12 @@ function moveFootage(i) {
 }
 
 // Titik sisip footage di posisi virtual v: setengah kiri timeline = awal clip, setengah kanan = akhir clip
+// Sambungan potongan terdekat dari posisi timeline v (±14 px), null = tidak ada
+const midsAtPoint = at => midF().filter(f => Math.abs(f.at - at) <= 1e-6).reduce((a, f) => a + f.dur, 0);
+function midNear(v) {
+  for (const at of midPoints()) if (Math.abs((x(at) - midsAtPoint(at) * pps) - v * pps) < 14) return at;
+  return null;
+}
 function footDropAt(v) {
   const P = preDur(), B = baseDur(), pos = v < P + B / 2 ? 'pre' : 'post';
   const list = pos === 'pre' ? preF() : postF();
@@ -6067,9 +6204,9 @@ function bindTimelineDrop() {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
     if (tg.kind === 'med') {
-      const s = Math.max(E.trim[0], Math.min(E.trim[1] - 0.5, E.base[0] + tg.v - preDur()));
+      const s = Math.max(E.trim[0], Math.min(E.trim[1] - 0.5, ucvT(tg.v - preDur())));
       showDrop({ kind: 'med', left: x(s), width: Math.max(24, (Math.min(E.trim[1], s + 3) - s) * pps) });
-    } else showDrop({ kind: 'foot', left: footDropAt(tg.v).at * pps });
+    } else { const j = midNear(tg.v); showDrop({ kind: 'foot', left: j !== null ? x(j) - midsAtPoint(j) * pps : footDropAt(tg.v).at * pps }); }
   });
   sc.addEventListener('dragleave', e => { if (!sc.contains(e.relatedTarget)) showDrop(null); });
   sc.addEventListener('drop', e => {
@@ -6080,7 +6217,9 @@ function bindTimelineDrop() {
     dragMedia = null;
     showDrop(null);
     if (!tg) return;
-    if (tg.kind === 'med') return addMediaToTimeline(lib, E.base[0] + tg.v - preDur());
+    if (tg.kind === 'med') return addMediaToTimeline(lib, ucvT(tg.v - preDur()));
+    const j = midNear(tg.v);
+    if (j !== null) return addMidFootage(lib, j);   // dijatuhkan di sambungan potongan: jadi footage sisipan
     const d = footDropAt(tg.v);
     addFootage(lib, d.pos, d.k);
   });
@@ -6125,6 +6264,10 @@ function loop() {
     t = E.pad[0] + vid.currentTime;
     const g = gapAt(t);
     if (g) { if (g[1] >= E.trim[1] - 0.02) { t = g[0]; endMain(); } else { t = g[1]; vid.currentTime = t - E.pad[0]; } }
+    // Melewati titik sisip: putar footage sisipan dulu, lalu clip lanjut dari titik itu
+    const mf = !fp && midF().find(f => f.at > midPrevT + 1e-6 && f.at <= t + 1e-6);
+    if (mf) { t = mf.at; setFoot(E.footage.indexOf(mf), 0); }
+    midPrevT = t;
     if (t >= E.trim[1] && !fp) { t = E.trim[1]; endMain(); }
     updateTime();
     // Saat diputar, gambar hanya di callback frame video (gambar & waktu frame pasti cocok). Kalau digambar juga di sini,
@@ -6171,10 +6314,10 @@ function bindZoom() {
   }, { passive: false });
 }
 
-const x = time => (preDur() + time - E.base[0]) * pps;
+const x = time => (preDur() + cvT(time) - E.base[0]) * pps;
 const timeAt = clientX => {
   const r = $('tl').getBoundingClientRect();
-  return E.base[0] - preDur() + (clientX - r.left) / pps;
+  return ucvT((clientX - r.left) / pps - preDur());
 };
 const vAt = clientX => (clientX - $('tl').getBoundingClientRect().left) / pps;
 
@@ -6221,8 +6364,11 @@ function renderTimeline() {
     : `<div class="sc-mempty" style="--top:146px"><span class="st">${ic('gfx')} Grafik: pilih template dari menu Template grafik di panel kiri</span></div>`);
   if (!$('tlx')) $('tl').innerHTML = `<div class="film" id="film">${filmHtml()}</div><canvas class="wave" id="wave"></canvas><div class="tlx" id="tlx"></div><div class="tl-drop" id="tl-drop" hidden></div>`;
   drawWave();
+  const gsig = JSON.stringify([E.base, baseGaps(), midF().map(f => [f.at, f.dur])]);   // bagian terhapus berubah → jendela filmstrip digambar ulang
+  if (film.gsig !== gsig) { film.gsig = gsig; paintFilm(); }
   Object.assign($('film').style, { left: x(b0) + 'px', width: baseDur() * pps + 'px', right: 'auto' });
   const foots = E.footage.map((f, i) => {
+    if (f.pos === 'mid' && !midF().includes(f)) return '';   // titik sisip di luar trim: tidak dipakai
     const on = sel.type === 'footage' && sel.i === i;
     return `<div class="sc-foot${on ? ' on' : ''}" data-fo="${i}" style="left:${footStart(f) * pps}px;width:${f.dur * pps}px;--th:url('${footThumb(f)}')">
       <span class="nm">${ic(f.kind === 'video' ? 'film' : 'image')}${esc(f.name || 'Footage')} <small>${fmtTs(f.dur)}</small></span>${f.kind === 'image' ? '<span class="fh" data-drag="fdur"></span>' : ''}</div>`;
@@ -6325,15 +6471,15 @@ function drawWave() {
   // Amplitudo rata-rata per piksel (bukan puncak) lalu dihaluskan, supaya kurvanya tenang
   const raw = new Float32Array(w + 1);
   for (let px = 0; px <= w; px++) {
-    const i0 = Math.max(0, Math.floor((b0 + px / pps - E.pad[0]) * 100)), i1 = Math.min(wave.peaks.length, Math.max(i0 + 1, Math.ceil((b0 + (px + 1) / pps - E.pad[0]) * 100)));
+    const i0 = Math.max(0, Math.floor((ucvT(px / pps) - E.pad[0]) * 100)), i1 = Math.min(wave.peaks.length, Math.max(i0 + 1, Math.ceil((ucvT(px / pps) + 1 / pps - E.pad[0]) * 100)));
     let sum = 0;
     for (let i = i0; i < i1; i++) sum += wave.peaks[i];
-    raw[px] = i1 > i0 ? sum / (i1 - i0) : 0;
+    raw[px] = i1 > i0 && !midAtV(preDur() + px / pps) ? sum / (i1 - i0) : 0;   // di bawah footage sisipan: kosong
   }
   const amp = raw.map((_, i) => {
     let s = 0, n = 0;
     for (let k = -2; k <= 2; k++) if (raw[i + k] !== undefined) { s += raw[i + k]; n++; }
-    return Math.min(1, Math.sqrt(s / n / wave.max) * Math.min(2, clipVol(b0 + i / pps) / 100));
+    return Math.min(1, Math.sqrt(s / n / wave.max) * Math.min(2, clipVol(ucvT(i / pps)) / 100));
   });
   const path = () => {
     g.beginPath();
@@ -6353,7 +6499,11 @@ function drawWave() {
   g.save();
   g.beginPath();
   const segs = videoSegments().filter(([p, q]) => !gapAt((p + q) / 2));
-  for (const [p, q] of segs) g.rect((p - b0) * pps, 0, (q - p) * pps, h);
+  for (const [p, q] of segs) {   // bagian yang masuk clip, dipecah di titik sisip
+    let a = p;
+    for (const f of midF().filter(f => f.at > p && f.at < q)) { g.rect((cvT(a) - b0) * pps, 0, (f.at - a) * pps, h); a = f.at; }
+    g.rect((cvT(a) - b0) * pps, 0, (q - a) * pps, h);
+  }
   g.clip();
   paint('rgba(244, 246, 250, .2)', 'rgba(244, 246, 250, .6)');
   g.restore();
@@ -6362,9 +6512,23 @@ function drawWave() {
 /* ---------- Filmstrip timeline: frame clip diambil dari video proxy di browser (canvas), disimpan sebagai blob URL ---------- */
 const film = { key: '', n: 0, imgs: [], token: 0, ratio: 16 / 9, timer: null };
 const filmKey = () => meta?.proxy && E ? meta.proxy + '|' + E.base.join(',') : '';
-const filmHtml = () => film.key && film.key === filmKey()
+const filmStrip = () => film.key && film.key === filmKey()
   ? film.imgs.map(u => u ? `<img src="${u}" alt="">` : '<span class="ph"></span>').join('')
   : '<span class="ph"></span>';
+// Bagian terhapus dirapatkan: filmstrip (seluruh rentang) ditampilkan lewat jendela per bagian yang tersisa (dalam persen, ikut zoom)
+function filmHtml() {
+  const G = E ? baseGaps() : [], M = E ? midF() : [];
+  if (!G.length && !M.length) return filmStrip();
+  // Potongan berurutan: bagian terhapus dilewati, titik sisip memecah potongan (footage sisipan tampil di antaranya)
+  const [b0, b1] = E.base, full = b1 - b0, B = baseDur(), strip = filmStrip(), win = [];
+  const cutsAt = [...G, ...M.map(f => [f.at, f.at]), [b1, b1]].sort((p, q) => p[0] - q[0]);
+  let a = b0;
+  for (const [p, q] of cutsAt) {
+    if (p - a > 0.001) win.push(`<div class="fw" style="left:${(cvT(a) - b0) / B * 100}%;width:${(p - a) / B * 100}%"><div class="fi" style="left:${-(a - b0) / (p - a) * 100}%;width:${full / (p - a) * 100}%">${strip}</div></div>`);
+    a = Math.max(a, q);
+  }
+  return win.join('');
+}
 function filmCount() {
   const w = $('film')?.clientWidth || $('tl')?.clientWidth || 800;
   return Math.max(4, Math.min(48, Math.round(w / (44 * film.ratio))));
@@ -6427,6 +6591,16 @@ function bindTimeline() {
   tl.addEventListener('pointerdown', e => {
     e.preventDefault();
     window.getSelection()?.removeAllRanges();
+    const ma = e.target.closest('[data-midadd]');
+    if (ma) return startMidInsert(+ma.dataset.midadd);
+    const gj = e.target.closest('[data-gapj]');
+    if (gj) {   // pulihkan bagian yang dihapus di sambungan ini
+      pause();
+      const a = +gj.dataset.gapj;
+      E.gaps = E.gaps.filter(([p]) => Math.abs(Math.max(p, E.base[0]) - a) > 1e-6);
+      changed(); select({ type: 'video', at: a + 0.001 });
+      return toast('Bagian yang dihapus dipulihkan');
+    }
     const lb = e.target.closest('.sc-lbl');
     if (lb) {
       pause();
@@ -6598,9 +6772,10 @@ function bindTimeline() {
       // Magnet ke playhead & batas trim (±8px); hanya untuk item di rentang clip (detik video asli)
       const mag = v => { if (m.ref) return v; for (const p of [t, E.trim[0], E.trim[1]]) if (Math.abs(p - v) * pps < 8) return p; return v; };
       // Item di bagian footage: batas = seluruh video akhir, waktu pointer dalam satuan item
-      const [b0, b1] = m.ref ? refRange(m) : E.base;
+      // Item clip: boleh memanjang ke footage tambahan di awal / akhir (seluruh timeline)
+      const [b0, b1] = m.ref ? refRange(m) : [E.base[0] - preDur(), E.base[1] + sumDur(postF())];
       const time = m.ref ? outOfV(vAt(e.clientX)) - segStartO(m.ref) : timeAt(e.clientX);
-      const seekItem = v => m.ref ? seekV(vOfOut(segStartO(m.ref) + v)) : seek(v);
+      const seekItem = v => m.ref ? seekV(vOfOut(segStartO(m.ref) + v)) : seekV(preDur() + cvT(v) - E.base[0]);
       if (drag.kind === 'mm') {
         // Geser bebas di seluruh timeline: di bagian footage / intro item menempel ke footage, di rentang clip ke detik video asli
         const d = m.e - m.s;
@@ -6609,7 +6784,7 @@ function bindTimeline() {
         if (!a.ref) {
           s0 = mag(s0);
           if (Math.abs(mag(s0 + d) - (s0 + d)) > 0) s0 = mag(s0 + d) - d;
-          s0 = Math.max(E.base[0], Math.min(E.base[1] - d, s0));
+          s0 = Math.max(E.base[0], Math.min(E.base[1] + sumDur(postF()) - d, s0));   // ekor item boleh masuk footage akhir
         }
         if (a.ref) m.ref = a.ref; else delete m.ref;
         m.s = round3(s0); m.e = round3(s0 + d);
@@ -7121,13 +7296,12 @@ function renderPropsBody() {
       <div class="p-sec">
         <h3><span>Media</span> <button class="back-link" data-p="back">← Kembali</button></h3>
         <div class="ov-file"><img class="ov-thumb" src="previews/overlays/${m.file}" alt=""><div style="min-width:0"><b style="font-size:13px;word-break:break-all">${esc(m.name || 'Gambar')}</b>
-          <div class="muted small">${fmtDur(m.e - m.s)} tampil</div></div></div>
-        ${m.ref ? refNoteHtml : `<div class="p-row"><label>Mulai</label>${stepper('ms', m.s)}</div>
-        <div class="p-row"><label>Selesai</label>${stepper('me', m.e)}</div>`}
-        <div class="p-row"><label>Ukuran</label><input type="range" min="0.1" max="1" step="0.01" data-k="media.${sel.i}.w" value="${m.w}"><span class="val">${Math.round(m.w * 100)}%</span></div>
+          <div class="muted small">${fmtDur(m.e - m.s)} tampil · atur waktu di timeline, ukuran & posisi langsung di layar</div></div></div>
+        <div class="p-row"><label>Isi layar</label><div class="seg mfill">${[['', 'Bebas'], ['cover', 'Penuh'], ['blur', 'Blur']].map(([k, n]) =>
+          `<button type="button" data-mfill="${k}" class="${(m.fill || '') === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
         <div class="p-row"><label>Opacity</label><input type="range" min="0" max="100" step="1" data-k="media.${sel.i}.opacity" value="${m.opacity ?? 100}"><span class="val">${m.opacity ?? 100}%</span></div>
         <div class="p-actions">
-          <button class="btn sm" data-p="media-center">${ic('align-center')} Ke tengah</button>
+          ${m.fill ? '' : `<button class="btn sm" data-p="media-center">${ic('align-center')} Ke tengah</button>`}
           <button class="btn sm danger" data-p="media-remove">${ic('trash')} Hapus dari timeline</button>
         </div>
       </div></div>` + animPanelHtml();
@@ -7548,6 +7722,12 @@ function bindProps() {
       tg.obj.anim = { ...tg.def, ...(tg.obj.anim || {}), [b.dataset.anim]: b.dataset.v };
       changed(); renderProps(); draw();
       if (b.dataset.v !== 'none') playAnim(b.dataset.anim);
+      return;
+    }
+    if (b.dataset.mfill !== undefined && sel.type === 'media' && E.media[sel.i]) {   // isi layar media: bebas / penuh / blur
+      const m = E.media[sel.i];
+      if (b.dataset.mfill) m.fill = b.dataset.mfill; else delete m.fill;
+      changed(); renderProps(); draw();
       return;
     }
     if (b.dataset.subtpl) return applySubTpl(b.dataset.subtpl);

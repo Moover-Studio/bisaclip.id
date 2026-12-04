@@ -1724,11 +1724,16 @@ switch ($action) {
             respond(['error' => 'Pilih minimal satu akun tujuan.'], 400);
         }
         $pairs = [];   // [job, item]
-        $pid = (string) ($in['project'] ?? '');
-        $project = valid_job_id($pid) ? read_project($pid) : null;
+        // projects = beberapa room clip sekaligus (dari Room akun); project = satu room clip (lama)
+        $pids = array_values(array_unique(array_map('strval', (array) ($in['projects'] ?? [$in['project'] ?? '']))));
+        $items = [];
+        foreach (array_slice($pids, 0, 50) as $pid) {
+            $project = valid_job_id($pid) ? read_project($pid) : null;
+            array_push($items, ...array_values((array) ($project['items'] ?? [])));
+        }
         $wanted = array_map('strval', (array) ($in['jobs'] ?? []));
         $have = repliz_status_by_job();
-        foreach ((array) ($project['items'] ?? []) as $item) {
+        foreach ($items as $item) {
             $j = read_job((string) ($item['job_id'] ?? ''));
             if (!$j || ($j['status'] ?? '') !== 'done' || ($wanted && !in_array($j['id'], $wanted, true))) {
                 continue;
@@ -1745,6 +1750,11 @@ switch ($action) {
         $at = (int) ($in['at'] ?? 0);
         $times = (array) ($in['times'] ?? []);   // { job: timestamp } dari ringkasan "Jadwalkan semua" (sudah dicek user)
         $texts = (array) ($in['texts'] ?? []);
+        // covers = { job: 'auto' | data URL JPEG dari editor sampul }; tidak ada = frame detik 1,5
+        $covers = [];
+        foreach ((array) ($in['covers'] ?? []) as $cj => $cv) {
+            $covers[(string) $cj] = $cv === 'auto' ? 'auto' : repliz_save_cover((string) $cv);
+        }
         $n = 0;
         $plan = [];
         try {
@@ -1758,7 +1768,7 @@ switch ($action) {
                     $when = repliz_next_slots(1, $ids, $k === 0 ? null : $prev + 60)[0]['at'] ?? (time() + 3600);
                 }
                 $prev = $when;
-                $n += repliz_enqueue($j, $item, $accs, $when, isset($texts[$j['id']]) ? (array) $texts[$j['id']] : null);
+                $n += repliz_enqueue($j, $item, $accs, $when, isset($texts[$j['id']]) ? (array) $texts[$j['id']] : null, $covers[$j['id']] ?? '');
                 $plan[] = ['job' => $j['id'], 'at' => $when];
             }
         } catch (Throwable $e) {
@@ -3375,6 +3385,7 @@ switch ($action) {
         $rj = !empty($p['render_job']) ? read_job($p['render_job']) : null;
         respond(['project' => $p, 'native' => mproj_native_short($p), 'qualities' => MPROJ_QUALITIES, 'ratios' => array_keys(MPROJ_RATIOS),
             'render' => $rj ? array_intersect_key($rj, array_flip(['id', 'status', 'stage', 'progress', 'error', 'file', 'size', 'note'])) : null,
+            'sub' => ($sj = !empty($p['sub_job']) ? read_job($p['sub_job']) : null) ? array_intersect_key($sj, array_flip(['id', 'status', 'stage', 'progress', 'error', 'count'])) : null,
             'ai' => mproj_ai_available()]);
 
     case 'mproj_save':
@@ -3446,7 +3457,7 @@ switch ($action) {
                     $s0 = round($clamp($m['s'] ?? 0, 0, 3600), 3);
                     $mu[] = ['id' => preg_match('/^[a-z0-9]{4,12}$/', (string) ($m['id'] ?? '')) ? $m['id'] : bin2hex(random_bytes(4)), 'file' => $m['file'],
                         'name' => mb_substr((string) ($m['name'] ?? 'Musik'), 0, 80), 'dur' => round($clamp($m['dur'] ?? 0, 0, 36000), 3),
-                        's' => $s0, 'e' => round(max($s0 + 0.2, $clamp($m['e'] ?? $s0 + 10, 0, 3600)), 3), 'off' => round($clamp($m['off'] ?? 0, 0, 36000), 3),
+                        's' => $s0, 'e' => round(max($s0 + 0.2, min($clamp($m['e'] ?? $s0 + 10, 0, 3600), (float) ($m['dur'] ?? 0) > 0 ? $s0 + (float) $m['dur'] - $clamp($m['off'] ?? 0, 0, 36000) : 3600)), 3), 'off' => round($clamp($m['off'] ?? 0, 0, 36000), 3),
                         'vol' => (int) $clamp($m['vol'] ?? 40, 0, 100), 'fin' => round($clamp($m['fin'] ?? 0, 0, 10), 1), 'fout' => round($clamp($m['fout'] ?? 1.5, 0, 10), 1)];
                 }
                 $p['music'] = $mu;
@@ -3470,10 +3481,14 @@ switch ($action) {
                 }
                 $p['pips'] = $pp;
             }
+            if (isset($in['subs']) && is_array($in['subs'])) {
+                // Subtitle otomatis: baris & kata (bisa diedit), gaya, aktif / mati
+                $p['subs'] = mproj_subs_clean($in['subs'], $total) + ['at' => $p['subs']['at'] ?? 0];
+            }
             if (isset($in['tracks']) && is_array($in['tracks'])) {
                 // Status track timeline: sembunyikan (mata), kunci, bisukan
                 $tk = [];
-                foreach (['gfx', 'pip', 'video', 'music'] as $k) {
+                foreach (['sub', 'gfx', 'pip', 'video', 'music'] as $k) {
                     $tk[$k] = ['hide' => !empty($in['tracks'][$k]['hide']), 'lock' => !empty($in['tracks'][$k]['lock']), 'mute' => !empty($in['tracks'][$k]['mute'])];
                 }
                 $p['tracks'] = $tk;
@@ -3539,6 +3554,45 @@ switch ($action) {
         spawn_worker($jid);
         respond(['mid' => $mid, 'ok' => true, 'done' => true]);
 
+    case 'mproj_media_logo':
+        // Logo brand kit (preset editor clip) → media gambar project, supaya bisa dipasang sebagai overlay media. Logo yang sama dipakai ulang.
+        require_once __DIR__ . '/mproject_lib.php';
+        $in = input();
+        $pid = (string) ($in['id'] ?? '');
+        $file = basename((string) ($in['file'] ?? ''));
+        $p = read_mproj($pid);
+        if (!$p) {
+            respond(['error' => 'Project tidak ditemukan.'], 404);
+        }
+        if (!footage_file_ok($file) || !preg_match('/\.(png|jpg|webp)$/', $file)) {
+            respond(['error' => 'File logo tidak ditemukan.'], 404);
+        }
+        foreach ($p['media'] as $m) {
+            if (($m['src'] ?? '') === $file && in_array($m['status'], ['done', 'processing', 'queued'], true)) {
+                respond(['mid' => $m['mid'], 'project' => $p]);
+            }
+        }
+        $mid = bin2hex(random_bytes(4));
+        $ext = pathinfo($file, PATHINFO_EXTENSION);
+        $name = mb_substr(basename((string) ($in['name'] ?? 'Logo')), 0, 80) . ".$ext";
+        $m = ['mid' => $mid, 'name' => $name, 'ext' => $ext, 'kind' => 'image', 'src' => $file, 'status' => 'processing', 'added_at' => time()];
+        @mkdir(mproj_media_dir($pid), 0777, true);
+        if (!@copy(OVERLAY_DIR . "/$file", mproj_media_file($pid, $m))) {
+            respond(['error' => 'Logo gagal disalin.'], 500);
+        }
+        @chmod(mproj_media_file($pid, $m), 0666);
+        $jid = bin2hex(random_bytes(8));
+        write_job(['id' => $jid, 'kind' => 'mproj_media', 'project_id' => $pid, 'media_id' => $mid, 'title' => $name,
+            'status' => 'queued', 'stage' => 'Menunggu…', 'progress' => 0, 'created_at' => time(), 'updated_at' => time()]);
+        $m['job'] = $jid;
+        $m['size'] = (int) @filesize(mproj_media_file($pid, $m));
+        $p = update_mproj($pid, function ($p) use ($mid, $m) {
+            $p['media'][$mid] = $m;
+            return $p;
+        });
+        spawn_worker($jid);
+        respond(['mid' => $mid, 'project' => $p]);
+
     case 'mproj_media_delete':
         require_once __DIR__ . '/mproject_lib.php';
         $in = input();
@@ -3583,11 +3637,37 @@ switch ($action) {
         $short = in_array((int) ($in['short'] ?? 0), MPROJ_QUALITIES, true) ? (int) $in['short'] : mproj_native_short($p);
         $jid = bin2hex(random_bytes(8));
         write_job(['id' => $jid, 'kind' => 'mproj_render', 'project_id' => $p['id'], 'title' => $p['name'], 'timeline' => $p['timeline'],
-            'overlays' => $p['overlays'] ?? [], 'music' => $p['music'] ?? [], 'pips' => $p['pips'] ?? [], 'tracks' => $p['tracks'] ?? [],
+            'overlays' => $p['overlays'] ?? [], 'music' => $p['music'] ?? [], 'pips' => $p['pips'] ?? [], 'tracks' => $p['tracks'] ?? [], 'subs' => $p['subs'] ?? [],
             'ratio' => $p['ratio'], 'short' => $short, 'upscale' => !empty($in['upscale']),
             'status' => 'queued', 'stage' => 'Menunggu…', 'progress' => 0, 'created_at' => time(), 'updated_at' => time()]);
         update_mproj($p['id'], function ($p) use ($jid) {
             $p['render_job'] = $jid;
+            return $p;
+        });
+        spawn_worker($jid);
+        respond(['ok' => true, 'job' => $jid]);
+
+    case 'mproj_sub':
+        // Subtitle otomatis: transkrip suara timeline (Whisper lokal, gratis), hasilnya baris subtitle per kata
+        require_once __DIR__ . '/mproject_lib.php';
+        $in = input();
+        $p = read_mproj((string) ($in['id'] ?? ''));
+        if (!$p) {
+            respond(['error' => 'Project tidak ditemukan.'], 404);
+        }
+        if (!$p['timeline']) {
+            respond(['error' => 'Timeline masih kosong. Seret footage ke timeline dulu.'], 400);
+        }
+        $old = !empty($p['sub_job']) ? read_job($p['sub_job']) : null;
+        if ($old && in_array($old['status'], ['queued', 'converting'], true)) {
+            respond(['error' => 'Subtitle masih dibuat.'], 409);
+        }
+        $jid = bin2hex(random_bytes(8));
+        write_job(['id' => $jid, 'kind' => 'mproj_sub', 'project_id' => $p['id'], 'title' => $p['name'], 'timeline' => $p['timeline'],
+            'lang' => in_array($in['lang'] ?? '', ['id', 'en'], true) ? $in['lang'] : 'auto', 'per' => (int) max(1, min(8, (int) ($in['per'] ?? 4))),
+            'status' => 'queued', 'stage' => 'Menunggu…', 'progress' => 0, 'created_at' => time(), 'updated_at' => time()]);
+        update_mproj($p['id'], function ($p) use ($jid) {
+            $p['sub_job'] = $jid;
             return $p;
         });
         spawn_worker($jid);

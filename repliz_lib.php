@@ -194,7 +194,7 @@ function repliz_caption(array $item, string $lang = 'id'): array
  * bawaan dari repliz_caption). Satu tiket per akun; tiket yang sama (job + akun) yang belum tayang diganti.
  * Hasil: jumlah tiket dibuat.
  */
-function repliz_enqueue(array $job, array $item, array $accounts, int $at, ?array $text = null): int
+function repliz_enqueue(array $job, array $item, array $accounts, int $at, ?array $text = null, string $cover = ''): int
 {
     if (($job['status'] ?? '') !== 'done' || empty($job['file']) || !is_file(DOWNLOAD_DIR . '/' . $job['file'])) {
         throw new RuntimeException('Clip belum selesai dirender atau file-nya sudah dihapus.');
@@ -224,6 +224,7 @@ function repliz_enqueue(array $job, array $item, array $accounts, int $at, ?arra
             'at' => $at,
             'title' => $isYt ? ($text['title'] ?? $cap['title']) : '',
             'description' => $isYt ? ($text['yt_description'] ?? $cap['caption']) : ($text['description'] ?? $cap['full']),
+            'cover' => $cover,   // '' = frame detik 1,5; 'auto' = sampul pilihan platform; hash = gambar dari editor sampul
             'status' => 'queued', 'queued_at' => time(),
         ]);
         $n++;
@@ -324,7 +325,7 @@ function repliz_upload_file(string $jobId, string $path, ?callable $onProgress =
     $name = preg_replace('/[^\w.\- ]+/u', '', pathinfo($path, PATHINFO_FILENAME));
     $name = trim(mb_substr(preg_replace('/\s+/', '-', $name), 0, 80), '-') ?: 'clip';
     [$id, $url] = repliz_put_file($path, "$name.mp4", 'video/mp4', $onProgress);
-    repliz_write_json($cacheF, ['id' => $id, 'url' => $url, 'size' => (int) filesize($path), 'at' => time()] + array_intersect_key((array) $c, ['thumb_id' => 1, 'thumb' => 1]));
+    repliz_write_json($cacheF, ['id' => $id, 'url' => $url, 'size' => (int) filesize($path), 'at' => time()] + array_intersect_key((array) $c, ['thumb_id' => 1, 'thumb' => 1, 'covers' => 1]));
     return $url;
 }
 
@@ -358,6 +359,48 @@ function repliz_upload_thumb(string $jobId, string $videoPath): string
     return $url;
 }
 
+/**
+ * Sampul pilihan user (dari editor sampul di dialog Jadwalkan): JPEG 9:16 disimpan lokal di storage/repliz/covers/<hash>.jpg,
+ * diunggah ke Repliz sekali per job (cache di files/<job>.json → covers). Hasil: URL, atau '' kalau gagal.
+ */
+function repliz_upload_cover(string $jobId, string $hash): string
+{
+    $jpg = REPLIZ_DIR . "/covers/$hash.jpg";
+    $cacheF = REPLIZ_DIR . "/files/$jobId.json";
+    $c = json_decode((string) @file_get_contents($cacheF), true) ?: [];
+    if (!empty($c['covers'][$hash]['url'])) {
+        return $c['covers'][$hash]['url'];
+    }
+    if (!preg_match('/^[a-f0-9]{16}$/', $hash) || !is_file($jpg)) {
+        return '';
+    }
+    try {
+        [$id, $url] = repliz_put_file($jpg, "cover-$jobId-$hash.jpg", 'image/jpeg');
+    } catch (Throwable) {
+        return '';
+    }
+    $c = json_decode((string) @file_get_contents($cacheF), true) ?: [];
+    $c['covers'][$hash] = ['id' => $id, 'url' => $url];
+    repliz_write_json($cacheF, $c);
+    return $url;
+}
+
+/** Simpan sampul dari dialog (data URL JPEG). Hasil: hash file, atau '' kalau datanya tidak valid. */
+function repliz_save_cover(string $dataUrl): string
+{
+    if (!preg_match('#^data:image/jpeg;base64,([A-Za-z0-9+/=]+)$#', $dataUrl, $m)) {
+        return '';
+    }
+    $bin = base64_decode($m[1], true);
+    if ($bin === false || strlen($bin) < 1000 || strlen($bin) > 8 * 1024 * 1024 || !@getimagesizefromstring($bin)) {
+        return '';
+    }
+    $hash = substr(sha1($bin), 0, 16);
+    @mkdir(REPLIZ_DIR . '/covers', 0777, true);
+    @file_put_contents(REPLIZ_DIR . "/covers/$hash.jpg", $bin);
+    return $hash;
+}
+
 /** Isi jadwal Repliz untuk satu tiket (sama untuk buat & ubah jadwal). */
 function repliz_schedule_body(array $t, string $url, string $thumb = ''): array
 {
@@ -368,8 +411,9 @@ function repliz_schedule_body(array $t, string $url, string $thumb = ''): array
         'description' => $t['description'],
         // Instagram & Facebook: Reel; TikTok & YouTube: video (YouTube vertikal ≤ 3 menit otomatis jadi Shorts)
         'type' => in_array($type, ['instagram', 'facebook'], true) ? 'reel' : 'video',
-        // thumbnail = pratinjau di Repliz; customThumbnail false = platform tetap memilih sampulnya sendiri
-        'medias' => [['type' => 'video', 'url' => $url, 'thumbnail' => $thumb, 'customThumbnail' => false, 'alt' => '']],
+        // thumbnail = sampul video. customThumbnail true = TikTok / Instagram / Facebook / YouTube memakai gambar ini;
+        // cover 'auto' = platform memilih sampulnya sendiri (thumbnail hanya pratinjau di Repliz)
+        'medias' => [['type' => 'video', 'url' => $url, 'thumbnail' => $thumb, 'customThumbnail' => $thumb !== '' && ($t['cover'] ?? '') !== 'auto', 'alt' => '']],
         'additionalInfo' => array_filter([
             'isAiGenerated' => $s['ai_label'],
             'isShareToFeed' => $type === 'instagram' ? true : null,
@@ -533,6 +577,10 @@ function repliz_cleanup_files(): void
             [$code] = !empty($c['id']) ? repliz_http('DELETE', '/public/storage/file/' . rawurlencode($c['id']), null, 15) : [204];
             if (!empty($c['thumb_id'])) {
                 repliz_http('DELETE', '/public/storage/file/' . rawurlencode($c['thumb_id']), null, 15);   // thumbnail juga
+            }
+            foreach ((array) ($c['covers'] ?? []) as $h => $cv) {   // sampul pilihan user
+                repliz_http('DELETE', '/public/storage/file/' . rawurlencode((string) $cv['id']), null, 15);
+                @unlink(REPLIZ_DIR . '/covers/' . basename((string) $h) . '.jpg');
             }
         } catch (Throwable) {
             return;   // internet putus: coba lagi nanti
