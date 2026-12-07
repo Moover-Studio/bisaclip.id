@@ -304,7 +304,7 @@ const accOf = c => (data.accounts || []).find(a => a.id === c.account_id);
 const avatar = a => accAvatar(a);
 
 async function load() {
-  history.replaceState(null, '', month === today.slice(0, 7) ? 'calendar.php' : `calendar.php?month=${month}`);
+  history.replaceState(null, '', month === today.slice(0, 7) ? 'calendar' : `calendar?month=${month}`);
   $('title').textContent = parse(month).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
   $('days').innerHTML = '<div class="empty" style="grid-column:1/-1"><span class="spin"></span></div>';
   try { data = await api('upload_calendar', null, `&month=${month}`); data.accounts = []; accFilter = 'all'; } // fitur akun dihapus: semua clip, jam rekomendasi umum

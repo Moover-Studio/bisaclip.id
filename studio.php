@@ -520,13 +520,13 @@ async function load() {
   paintHistBtn();
   if (!$('hist-modal').hidden) renderHistory();
   // Proyek sudah dibuat dari analisa: pakai id proyek di URL supaya tautan editor & beranda konsisten
-  if (project && ID !== project.id) { ID = project.id; history.replaceState(null, '', 'studio.php?id=' + ID); }
+  if (project && ID !== project.id) { ID = project.id; history.replaceState(null, '', 'studio?id=' + ID); }
   // Dari room akun: ?jadwal=<iid>&acc=<akun> → langsung buka Jadwalkan clip itu dengan akun itu terpilih (sekali)
   const QP = new URLSearchParams(location.search);
   if (project && QP.get('jadwal') && !window.__jadwalDone) {
     window.__jadwalDone = true;
     const it = project.items.find(x => x.iid === QP.get('jadwal'));
-    history.replaceState(null, '', 'studio.php?id=' + project.id);
+    history.replaceState(null, '', 'studio?id=' + project.id);
     if (it && jobs[it.job_id]?.status === 'done') { rpzPrefer = QP.get('acc'); setTimeout(() => openRpzStudio(it), 300); }
   }
   // Job tambah clip baru selesai sejak dilihat terakhir: beri tahu hasilnya

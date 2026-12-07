@@ -502,10 +502,11 @@ function art_script(array $c, array $set, array $imgs, callable $stage, string $
 }
 
 /** Voice over narasi (Gemini TTS) → WAV 48 kHz stereo, hening awal/akhir dibuang. */
-function art_tts(string $script, string $voice, string $tone, string $lang, string $out, string $cancelFlag): void
+function art_tts(string $script, string $voice, string $tone, string $lang, string $out, string $cancelFlag,
+    string $profile = 'Kreator konten yang membawakan video ulasan produk pendek di TikTok/Reels'): void
 {
     $style = TTS_STYLES[$tone][1] ?? TTS_STYLES['excited'][1];
-    $prompt = "# AUDIO PROFILE: Kreator konten yang membawakan video ulasan produk pendek di TikTok/Reels\n\n"
+    $prompt = "# AUDIO PROFILE: $profile\n\n"
         . "### DIRECTOR'S NOTES\nStyle: $style. Natural, percaya diri, seperti orang sungguhan bercerita ke teman, tidak kaku dan tidak seperti membaca.\n"
         . "Pace: cepat dan mengalir khas video pendek, jeda singkat antar kalimat.\n"
         . ($lang === 'en' ? "Accent: natural American English.\n" : "Accent: Indonesia (Jakarta), pelafalan kata Indonesia & nama merek yang benar.\n")

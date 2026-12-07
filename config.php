@@ -447,6 +447,22 @@ function clip_encoders(int $mbps, ?string $codec = null): array
     return venc_list(["-c:v h264_videotoolbox -profile:v high -b:v {$mbps}M", '-c:v libx264 -crf 16 -preset medium -profile:v high']);
 }
 
+/**
+ * Penyebab error ffmpeg yang paling informatif dari stderr: baris "Terminating thread / Conversion failed / Error while ..." hanya akibat,
+ * jadi yang dicari baris error pertama yang menyebut filter / input / encoder / file. Kosong = baris terakhir.
+ */
+function ffmpeg_cause(array $tail): string
+{
+    $lines = array_values(array_filter(array_map('trim', $tail), fn($l) => $l !== '' && !preg_match('/^(frame|fps|stream_|bitrate|total_size|out_time|dup_frames|drop_frames|speed|progress)=/', $l)));
+    $noise = '/Terminating thread|Conversion failed|Error while (filtering|processing|decoding)|Nothing was written|Task finished with error|Error closing|could not open encoder$/i';
+    foreach ($lines as $l) {
+        if (preg_match('/error|invalid|failed|not supported|no such|unable|cannot|could not|mismatch|unknown/i', $l) && !preg_match($noise, $l)) {
+            return mb_substr($l, 0, 300);
+        }
+    }
+    return mb_substr((string) end($lines) ?: 'Terjadi kesalahan tidak diketahui.', 0, 300);
+}
+
 /* ---------- Konsep clip (modal "Atur clip"): fokus momen yang dicari AI, boleh pilih lebih dari satu ---------- */
 // key => [label, penjelasan untuk user, instruksi untuk AI]
 const CLIP_CONCEPTS = [

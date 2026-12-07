@@ -8897,7 +8897,7 @@ function commitClip(iid, d, v) {
   pause();
   if (!vcache.has(IID) && vid.src) vcache.set(IID, { url: vid.getAttribute('src'), v: vid, ready: null });
   IID = iid;
-  history.replaceState(null, '', `editor.php?project=${PID}&item=${iid}`);
+  history.replaceState(null, '', `editor?project=${PID}&item=${iid}`);
   vid.onseeked = null;
   vid = v;
   vfT = null;
@@ -8925,7 +8925,7 @@ function openClip(iid, force) {
   meta = null;
   sel = { type: 'clip' };
   IID = iid;
-  history.replaceState(null, '', `editor.php?project=${PID}&item=${iid}`);
+  history.replaceState(null, '', `editor?project=${PID}&item=${iid}`);
   // Video lama dibiarkan (mungkin ada di cache); clip ini memakai elemen video baru
   vid.onseeked = vid.onloadeddata = null;
   vid = document.createElement('video');

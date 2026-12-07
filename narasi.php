@@ -1,0 +1,489 @@
+<?php
+// Clip narasi: tulis topik (atau minta ide ke AI) → olah jadi beberapa judul hook → pilih satu → AI menulis narasi, membuat voice over,
+// mencari & memilih potongan footage YouTube yang cocok per kalimat, lalu merakitnya cut to cut. API: narasi_* di api.php, proses: narasi_lib.php.
+// Tampilan: wizard 4 langkah (Topik → Judul → Pengaturan → Proses) + riwayat video narasi.
+require __DIR__ . '/config.php';
+require_once __DIR__ . '/editor_lib.php';
+require_local();
+ensure_dirs();
+?>
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0a0b0d">
+<link rel="icon" type="image/png" href="assets/favicon-32.png">
+<title>Clip narasi · BisaClip</title>
+<link rel="stylesheet" href="assets/app.css?v=<?= filemtime(__DIR__ . '/assets/app.css') ?>">
+<style>
+  .wrap.nar { max-width: 1000px; }
+  .nhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 6px 2px 22px; }
+  .eyebrow { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #7cc4ff; }
+  .nhead h1 { margin: 6px 0 6px; font-size: 26px; letter-spacing: -.015em; }
+  .nhead p { margin: 0; max-width: 620px; font-size: 13.5px; line-height: 1.55; color: var(--muted); }
+
+  /* Stepper */
+  .stepper { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 18px; }
+  .st { position: relative; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 0; border: 0; background: none; color: var(--muted); font: inherit; text-align: left; cursor: default; }
+  .st:not(:last-child)::after { content: ""; flex: 1; height: 2px; min-width: 16px; border-radius: 2px; background: var(--border); }
+  .st.done:not(:last-child)::after { background: linear-gradient(90deg, #3d8bff, rgba(61, 139, 255, .35)); }
+  .st .no { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--border-strong); font-size: 13px; font-weight: 800; background: var(--surface); }
+  .st .no .i { width: 15px; height: 15px; stroke-width: 2.6; }
+  .st .lb { display: grid; line-height: 1.2; white-space: nowrap; }
+  .st .lb b { font-size: 13px; font-weight: 700; color: inherit; }
+  .st .lb small { font-size: 11px; color: var(--muted); }
+  .st.on { color: var(--text); }
+  .st.on .no { border-color: #5B9BFF; background: var(--accent); color: #fff; box-shadow: 0 0 0 4px rgba(61, 139, 255, .18); }
+  .st.done { color: var(--text-2); cursor: pointer; }
+  .st.done .no { border-color: transparent; background: var(--accent-soft); color: var(--accent-fg); }
+  .st.done:hover .lb b { color: var(--text); }
+
+  /* Panel langkah */
+  .panel { padding: 24px 26px; }
+  .panel[hidden] { display: none; }
+  .ph { margin-bottom: 16px; }
+  .ph h2 { margin: 0 0 4px; font-size: 18px; }
+  .ph p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  .pf { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
+  .pf .sp { flex: 1; }
+  .pf .btn { height: 40px; padding: 0 18px; }
+  .pf .btn.primary { padding: 0 22px; font-weight: 700; }
+  .lbl { display: block; margin: 0 0 7px; font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+
+  /* 1. Topik */
+  .topic-in { width: 100%; min-height: 96px; resize: vertical; font-size: 15px; line-height: 1.5; padding: 12px 14px; }
+  .count { margin-top: 6px; font-size: 11.5px; color: var(--muted); text-align: right; }
+  .ideabox { margin-top: 18px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: 14px; background: rgba(255, 255, 255, .015); }
+  .ideabox .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ideabox .row .input { flex: 1; min-width: 200px; height: 38px; font-size: 13px; }
+  .ideas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+  .ideas:empty { display: none; }
+  .idea { display: grid; gap: 3px; padding: 11px 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, transform .15s; }
+  .idea:hover { border-color: rgba(61, 139, 255, .55); transform: translateY(-1px); }
+  .idea.on { border-color: #5B9BFF; background: var(--accent-soft); }
+  .idea b { font-size: 13px; font-weight: 600; line-height: 1.4; }
+  .idea small { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+
+  /* 2. Judul */
+  .chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 8px 6px 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12.5px; color: var(--text-2); }
+  .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chip button { border: 0; background: none; color: var(--accent-fg); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 2px 6px; }
+  .titles { display: grid; gap: 9px; margin-top: 14px; }
+  .tt { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); cursor: pointer; transition: border-color .15s, background .15s; }
+  .tt:hover { border-color: var(--border-strong); }
+  .tt.on { border-color: #5B9BFF; background: var(--accent-soft); }
+  .tt input { margin: 2px 0 0; width: 17px; height: 17px; accent-color: #5B9BFF; }
+  .tt b { display: block; font-size: 15px; line-height: 1.35; }
+  .tt .tag { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: rgba(61, 139, 255, .14); color: var(--accent-fg); font-size: 11px; font-weight: 700; }
+  .tt span.o { display: block; margin-top: 5px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+  .own { margin-top: 14px; }
+  .own .input { width: 100%; height: 40px; font-size: 13.5px; }
+  .skel { height: 70px; border-radius: 14px; background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)) 0 0 / 200% 100%; animation: sk 1.2s linear infinite; }
+  @keyframes sk { to { background-position: -200% 0; } }
+
+  /* 3. Pengaturan */
+  .setgrid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 22px; align-items: start; }
+  .grp { padding: 16px 0; border-bottom: 1px solid var(--border); }
+  .grp:first-child { padding-top: 0; }
+  .grp:last-child { border-bottom: 0; }
+  .grp h3 { margin: 0 0 12px; font-size: 13px; color: var(--text-2); display: flex; align-items: center; gap: 7px; }
+  .grp h3 .i { width: 15px; height: 15px; color: #6FA8FF; }
+  .opt { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px 14px; align-items: center; font-size: 13px; }
+  .opt + .opt { margin-top: 10px; }
+  .opt > label { color: var(--text-2); }
+  .opt select, .opt .input { height: 36px; width: 100%; font-size: 13px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .pill { padding: 7px 13px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .pill:hover { border-color: var(--border-strong); color: var(--text); }
+  .pill.on { border-color: #5B9BFF; background: var(--accent-soft); color: var(--accent-fg); }
+  .shapes { display: flex; gap: 10px; flex-wrap: wrap; }
+  .shape { display: grid; justify-items: center; gap: 7px; width: 124px; padding: 12px 8px 10px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: center; }
+  .shape i { display: block; border: 2px solid currentColor; border-radius: 4px; opacity: .8; }
+  .shape.on { border-color: #5B9BFF; background: var(--accent-soft); color: var(--accent-fg); }
+  .shape small { font-weight: 500; font-size: 10.5px; color: var(--muted); }
+  .switch-row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); cursor: pointer; }
+  .switch-row input { width: 17px; height: 17px; accent-color: #5B9BFF; }
+  .sum { position: sticky; top: 14px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+  .sum h4 { margin: 0 0 12px; font-size: 13px; }
+  .sum dl { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 7px 10px; margin: 0; font-size: 12.5px; }
+  .sum dt { color: var(--muted); }
+  .sum dd { margin: 0; color: var(--text); line-height: 1.4; word-break: break-word; }
+  .sum .est { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .sum .est b { color: var(--text-2); }
+
+  /* 4. Proses */
+  .prog-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; }
+  .prog-th { width: 120px; aspect-ratio: 1; border-radius: 14px; background: var(--surface-2) center / cover; display: grid; place-items: center; color: var(--muted); border: 1px solid var(--border); }
+  .prog-th.v916 { aspect-ratio: 9 / 16; width: 84px; }
+  .prog-th .i { width: 30px; height: 30px; }
+  .prog-h b { display: block; font-size: 18px; line-height: 1.35; }
+  .prog-h small { display: block; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
+  .prog-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .prog-meta span { padding: 3px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 11.5px; color: var(--text-2); }
+  .bigbar { margin-top: 22px; }
+  .bigbar .row { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 8px; }
+  .bigbar .pct { font-size: 30px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1; }
+  .bigbar .tm { font-size: 12.5px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; line-height: 1.45; }
+  .bigbar .track { height: 10px; border-radius: 10px; background: var(--surface-3); overflow: hidden; }
+  .bigbar .track i { display: block; height: 100%; border-radius: 10px; background: linear-gradient(90deg, #2f6fe0, #5B9BFF); transition: width .6s ease; position: relative; overflow: hidden; }
+  .bigbar .track i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .28), transparent); animation: sh 1.6s linear infinite; }
+  @keyframes sh { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+  .bigbar.done .track i { background: #1f9d5c; }
+  .bigbar.done .track i::after, .bigbar.err .track i::after { display: none; }
+  .bigbar.err .track i { background: #e5484d; }
+  .phases { margin-top: 22px; }
+  .phase { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 9px 0; position: relative; }
+  .phase:not(:last-child)::before { content: ""; position: absolute; left: 13px; top: 37px; bottom: -8px; width: 2px; background: var(--border); }
+  .phase.done:not(:last-child)::before { background: rgba(61, 139, 255, .45); }
+  .phase .dot { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--border-strong); background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 700; }
+  .phase .dot .i { width: 14px; height: 14px; stroke-width: 2.8; }
+  .phase .dot .spin { width: 14px; height: 14px; }
+  .phase.done .dot { border-color: transparent; background: var(--accent-soft); color: var(--accent-fg); }
+  .phase.on .dot { border-color: #5B9BFF; color: #8fb8ff; box-shadow: 0 0 0 4px rgba(61, 139, 255, .15); }
+  .phase.err .dot { border-color: #e5484d; color: #ff8a80; }
+  .phase b { display: block; font-size: 13.5px; color: var(--text-2); line-height: 1.4; margin-top: 4px; }
+  .phase.on b { color: var(--text); }
+  .phase.wait b { color: var(--muted); font-weight: 500; }
+  .phase small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .phase.on small { color: #8fb8ff; }
+  .phase.err small { color: #ff8a80; }
+  .phase .ok { font-size: 11.5px; color: var(--muted); margin-top: 6px; }
+  .phase.on .ok { color: #8fb8ff; }
+  .result { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; padding: 16px; border-radius: 14px; background: rgba(31, 157, 92, .1); border: 1px solid rgba(31, 157, 92, .3); align-items: center; }
+  .result.err { background: rgba(229, 72, 77, .08); border-color: rgba(229, 72, 77, .3); }
+  .result .tx { flex: 1; min-width: 220px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+  .result .tx b { display: block; font-size: 14px; color: var(--text); }
+  .result .btn { height: 38px; }
+  .src { margin-top: 16px; }
+  .src summary { cursor: pointer; font-size: 13px; color: var(--text-2); font-weight: 600; }
+  .src ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 6px; font-size: 12px; color: var(--muted); max-height: 280px; overflow-y: auto; }
+  .src a { color: var(--accent-fg); }
+  .note { margin-top: 18px; font-size: 11.5px; color: var(--muted); line-height: 1.55; }
+
+  /* Riwayat */
+  .hist { margin-top: 34px; }
+  .hist-h { display: flex; align-items: baseline; justify-content: space-between; margin: 0 2px 12px; }
+  .hist-h h2 { margin: 0; font-size: 16px; }
+  .hist-h small { font-size: 12px; color: var(--muted); }
+  .hgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+  .hc { display: grid; grid-template-rows: auto 1fr; overflow: hidden; padding: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, transform .15s; }
+  .hc:hover { border-color: rgba(61, 139, 255, .5); transform: translateY(-2px); }
+  .hc.sel { border-color: #5B9BFF; }
+  .hc .th { position: relative; aspect-ratio: 16 / 10; background: var(--surface-2) center / cover; display: grid; place-items: center; color: var(--muted); }
+  .hc .th .i { width: 26px; height: 26px; }
+  .hc .badge { position: absolute; left: 8px; top: 8px; padding: 3px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: rgba(0, 0, 0, .65); color: #fff; }
+  .hc .badge.run { background: rgba(30, 112, 240, .95); }
+  .hc .badge.ok { background: rgba(31, 157, 92, .95); }
+  .hc .badge.err { background: rgba(229, 72, 77, .95); }
+  .hc .mini { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, .15); }
+  .hc .mini i { display: block; height: 100%; background: #5B9BFF; }
+  .hc .bd { padding: 11px 12px 12px; }
+  .hc .bd b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.35; }
+  .hc .bd small { display: block; margin-top: 5px; font-size: 11.5px; color: var(--muted); }
+  .empty { padding: 26px; text-align: center; font-size: 13px; color: var(--muted); border: 1px dashed var(--border); border-radius: 14px; }
+
+  @media (max-width: 760px) {
+    .stepper { grid-template-columns: repeat(4, auto); justify-content: space-between; }
+    .st .lb { display: none; }
+    .st.on .lb { display: grid; }
+    .st .lb small { display: none; }
+    .panel { padding: 18px 16px; }
+    .ideas { grid-template-columns: 1fr; }
+    .setgrid { grid-template-columns: 1fr; }
+    .sum { position: static; }
+    .opt { grid-template-columns: 1fr; gap: 6px; }
+    .prog-top { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap nar">
+  <header class="topbar">
+    <a class="back" href="index.php" title="Kembali" aria-label="Kembali"><?= icon('arrow-left') ?></a>
+    <a class="brand" href="index.php"><img src="assets/logo-96.png" alt=""><span><b>Bisa</b>Clip</span></a>
+  </header>
+
+  <div class="nhead">
+    <div>
+      <div class="eyebrow">Clip narasi</div>
+      <h1>Video narasi dari footage YouTube</h1>
+      <p>AI menulis narasi dari topikmu, membuat voice over, lalu mencari potongan footage YouTube yang cocok untuk tiap kalimat dan merakitnya cut to cut.</p>
+    </div>
+    <button class="btn" id="new-btn" type="button" hidden><?= icon('plus') ?> Video baru</button>
+  </div>
+
+  <nav class="stepper" id="stepper"></nav>
+
+  <!-- 1. Topik -->
+  <section class="card panel" data-step="1">
+    <div class="ph"><h2>Mau bahas topik apa?</h2><p>Tulis topiknya sejelas mungkin: peristiwa, fenomena, sejarah, sains, bisnis, dll. Topik yang punya banyak liputan / footage nyata hasilnya paling bagus.</p></div>
+    <label class="lbl" for="topic">Topik</label>
+    <textarea class="input topic-in" id="topic" maxlength="400" placeholder="Contoh: China membasmi wabah belalang pakai pasukan bebek"></textarea>
+    <div class="count" id="topic-count">0 / 400</div>
+    <div class="ideabox">
+      <label class="lbl" for="hint">Belum ada ide?</label>
+      <div class="row"><input class="input" id="hint" maxlength="120" placeholder="Tema (opsional), mis. sejarah, teknologi, hewan, bisnis">
+        <button class="btn" id="ideas-go" type="button"><?= icon('sparkles') ?> Cari ide topik</button></div>
+      <div class="ideas" id="ideas"></div>
+    </div>
+    <div class="pf"><span class="sp"></span><button class="btn primary" id="to2" type="button">Olah jadi judul <?= icon('arrow-right') ?></button></div>
+  </section>
+
+  <!-- 2. Judul -->
+  <section class="card panel" data-step="2" hidden>
+    <div class="ph"><h2>Pilih judul hook</h2><p>Judul menentukan arah cerita & kalimat pembuka video. Pilih yang paling bikin penasaran, atau tulis sendiri.</p></div>
+    <div class="chip"><span id="topic-chip"></span><button type="button" data-go="1">Ubah</button></div>
+    <div class="titles" id="titles"></div>
+    <div class="own"><label class="lbl" for="title-edit">Atau tulis / ubah judul</label><input class="input" id="title-edit" maxlength="100" placeholder="Judul hook versimu"></div>
+    <div class="pf"><button class="btn ghost" type="button" data-go="1"><?= icon('arrow-left') ?> Kembali</button>
+      <button class="btn ghost" id="titles-more" type="button"><?= icon('refresh') ?> Judul lain</button><span class="sp"></span>
+      <button class="btn primary" id="to3" type="button">Lanjut ke pengaturan <?= icon('arrow-right') ?></button></div>
+  </section>
+
+  <!-- 3. Pengaturan -->
+  <section class="card panel" data-step="3" hidden>
+    <div class="ph"><h2>Atur video</h2><p>Semua pengaturan ini masih bisa diubah lagi di editor Clip Studio setelah video jadi.</p></div>
+    <div class="setgrid">
+      <div>
+        <div class="grp"><h3><?= icon('film') ?> Format</h3>
+          <div class="opt"><label>Durasi</label><div class="pills" id="o-dur"><?php foreach ([30 => '30 dtk', 60 => '1 mnt', 90 => '1,5 mnt', 120 => '2 mnt', 150 => '2,5 mnt'] as $d => $n): ?><button type="button" class="pill" data-v="<?= $d ?>"><?= $n ?></button><?php endforeach ?></div></div>
+          <div class="opt"><label>Bentuk</label><div class="shapes" id="o-ratio">
+            <button type="button" class="shape" data-v="1:1"><i style="width:30px;height:30px"></i>1:1 persegi<small>Footage tidak banyak terpotong</small></button>
+            <button type="button" class="shape" data-v="full"><i style="width:20px;height:34px"></i>9:16 penuh<small>Layar penuh, lebih ter-zoom</small></button></div></div>
+          <div class="opt"><label>Footage</label><div class="pills" id="o-fit"><button type="button" class="pill" data-v="crop">Penuhi bingkai</button><button type="button" class="pill" data-v="blur">Utuh + latar blur</button></div></div>
+        </div>
+        <div class="grp"><h3><?= icon('volume') ?> Suara & audio</h3>
+          <div class="opt"><label>Bahasa</label><div class="pills" id="o-lang"><button type="button" class="pill" data-v="id">Indonesia</button><button type="button" class="pill" data-v="en">English</button></div></div>
+          <div class="opt"><label for="o-voice">Suara narator</label><select class="input" id="o-voice"><option value="auto">Otomatis (ganti-ganti)</option></select></div>
+          <div class="opt"><label for="o-music">Musik latar</label><select class="input" id="o-music"><option value="">Tanpa musik</option></select></div>
+          <div class="opt"><label>SFX</label><label class="switch-row"><input type="checkbox" id="o-sfx"> Bunyi "pop" saat teks label muncul</label></div>
+        </div>
+        <div class="grp"><h3><?= icon('pencil') ?> Arahan untuk AI <span style="font-weight:500;color:var(--muted)">(opsional)</span></h3>
+          <input class="input" id="o-note" maxlength="300" style="width:100%;height:38px;font-size:13px" placeholder="Mis. fokus ke dampak ekonominya, gaya bercerita santai">
+        </div>
+      </div>
+      <aside class="sum" id="sum"></aside>
+    </div>
+    <div class="pf"><button class="btn ghost" type="button" data-go="2"><?= icon('arrow-left') ?> Kembali</button><span class="sp"></span>
+      <button class="btn primary" id="build-go" type="button"><?= icon('sparkles') ?> Buat video</button></div>
+  </section>
+
+  <!-- 4. Proses -->
+  <section class="card panel" data-step="4" hidden id="prog"></section>
+
+  <section class="hist">
+    <div class="hist-h"><h2>Riwayat video narasi</h2><small id="hist-count"></small></div>
+    <div class="hgrid" id="list"><div class="empty"><span class="spin"></span></div></div>
+  </section>
+</div>
+<script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
+<script>
+const S = { step: 1, maxStep: 1, topic: '', titles: [], pick: -1, sel: null, items: [], meta: null, skew: 0, timer: null,
+  set: { dur: 150, ratio: '1:1', lang: 'id', fit: 'crop', voice: 'auto', music: '', sfx: true, note: '' } };
+try { Object.assign(S.set, JSON.parse(localStorage.getItem('nar-set2') || '{}')); } catch {}
+const saveSet = () => { try { localStorage.setItem('nar-set2', JSON.stringify({ ...S.set, note: '' })); } catch {} };
+const busyBtn = (b, on, html) => { b.disabled = on; if (on) { b.dataset.html = b.innerHTML; b.innerHTML = `<span class="spin"></span> ${html}`; } else if (b.dataset.html) b.innerHTML = b.dataset.html; };
+const DUR = { 30: '30 detik', 45: '45 detik', 60: '1 menit', 90: '1,5 menit', 120: '2 menit', 150: '2,5 menit' };
+const estMin = d => Math.round(4 + d * 0.085);   // perkiraan lama proses (menit), dari uji coba
+const fmtMin = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return m ? `${m} mnt ${String(s % 60).padStart(2, '0')} dtk` : `${s} dtk`; };
+
+/* ---------- Stepper & navigasi ---------- */
+const STEPS = [['Topik', 'Ide video'], ['Judul', 'Hook pembuka'], ['Pengaturan', 'Durasi & bentuk'], ['Proses', 'AI merakit video']];
+function paintStepper() {
+  $('stepper').innerHTML = STEPS.map(([b, s], i) => {
+    const n = i + 1, st = n === S.step ? 'on' : (S.step === 4 ? n < 4 : n <= S.maxStep && n < 4) ? 'done' : '';
+    return `<button type="button" class="st ${st}" data-to="${n}"><span class="no">${st === 'done' ? ic('check') : n}</span><span class="lb"><b>${b}</b><small>${s}</small></span></button>`;
+  }).join('');
+}
+function go(n) {
+  S.step = n; S.maxStep = Math.max(S.maxStep, Math.min(3, n));
+  document.querySelectorAll('[data-step]').forEach(p => { p.hidden = +p.dataset.step !== n; });
+  $('new-btn').hidden = n !== 4;
+  if (n === 3) paintSum();
+  if (n === 4) paintProg();
+  paintStepper();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+$('stepper').onclick = e => {
+  const b = e.target.closest('.st.done[data-to]');
+  if (!b) return;
+  const n = +b.dataset.to;
+  if (n === 2 && !S.titles.length) return go(1);
+  go(n);
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(+b.dataset.go); });
+$('new-btn').onclick = () => { S.sel = null; go(1); paintList(); $('topic').focus(); };
+
+/* ---------- 1. Topik ---------- */
+const syncCount = () => { $('topic-count').textContent = `${$('topic').value.length} / 400`; };
+$('topic').oninput = syncCount;
+$('ideas-go').onclick = async () => {
+  const b = $('ideas-go');
+  busyBtn(b, true, 'Mencari ide…');
+  $('ideas').innerHTML = '<div class="skel"></div>'.repeat(4);
+  try {
+    const r = await api('narasi_ideas', { hint: $('hint').value.trim(), lang: S.set.lang });
+    $('ideas').innerHTML = r.ideas.map(x => `<button type="button" class="idea" data-topic="${esc(x.topic)}"><b>${esc(x.topic)}</b><small>${esc(x.why)}</small></button>`).join('');
+  } catch (e) { $('ideas').innerHTML = ''; toast(e.message); }
+  busyBtn(b, false);
+};
+$('ideas').onclick = e => {
+  const b = e.target.closest('[data-topic]');
+  if (!b) return;
+  $('topic').value = b.dataset.topic; syncCount();
+  $('ideas').querySelectorAll('.idea').forEach(x => x.classList.toggle('on', x === b));
+};
+async function makeTitles(btn) {
+  const topic = $('topic').value.trim();
+  if (topic.length < 4) { toast('Tulis topiknya dulu.'); return $('topic').focus(); }
+  busyBtn(btn, true, 'Mengolah judul…');
+  if (S.step === 2) $('titles').innerHTML = '<div class="skel"></div>'.repeat(5);
+  try {
+    const r = await api('narasi_titles', { topic, lang: S.set.lang });
+    S.topic = topic; S.titles = r.titles; S.pick = 0;
+    paintTitles();
+    if (S.step !== 2) go(2);
+  } catch (e) { toast(e.message); if (S.step === 2) paintTitles(); }
+  busyBtn(btn, false);
+}
+$('to2').onclick = () => makeTitles($('to2'));
+$('titles-more').onclick = () => makeTitles($('titles-more'));
+
+/* ---------- 2. Judul ---------- */
+function paintTitles() {
+  $('topic-chip').textContent = S.topic;
+  $('titles').innerHTML = S.titles.map((t, i) => `<label class="tt${S.pick === i ? ' on' : ''}"><input type="radio" name="tt" value="${i}" ${S.pick === i ? 'checked' : ''}>
+    <div><b>${esc(t.title)}</b><span class="tag">${esc(t.angle)}</span><span class="o">${esc(t.outline)}</span></div></label>`).join('');
+  $('title-edit').value = S.titles[S.pick]?.title || '';
+}
+$('titles').onchange = e => { S.pick = +e.target.value; paintTitles(); };
+const chosenTitle = () => $('title-edit').value.trim() || S.titles[S.pick]?.title || '';
+$('to3').onclick = () => { if (!chosenTitle()) return toast('Pilih atau tulis judulnya dulu.'); go(3); };
+
+/* ---------- 3. Pengaturan ---------- */
+const groups = { 'o-dur': 'dur', 'o-ratio': 'ratio', 'o-lang': 'lang', 'o-fit': 'fit' };
+function paintSet() {
+  for (const [id, k] of Object.entries(groups)) $(id).querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', String(S.set[k]) === b.dataset.v));
+  $('o-voice').value = S.set.voice; $('o-music').value = S.set.music; $('o-sfx').checked = !!S.set.sfx;
+  if (S.step === 3) paintSum();
+}
+function paintSum() {
+  const voice = S.set.voice === 'auto' ? 'Otomatis' : S.set.voice, music = S.meta?.music.find(m => m.file === S.set.music)?.name || 'Tanpa musik';
+  $('sum').innerHTML = `<h4>Ringkasan</h4><dl>
+    <dt>Topik</dt><dd>${esc(S.topic)}</dd><dt>Judul</dt><dd><b>${esc(chosenTitle())}</b></dd>
+    <dt>Durasi</dt><dd>${DUR[S.set.dur]}</dd><dt>Bentuk</dt><dd>${S.set.ratio === '1:1' ? '1:1 persegi' : '9:16 penuh'}</dd>
+    <dt>Suara</dt><dd>${esc(voice)} · ${S.set.lang === 'en' ? 'English' : 'Indonesia'}</dd><dt>Musik</dt><dd>${esc(music)}</dd></dl>
+    <div class="est">Perkiraan proses <b>± ${estMin(S.set.dur)} menit</b>. Halaman ini boleh ditutup; prosesnya tetap berjalan dan bisa dilihat lagi di Riwayat.</div>`;
+}
+for (const [id, k] of Object.entries(groups)) $(id).onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; S.set[k] = k === 'dur' ? +b.dataset.v : b.dataset.v; saveSet(); paintSet(); };
+$('o-voice').onchange = e => { S.set.voice = e.target.value; saveSet(); paintSet(); };
+$('o-music').onchange = e => { S.set.music = e.target.value; saveSet(); paintSet(); };
+$('o-sfx').onchange = e => { S.set.sfx = e.target.checked; saveSet(); };
+$('build-go').onclick = async () => {
+  const title = chosenTitle();
+  if (!S.topic || !title) return toast('Lengkapi topik & judul dulu.');
+  const b = $('build-go');
+  busyBtn(b, true, 'Memulai…');
+  try {
+    const r = await api('narasi_create', { topic: S.topic, title, settings: { ...S.set, note: $('o-note').value.trim() } });
+    S.sel = r.id;
+    await load();
+    go(4);
+  } catch (e) { toast(e.message); }
+  busyBtn(b, false);
+};
+
+/* ---------- 4. Proses ---------- */
+// Tahap pembuatan (rentang persen sesuai narasi_lib.php)
+const PHASES = [
+  [0, 10, 'Menulis naskah narasi', 'Cerita per adegan + gambaran visual & kata kunci footage'],
+  [10, 20, 'Membuat voice over', 'Suara narator AI, lalu waktu tiap kalimat diselaraskan'],
+  [20, 26, 'Mencari & memilah footage', 'Pencarian YouTube; kandidat yang tidak relevan dibuang'],
+  [26, 60, 'AI menonton kandidat footage', 'Menunjuk detik yang cocok dengan makna tiap kalimat'],
+  [60, 90, 'Mengunduh & memeriksa potongan', 'Hanya potongan terpilih yang diunduh; tiap potongan dicek ulang'],
+  [90, 101, 'Merakit video', 'Cut to cut mengikuti narasi + voice over, lalu jadi proyek Clip Studio'],
+];
+const RUN = ['queued', 'converting', 'downloading', 'analyzing'];
+const cur = () => S.items.find(c => c.id === S.sel);
+// Versi terbaru; kalau versi terbaru gagal / dibatalkan tapi ada versi yang berhasil, tampilkan yang berhasil
+const lastBuild = c => { const b = c?.builds[0]; return b && ['error', 'cancelled'].includes(b.status) ? c.builds.find(x => x.status === 'done') || b : b; };
+function paintProg() {
+  const c = cur(), b = lastBuild(c);
+  if (!c || !b) { $('prog').innerHTML = '<div class="empty">Pilih video di Riwayat di bawah.</div>'; return; }
+  const done = b.status === 'done', err = ['error', 'cancelled'].includes(b.status);
+  const pct = done ? 100 : Math.max(1, Math.round(b.progress || 0));
+  const now = Date.now() / 1000 - S.skew, el = Math.max(0, (done || err ? (b.updated || now) : now) - b.started);
+  const rem = Math.max(60, estMin(c.settings.dur) * 60 - el);
+  const at = done ? PHASES.length : Math.max(0, PHASES.findIndex(([a, z]) => pct >= a && pct < z));
+  $('prog').innerHTML = `<div class="prog-top">
+      <div class="prog-th${c.settings.ratio !== '1:1' ? ' v916' : ''}" style="${b.thumb ? `background-image:url('${esc(b.thumb)}')` : ''}">${b.thumb ? '' : ic('film')}</div>
+      <div class="prog-h"><b>${esc(b.title || c.title)}</b><small>${esc(c.topic)}</small>
+        <div class="prog-meta"><span>${DUR[c.settings.dur] || c.settings.dur + ' dtk'}</span><span>${c.settings.ratio === '1:1' ? '1:1 persegi' : '9:16 penuh'}</span>
+          <span>Dimulai ${new Date(b.started * 1000).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+          ${c.builds.length > 1 ? `<span>Versi ${c.builds.length}</span>` : ''}</div></div></div>
+    <div class="bigbar${done ? ' done' : ''}${err ? ' err' : ''}"><div class="row"><span class="pct">${err ? (b.status === 'cancelled' ? 'Dibatalkan' : 'Gagal') : pct + '%'}</span>
+      <span class="tm">${done ? `Selesai dalam ${fmtMin(el)}` : err ? `Berhenti setelah ${fmtMin(el)}` : b.status === 'queued' ? 'Menunggu giliran…' : `Berjalan ${fmtMin(el)}<br>perkiraan sisa ± ${Math.ceil(rem / 60)} menit`}</span></div>
+      <div class="track"><i style="width:${err ? Math.max(4, pct) : pct}%"></i></div></div>
+    <div class="phases">${PHASES.map(([, , t, d], i) => {
+      const st = done || i < at ? 'done' : i === at ? (err ? 'err' : 'on') : 'wait';
+      const sub = st === 'on' && b.stage ? esc(b.stage) : st === 'err' ? esc(b.error || 'Gagal') : esc(d);
+      return `<div class="phase ${st}"><span class="dot">${st === 'done' ? ic('check') : st === 'on' ? '<span class="spin"></span>' : st === 'err' ? ic('x') : i + 1}</span>
+        <div><b>${t}</b><small>${sub}</small></div><span class="ok">${st === 'done' ? 'Selesai' : st === 'on' ? 'Sedang berjalan' : ''}</span></div>`;
+    }).join('')}</div>
+    ${done ? `<div class="result"><div class="tx"><b>Video siap diedit</b>${fmtDur(b.dur || 0)} · ${b.scenes?.length || 0} potongan footage dari ${new Set((b.scenes || []).map(s => s.vid)).size} video.
+        Buka di Clip Studio untuk mengecek, mengedit subtitle / headline, lalu render.</div>
+        ${b.project_id ? `<a class="btn primary" href="studio?id=${encodeURIComponent(b.project_id)}">${ic('scissors')} Buka di Clip Studio</a>` : '<span class="spin"></span>'}
+        <button class="btn" type="button" data-re="${c.id}">${ic('refresh')} Buat versi lain</button></div>
+      ${b.scenes?.length ? `<details class="src"><summary>Sumber footage (${b.scenes.length} potongan)</summary><ol>${b.scenes.map(s => `<li>${esc(s.text || '')}<br>
+        <a href="https://www.youtube.com/watch?v=${esc(s.vid)}&t=${Math.floor(s.start || 0)}s" target="_blank" rel="noopener">${esc(s.channel || s.title || s.vid)} · ${fmtDur(s.start || 0)}</a>${s.fallback ? ' · pengganti' : ''}</li>`).join('')}</ol></details>` : ''}`
+    : err ? `<div class="result err"><div class="tx"><b>${b.status === 'cancelled' ? 'Pembuatan dibatalkan' : 'Pembuatan video gagal'}</b>${esc(b.error || '')}</div>
+        <button class="btn primary" type="button" data-re="${c.id}">${ic('refresh')} Coba lagi</button></div>`
+    : `<div class="note">Proses berjalan di latar belakang, halaman ini boleh ditutup. Footage milik channel lain bisa terkena klaim hak cipta saat diunggah; sumber tiap potongan dicatat setelah selesai.</div>`}`;
+}
+$('prog').onclick = async e => {
+  const re = e.target.closest('[data-re]');
+  if (!re) return;
+  re.disabled = true;
+  try { await api('narasi_rebuild', { id: re.dataset.re }); toast('Versi baru sedang dibuat'); await load(); } catch (err) { toast(err.message); re.disabled = false; }
+};
+
+/* ---------- Riwayat ---------- */
+function paintList() {
+  $('hist-count').textContent = S.items.length ? `${S.items.length} video` : '';
+  $('list').innerHTML = S.items.length ? S.items.map(c => {
+    const b = lastBuild(c) || {}, run = RUN.includes(b.status), done = b.status === 'done', err = ['error', 'cancelled'].includes(b.status);
+    const badge = run ? `<span class="badge run">${b.status === 'queued' ? 'Antri' : 'Proses ' + Math.round(b.progress || 0) + '%'}</span>` : done ? '<span class="badge ok">Siap</span>' : err ? '<span class="badge err">Gagal</span>' : '';
+    return `<button type="button" class="hc${S.sel === c.id && S.step === 4 ? ' sel' : ''}" data-c="${c.id}"><div class="th" style="${b.thumb ? `background-image:url('${esc(b.thumb)}')` : ''}">${b.thumb ? '' : ic('film')}${badge}
+        ${run ? `<span class="mini"><i style="width:${Math.max(3, b.progress || 0)}%"></i></span>` : ''}</div>
+      <div class="bd"><b>${esc(b.title || c.title)}</b><small>${DUR[c.settings.dur] || ''} · ${c.settings.ratio === '1:1' ? '1:1' : '9:16'}${c.builds.length > 1 ? ` · ${c.builds.length} versi` : ''}</small></div></button>`;
+  }).join('') : '<div class="empty">Belum ada video narasi. Mulai dari langkah 1 di atas.</div>';
+}
+$('list').onclick = e => { const h = e.target.closest('[data-c]'); if (!h) return; S.sel = h.dataset.c; go(4); paintList(); };
+
+async function load() {
+  clearTimeout(S.timer);
+  try {
+    const r = await api('narasi_list');
+    S.items = r.items; S.skew = Date.now() / 1000 - r.now;
+    if (!S.meta) {
+      S.meta = r;
+      $('o-voice').insertAdjacentHTML('beforeend', r.voices.map(v => `<option value="${esc(v.k)}">${esc(v.n)}</option>`).join(''));
+      $('o-music').insertAdjacentHTML('beforeend', r.music.map(m => `<option value="${esc(m.file)}">${esc(m.name)}</option>`).join(''));
+      paintSet();
+    }
+    paintList();
+    if (S.step === 4) paintProg();
+  } catch (e) { $('list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+  const busy = S.items.some(c => c.builds.some(b => RUN.includes(b.status) || (b.status === 'done' && !b.project_id)));
+  S.timer = setTimeout(load, busy ? 2500 : 15000);
+}
+// Waktu berjalan diperbarui tiap detik tanpa menunggu polling
+setInterval(() => { if (S.step === 4 && RUN.includes(lastBuild(cur())?.status)) paintProg(); }, 1000);
+paintSet();
+go(1);
+load();
+</script>
+</body>
+</html>

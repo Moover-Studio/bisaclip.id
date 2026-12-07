@@ -514,8 +514,14 @@ function run_mproj_render(string $id, array $job, string $tmpDir, string $cancel
     $gfile = "$tmpDir/graph.txt";
     $base = $upscale ? "$tmpDir/base.mp4" : "$tmpDir/out.mp4";
     $encoders = $upscale ? clip_encoders(video_bitrate(['width' => $bW, 'height' => $bH, 'fps' => $fps]), 'max') : clip_encoders($mbps);
+    // Cadangan terakhir: H.264 (libx264) paling toleran; dipakai kalau encoder pilihan (mis. HEVC) gagal untuk project ini
+    $h264 = '-c:v libx264 -crf 18 -preset medium -profile:v high -pix_fmt yuv420p';
+    if (!in_array($h264, $encoders, true)) {
+        $encoders[] = $h264;
+    }
     $ok = false;
     $err = '';
+    $usedFallback = false;
     $fixNote = '';
     // Percobaan ke-2 hanya kalau ada footage yang berhasil diperbaiki formatnya (graph disusun ulang memakai salinan perbaikan)
     for ($attempt = 0; $attempt < 2 && !$ok; $attempt++) {
@@ -528,9 +534,11 @@ function run_mproj_render(string $id, array $job, string $tmpDir, string $cancel
                 $progress(0, $upscale ? 45 : 99), $cancelFlag);
             clearstatcache();
             if ($ok = $code === 0 && is_file($base) && filesize($base) > 0) {
+                $usedFallback = $enc === $h264 && count($encoders) > 1;
                 break;
             }
-            $err = error_from($tail);
+            $err = ffmpeg_cause($tail);
+            update_job($id, ['log' => array_slice(array_values(array_filter(array_map('trim', $tail))), -40)]);   // untuk diagnosis
         }
         if ($ok || $attempt > 0) {
             break;
@@ -552,7 +560,7 @@ function run_mproj_render(string $id, array $job, string $tmpDir, string $cancel
     if (!$ok) {
         throw new RuntimeException('Gagal merender: ' . $err);
     }
-    $note = "{$W}×{$H} · " . count($clips) . ' footage' . ($ass !== '' ? ' · subtitle' : '') . $fixNote;
+    $note = "{$W}×{$H} · " . count($clips) . ' footage' . ($ass !== '' ? ' · subtitle' : '') . $fixNote . ($usedFallback ? ' · H.264 (HEVC gagal)' : '');
     if ($upscale) {
         $note .= ' · ' . mproj_upscale($id, $base, "$tmpDir/out.mp4", $bW, $bH, $W, $H, $fps, $mbps, $total, $cancelFlag);
     }

@@ -3887,6 +3887,115 @@ switch ($action) {
 
     /* ---------- Clip artikel (article.php): link artikel → video satu per satu (campaign kind = article) ---------- */
 
+    case 'narasi_ideas':
+        // Clip narasi: ide topik dari AI (opsional diarahkan tema)
+        require_once __DIR__ . '/narasi_lib.php';
+        $in = input();
+        try {
+            respond(['ideas' => nar_ideas(mb_substr(trim((string) ($in['hint'] ?? '')), 0, 120), ($in['lang'] ?? '') === 'en' ? 'en' : 'id')]);
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 502);
+        }
+
+    case 'narasi_titles':
+        // Topik → beberapa judul hook untuk dipilih
+        require_once __DIR__ . '/narasi_lib.php';
+        $in = input();
+        $topic = mb_substr(trim((string) ($in['topic'] ?? '')), 0, 400);
+        if (mb_strlen($topic) < 4) {
+            respond(['error' => 'Tulis topiknya dulu (minimal beberapa kata).'], 400);
+        }
+        try {
+            respond(['titles' => nar_titles($topic, ($in['lang'] ?? '') === 'en' ? 'en' : 'id')]);
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 502);
+        }
+
+    case 'narasi_create':
+    case 'narasi_rebuild':
+        // Buat video narasi baru (topik + judul terpilih), atau versi baru dari video narasi yang sudah ada
+        require_once __DIR__ . '/narasi_lib.php';
+        $in = input();
+        if ($action === 'narasi_rebuild') {
+            $c = read_campaign((string) ($in['id'] ?? ''));
+            if (!$c || ($c['kind'] ?? '') !== 'narasi') {
+                respond(['error' => 'Video narasi tidak ditemukan.'], 404);
+            }
+            if (campaign_busy($c)) {
+                respond(['error' => 'Video sebelumnya masih dibuat. Tunggu selesai dulu.'], 400);
+            }
+        } else {
+            $topic = mb_substr(trim((string) ($in['topic'] ?? '')), 0, 400);
+            $title = mb_substr(trim((string) ($in['title'] ?? '')), 0, 100);
+            if (mb_strlen($topic) < 4 || $title === '') {
+                respond(['error' => 'Isi topik dan pilih salah satu judul dulu.'], 400);
+            }
+            $set = nar_settings_clean($in['settings'] ?? []);
+            $c = ['id' => bin2hex(random_bytes(8)), 'kind' => 'narasi', 'title' => $title, 'topic' => $topic, 'url' => '', 'niche' => 'narasi', 'angle' => '',
+                'target' => $set['dur'], 'lang' => $set['lang'], 'account_id' => '', 'files' => [], 'plan' => null, 'builds' => [], 'variants' => [],
+                'narasi_set' => $set, 'created_at' => time()];
+            @mkdir(campaign_dir($c['id']), 0777, true);
+            @chmod(campaign_dir($c['id']), 0777);
+            write_campaign($c);
+        }
+        $jid = bin2hex(random_bytes(8));
+        write_job(['id' => $jid, 'kind' => 'narasi_build', 'campaign_id' => $c['id'], 'title' => $c['title'],
+            'status' => 'queued', 'stage' => 'Menunggu…', 'progress' => 0, 'created_at' => time(), 'updated_at' => time()]);
+        update_campaign($c['id'], function ($c) use ($jid) {
+            $c['builds'][] = ['job' => $jid, 'at' => time()];
+            return $c;
+        });
+        spawn_worker($jid);
+        respond(['id' => $c['id'], 'job' => $jid]);
+
+    case 'narasi_list':
+        // Daftar video narasi + status pembuatannya; yang selesai dijadikan proyek Clip Studio (sekali)
+        require_once __DIR__ . '/narasi_lib.php';
+        $list = [];
+        foreach (glob(CAMPAIGN_DIR . '/*.json') ?: [] as $fp) {
+            $c = json_decode((string) file_get_contents($fp), true);
+            if (!is_array($c) || ($c['kind'] ?? '') !== 'narasi') {
+                continue;
+            }
+            $builds = [];
+            foreach ($c['builds'] ?? [] as $k => $b) {
+                $j = read_job($b['job']);
+                if ($j && $j['status'] === 'done' && empty($b['project_id']) && !empty($j['analysis_id'])) {
+                    $c = update_campaign($c['id'], function ($c) use ($k, $j) {
+                        if (empty($c['builds'][$k]['project_id']) && ($an = read_analysis($j['analysis_id']))) {
+                            $c['builds'][$k]['project_id'] = create_project($j['analysis_id'], $an, array_keys($an['clips']));
+                        }
+                        return $c;
+                    });
+                    $b = $c['builds'][$k];
+                }
+                $v = current(array_filter($c['variants'] ?? [], fn($v) => $v['job'] === $b['job'])) ?: null;
+                $pr = !empty($b['project_id']) ? read_project($b['project_id']) : null;
+                $builds[] = ['job' => $b['job'], 'at' => $b['at'], 'status' => $j['status'] ?? 'error', 'stage' => $j['stage'] ?? '', 'progress' => $j['progress'] ?? 0,
+                    'error' => $j['error'] ?? '', 'project_id' => $b['project_id'] ?? '', 'thumb' => $pr['video']['thumbnail'] ?? '',
+                    'title' => $v['title'] ?? '', 'dur' => $v['dur'] ?? 0, 'scenes' => $v['scenes'] ?? [],
+                    'started' => (int) ($j['created_at'] ?? $b['at']), 'updated' => (int) ($j['updated_at'] ?? 0)];
+            }
+            $list[] = ['id' => $c['id'], 'title' => $c['title'], 'topic' => $c['topic'], 'settings' => nar_settings_clean($c['narasi_set'] ?? []),
+                'builds' => array_reverse($builds), 'updated_at' => $c['updated_at'] ?? $c['created_at'] ?? 0];
+        }
+        usort($list, fn($a, $b) => $b['updated_at'] <=> $a['updated_at']);
+        respond(['now' => time(), 'items' => $list, 'music' => array_map(fn($m) => ['file' => $m['file'], 'name' => $m['name']], read_music_library()),
+            'voices' => array_map(fn($k, $v) => ['k' => $k, 'n' => "$k · {$v[0]}, {$v[1]}"], array_keys(HOOK_VOICES), HOOK_VOICES)]);
+
+    case 'narasi_delete':
+        require_once __DIR__ . '/narasi_lib.php';
+        $c = read_campaign((string) (input()['id'] ?? ''));
+        if (!$c || ($c['kind'] ?? '') !== 'narasi') {
+            respond(['error' => 'Video narasi tidak ditemukan.'], 404);
+        }
+        if (campaign_busy($c)) {
+            respond(['error' => 'Video sedang dibuat. Tunggu selesai dulu sebelum menghapus.'], 409);
+        }
+        rrmdir(campaign_dir($c['id']));
+        @unlink(campaign_path($c['id']));   // room & proyek di Clip Studio tetap ada
+        respond(['ok' => true]);
+
     case 'article_list':
         require_once __DIR__ . '/article_lib.php';
         $list = [];
