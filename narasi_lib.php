@@ -445,10 +445,66 @@ function nar_download(string $vid, float $a, float $len, float $dur, string $out
 }
 
 /** Perintah yt-dlp untuk mengunduh potongan [a, a+len] (tanpa suara, ≤1080p). */
-function nar_download_cmd(string $vid, float $a, float $len, float $dur, string $out): string
+/** Rentang yang diunduh untuk potongan [a, a+len]: dilebihkan sedikit di depan & belakang supaya ada ruang menghindari pergantian shot. */
+function nar_dl_range(float $a, float $len, float $dur): array
 {
     $a = max(0, min($a, $dur - $len - 0.2));
-    $b = min($dur, $a + $len + 0.6);
+    return [max(0, $a - 0.6), min($dur, $a + $len + 2.5), $a];
+}
+
+/**
+ * Rentang bersih di potongan yang sudah diunduh: pergantian shot (cut di video sumber) dideteksi, lalu dipilih jendela sepanjang $len
+ * tanpa cut yang paling dekat dengan $want (detik di file). Jendela bersih terpanjang sedikit lebih pendek → diperlambat (maks. ±25%).
+ * Hasil: [offset detik di file, kecepatan (1 = normal, < 1 = lebih lambat)].
+ */
+function nar_clean_window(string $seg, float $want, float $len): array
+{
+    $D = (float) cprobe($seg)['duration'];
+    exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel info -i ' . escapeshellarg($seg)
+        . " -an -vf \"scale=320:-2,select='gt(scene,0.3)',showinfo\" -f null - 2>&1", $o);
+    $cuts = [];
+    foreach ($o as $l) {
+        if (str_contains($l, 'Parsed_showinfo') && preg_match('/pts_time:([\d.]+)/', $l, $m)) {
+            $cuts[] = (float) $m[1];
+        }
+    }
+    // Cari jendela terbaik: geser posisi (tiap 0,05 dtk) & kecepatan (normal → sedikit lambat). Nilai: tanpa cut > ada cut tapi tiap
+    // pecahan ≥ 1,2 dtk (terlihat seperti cut biasa) > ada pecahan pendek (kedip); lalu kecepatan normal, pecahan terpendek terpanjang,
+    // dan posisi terdekat dengan momen pilihan AI.
+    $best = null;
+    foreach ([1.0, 0.88, 0.75] as $speed) {
+        $src = $len * $speed;
+        if ($src > $D - 0.05) {
+            continue;
+        }
+        for ($off = 0.05; $off + $src <= $D - 0.03; $off += 0.05) {
+            $pts = [$off];
+            foreach ($cuts as $t) {
+                if ($t > $off + 0.02 && $t < $off + $src - 0.02) {
+                    $pts[] = $t;
+                }
+            }
+            $pts[] = $off + $src;
+            $minPiece = INF;
+            for ($i = 0; $i + 1 < count($pts); $i++) {
+                $minPiece = min($minPiece, ($pts[$i + 1] - $pts[$i]) / $speed);
+            }
+            $cls = count($pts) === 2 ? 2 : ($minPiece >= 1.2 ? 1 : 0);
+            $key = [$cls, $speed, min($minPiece, 9), -abs($off - $want)];
+            if (!$best || $key > $best[0]) {
+                $best = [$key, $off, $speed];
+            }
+        }
+        if ($best && $best[0][0] === 2) {
+            break;   // ada jendela tanpa cut di kecepatan ini: tidak perlu diperlambat
+        }
+    }
+    return $best ? [round($best[1], 3), $best[2]] : [round(max(0, min($want, $D - $len)), 3), 1.0];
+}
+
+function nar_download_cmd(string $vid, float $a, float $len, float $dur, string $out): string
+{
+    [$a, $b] = nar_dl_range($a, $len, $dur);
     $tmp = preg_replace('/\.mp4$/', '', $out);
     foreach (glob("$tmp.*") ?: [] as $f) {
         @unlink($f);
@@ -610,13 +666,41 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
     $times = art_scene_times($scenes, $words, $total);
     $need = array_map(fn($t) => round($t[1] - $t[0], 3), $times);
 
-    // Tiap adegan dipecah jadi 1–3 potongan ± 2–2,5 detik (cut to cut lebih hidup, footage lebih bervariasi)
+    // Potongan footage ± 2,5–5 detik dengan panjang bervariasi (ritme tidak konstan): kalimat pendek (< 2,2 dtk) menyambung potongan
+    // sebelumnya, kalimat panjang dipecah 2–3; titik potong ditempel ke jeda antar kata supaya cut jatuh di sela ucapan.
+    $gapsW = [];
+    for ($i = 0; $i + 1 < count($words); $i++) {
+        $gapsW[] = ($words[$i][1] + $words[$i + 1][0]) / 2;
+    }
+    $snapW = function (float $t, float $lo, float $hi) use ($gapsW): float {
+        $best = $t;
+        $bd = 0.7;
+        foreach ($gapsW as $g) {
+            if ($g > $lo && $g < $hi && abs($g - $t) < $bd) {
+                [$best, $bd] = [$g, abs($g - $t)];
+            }
+        }
+        return max($lo, min($hi, $best));
+    };
+    mt_srand(crc32($c['id'] . count($c['builds'] ?? [])));
     $slots = [];
     foreach ($scenes as $k => $s) {
         [$a, $b] = $times[$k];
-        $n = max(1, min(3, (int) round(($b - $a) / 2.3)));
+        $len = $b - $a;
+        $last = $slots ? count($slots) - 1 : -1;
+        if ($last >= 0 && $len < 2.2 && $slots[$last]['b'] - $slots[$last]['a'] + $len < 5.5) {
+            $slots[$last]['b'] = $b;   // kalimat pendek: shot sebelumnya berlanjut
+            continue;
+        }
+        $n = $len < 5.6 ? 1 : ($len < 9.5 ? 2 : 3);
+        $cut = [$a];
+        for ($j = 1; $j < $n; $j++) {
+            $t = $a + $len * $j / $n + (mt_rand(-100, 100) / 100) * 0.18 * $len / $n;   // panjang potongan tidak sama persis
+            $cut[] = $snapW($t, $cut[$j - 1] + 2.2, $b - 2.2 * ($n - $j));
+        }
+        $cut[] = $b;
         for ($j = 0; $j < $n; $j++) {
-            $slots[] = ['scene' => $k, 'a' => $a + ($b - $a) * $j / $n, 'b' => $a + ($b - $a) * ($j + 1) / $n];
+            $slots[] = ['scene' => $k, 'a' => $cut[$j], 'b' => $cut[$j + 1]];
         }
     }
     foreach ($slots as &$sl) {
@@ -719,8 +803,9 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
                 continue;
             }
             $got[$k] = null;
-            $d = (float) cprobe($f)['duration'];
-            exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.2f', max(0.3, $d / 2)) . ' -i ' . escapeshellarg($f)
+            [$a0, , $aa] = nar_dl_range($want[$k]['start'], $slen[$k], (float) $cands[$want[$k]['vid']]['dur']);
+            $d = min((float) cprobe($f)['duration'] - 0.1, $aa - $a0 + $slen[$k] / 2);   // tengah potongan yang akan dipakai
+            exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.2f', max(0.3, $d)) . ' -i ' . escapeshellarg($f)
                 . ' -frames:v 1 -vf scale=384:-2 -q:v 5 ' . escapeshellarg("$tmpDir/$tag$k.jpg"));
             if (is_file("$tmpDir/$tag$k.jpg")) {
                 $items[$k] = ["$tmpDir/$tag$k.jpg", $scenes[$slots[$k]['scene']]];
@@ -829,8 +914,12 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
             : "split[a][b];[a]scale=$W:$H:force_original_aspect_ratio=increase,crop=$W:$H,boxblur=40:3,eq=brightness=-0.12[bg];"
                 . "[b]scale=$W:-2:flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2";
         $out = sprintf('%s/s%02d.mp4', $tmpDir, $k);
-        [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss 0.3 -i ' . escapeshellarg($seg)
-            . ' -filter_complex ' . escapeshellarg("[0:v]fps=$fps,$vf,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=2,trim=end_frame={$frames}[v]")
+        // Bagian file yang dipakai: tanpa pergantian shot di tengahnya (anti kedip / glitch), diperlambat sedikit kalau perlu
+        [$a0, , $aa] = nar_dl_range((float) $m['start'], $len, (float) $cands[$m['vid']]['dur']);
+        [$off, $speed] = nar_clean_window($seg, $aa - $a0, $len);
+        $slow = $speed < 0.999 ? sprintf('setpts=PTS/%.3f,', $speed) : '';
+        [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $off) . ' -i ' . escapeshellarg($seg)
+            . ' -filter_complex ' . escapeshellarg("[0:v]{$slow}fps=$fps,$vf,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=2,trim=end_frame={$frames}[v]")
             . " -map '[v]' -an -frames:v $frames -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps " . escapeshellarg($out), fn() => null, $cancelFlag, 300);
         if ($code !== 0 || !is_file($out)) {
             throw new RuntimeException('Gagal memotong footage: ' . error_from($tail));

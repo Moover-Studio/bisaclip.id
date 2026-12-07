@@ -445,10 +445,88 @@ const CAM_JUMP = 0.18;
 // kamera sumber (tanpa itu, sepersekian detik shot baru tampil dengan crop shot lama = terlihat glitch).
 const CAM_SNAP = 0.6;
 
+/**
+ * Cut kamera presisi frame dari video yang benar-benar dirender. Waktu cut dari editor berasal dari proxy (di-encode ulang), bisa meleset
+ * ±1 frame dari video sumber → sepersekian detik shot baru tampil dengan crop shot lama (atau sebaliknya) = kedip / glitch.
+ * Potongan sumber dibuka persis seperti saat render (seek yang sama), pergantian shot dideteksi, lalu tiap cut editor ditempel ke frame
+ * pergantian terdekat (±0,3 dtk). Cut tegas di sumber yang belum tercatat ikut ditambahkan. Waktu dikurangi 4 md supaya frame pertama
+ * shot baru pasti masuk ke run berikutnya (trim memakai pts ≥ start). Gagal = cut editor apa adanya.
+ */
+function exact_cuts(array $video, float $start, float $dur, array $cuts, string $cancelFlag): array
+{
+    [$in] = clip_inputs($video, null, $start);
+    $lines = [];   // semua baris (run() hanya menyimpan 30 baris terakhir)
+    [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel info' . $in . ' -t ' . number_format($dur + 0.5, 3, '.', '')
+        . " -an -vf \"scale=192:-2,select='gt(scene,0.1)',metadata=print\" -f null -", function (string $l) use (&$lines) {
+            if (str_contains($l, 'pts_time') || str_contains($l, 'scene_score')) {
+                $lines[] = $l;
+            }
+        }, $cancelFlag, 600);
+    if ($code !== 0) {
+        return $cuts;
+    }
+    $real = [];
+    $t = null;
+    foreach ($lines as $l) {
+        if (preg_match('/pts_time:([\d.]+)/', $l, $m)) {
+            $t = (float) $m[1];
+        } elseif ($t !== null && preg_match('/lavfi\.scene_score=([\d.]+)/', $l, $m)) {
+            $real[] = [$t, (float) $m[1]];
+            $t = null;
+        }
+    }
+    if (!$real) {
+        return $cuts;
+    }
+    $out = [];
+    $taken = [];
+    foreach ($cuts as $c) {
+        $best = null;
+        foreach ($real as $ri => [$rt, $sc]) {
+            if (!isset($taken[$ri]) && abs($rt - $c) <= 0.3 && $sc >= 0.15 && ($best === null || $sc > $best[1])) {
+                $best = [$rt, $sc, $ri];
+            }
+        }
+        if ($best) {
+            $taken[$best[2]] = true;   // satu pergantian shot hanya untuk satu cut
+        }
+        $out[] = $best ? round($best[0] - 0.004, 4) : (float) $c;
+    }
+    foreach ($real as [$rt, $sc]) {
+        $near = false;
+        foreach ($out as $c) {
+            if (abs($c - $rt) <= 0.3) {
+                $near = true;
+                break;
+            }
+        }
+        if (!$near && $sc >= 0.35) {
+            $out[] = round($rt - 0.004, 4);
+        }
+    }
+    // Cut yang berdempetan (< 0,12 dtk, mis. cut ganda di data editor) dibuang: run sependek itu = satu frame dengan crop lain (kedip).
+    // Yang tertempel ke frame pergantian asli (punya pasangan di $real) yang dipertahankan.
+    $isReal = fn($c) => (bool) array_filter($real, fn($r) => abs($r[0] - 0.004 - $c) < 0.0006);
+    sort($out);
+    $clean = [];
+    foreach ($out as $c) {
+        $last = end($clean);
+        if ($last !== false && $c - $last < 0.12) {
+            if ($isReal($c) && !$isReal($last)) {
+                $clean[count($clean) - 1] = $c;
+            }
+            continue;
+        }
+        $clean[] = $c;
+    }
+    return $clean;
+}
+
 /** Tarik batas segmen pembicara ke cut kamera sumber terdekat (≤ CAM_SNAP detik). Sama dengan snapSegs() di editor. */
 function snap_segments(array $segs, ?array $cuts): array
 {
-    $segs = array_values($segs);
+    // Segmen (hampir) nol-durasi dibuang: menghalangi penempelan ke cut & menghasilkan run kosong / sependek satu frame (kedip)
+    $segs = array_values(array_filter($segs, fn($s) => $s['end'] - $s['start'] >= 0.04));
     if (!$cuts) {
         return $segs;
     }
@@ -586,7 +664,7 @@ function speaker_graph(array $segs, int $W, int $H, int $vi, float $dur, float $
 {
     $runs = camera_runs($segs, $cuts, $W, $H, $aspect);
     $n = count($runs);
-    $fmt = fn($t) => number_format(max(0, $t), 3, '.', '');
+    $fmt = fn($t) => number_format(max(0, $t), 4, '.', '');   // 4 desimal: batas run tepat di frame pergantian shot
     $parts = ["[$vi:v]split=$n" . implode('', array_map(fn($i) => "[s$i]", range(0, $n - 1)))];
     foreach ($runs as $i => $r) {
         $a = $i === 0 ? 0 : $r['start'];
@@ -1282,9 +1360,15 @@ function run_clip(string $id, array $job, string $cancelFlag): void
         $masked = fn(string $from) => !$darkPng ? $masked1($from)
             : str_replace('[fmo]', '[fmd]', $masked1($from)) . "movie=$darkPng,format=rgba[fdk];\n[fmd][fdk]overlay=0:0:format=auto[fmo];\n";
         if (($layout === 'speaker' || $layout === 'split') && $segments) {
+            // Cut kamera presisi frame dari video yang dirender (anti kedip saat kamera sumber pindah)
+            $camCuts = $edit ? edit_cut_times($edit) : null;
+            if ($camCuts && $layout === 'speaker') {
+                update_job($id, ['stage' => 'Menyelaraskan pergantian kamera…']);
+                $camCuts = exact_cuts($video, $start, $dur, $camCuts, $cancelFlag);
+            }
             $graph = ($layout === 'split'
                 ? split_graph($segments, (int) $video['width'], (int) $video['height'], $vi, $dur, $edit ? split_top($edit) : 960)
-                : speaker_graph($segments, (int) $video['width'], (int) $video['height'], $vi, $dur, $fAspect, $fH, $edit ? edit_cut_times($edit) : null, $fY0))
+                : speaker_graph($segments, (int) $video['width'], (int) $video['height'], $vi, $dur, $fAspect, $fH, $camCuts, $fY0))
                 . ";\n[cv]unsharp=5:5:0.5[cv0]";
             $graph .= $overlay ? ";\n" . overlay_graph($edit, 'cv0', 'co', false) : '';
             $graph .= ";\n" . $masked($overlay ? 'co' : 'cv0') . $finish('fmo');
