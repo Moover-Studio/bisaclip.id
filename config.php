@@ -55,6 +55,9 @@ function ytdlp_error(string $msg): string
             ? 'YouTube masih meminta login (cookies YouTube sudah kedaluwarsa atau ditolak). Perbarui cookies di Pengaturan → API key, lalu coba lagi.'
             : 'YouTube memblokir sementara koneksi internet ini karena dianggap bot. Pasang cookies YouTube di Pengaturan → API key, lalu coba lagi.';
     }
+    if (preg_match('/\[TikTok\].*(403|Forbidden)/is', $msg)) {
+        return 'TikTok sedang menolak permintaan dari koneksi ini (dianggap bot, biasanya hanya sebentar). Tunggu 1–2 menit lalu klik Cek link lagi. Kalau tetap gagal, pastikan videonya publik (bukan privat/khusus teman).';
+    }
     return $msg;
 }
 define('FFMPEG', tool_path('ffmpeg'));

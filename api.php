@@ -1065,6 +1065,14 @@ switch ($action) {
         $cmd = ytdlp_cmd() . ' --dump-single-json --no-playlist --no-warnings --socket-timeout 20 '
             . ($isInsta ? '--ignore-no-formats-error ' : '') . '-- ' . escapeshellarg($url);
         [$code, $raw, $timedOut] = run_with_timeout($cmd, 60);
+        // TikTok kadang menolak sesaat (HTTP 403, dianggap bot): coba lagi otomatis memakai link bersih tanpa parameter
+        $isTt = (bool) preg_match('/(^|\.)tiktok\.com$/', strtolower((string) parse_url($url, PHP_URL_HOST)));
+        for ($try = 0; $isTt && !$timedOut && $code !== 0 && $try < 2 && preg_match('/\b403\b|Forbidden|Unable to download webpage/i', $raw); $try++) {
+            sleep(2 + $try * 2);
+            $clean = preg_replace('/[?#].*$/', '', $url);
+            $cmd = ytdlp_cmd() . ' --dump-single-json --no-playlist --no-warnings --socket-timeout 20 -- ' . escapeshellarg($clean);
+            [$code, $raw, $timedOut] = run_with_timeout($cmd, 60);
+        }
         if ($timedOut) {
             respond(['error' => NET_ERROR_MSG, 'net' => true], 504);
         }
