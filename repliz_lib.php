@@ -93,6 +93,106 @@ function repliz_http(string $method, string $path, ?array $body = null, int $tim
     throw new RuntimeException(function_exists('is_net_error') && is_net_error($err) ? NET_ERROR_MSG : 'Repliz tidak bisa dihubungi: ' . $err);
 }
 
+/**
+ * Statistik banyak postingan sekaligus (paralel, maks. 8 permintaan bersamaan), di-cache 15 menit per postingan
+ * (Repliz sendiri hanya memperbarui angkanya tiap 15 menit). $items = [[postId, accountId], …]. Hasil: [postId => data | null].
+ */
+function repliz_post_stats(array $items): array
+{
+    $dir = REPLIZ_DIR . '/stats';
+    @mkdir($dir, 0777, true);
+    $out = [];
+    $todo = [];
+    foreach ($items as [$post, $acc]) {
+        $post = preg_replace('/[^\w.~-]/', '', (string) $post);
+        $acc = preg_replace('/[^a-f0-9]/', '', (string) $acc);
+        if ($post === '' || $acc === '') {
+            continue;
+        }
+        $c = json_decode((string) @file_get_contents("$dir/$post.json"), true);
+        if (is_array($c) && ($c['at'] ?? 0) >= time() - 900) {
+            $out[$post] = $c['data'] + ['_at' => $c['at']];
+        } else {
+            $todo[$post] = [$acc, $c];
+        }
+    }
+    $k = repliz_key();
+    if (!$todo || !$k) {
+        return $out;
+    }
+    $auth = 'Authorization: Basic ' . base64_encode($k['access'] . ':' . $k['secret']);
+    foreach (array_chunk($todo, 8, true) as $chunk) {
+        $mh = curl_multi_init();
+        $hs = [];
+        foreach ($chunk as $post => [$acc]) {
+            $ch = curl_init(REPLIZ_BASE . '/public/content/' . rawurlencode($post) . '/statistic?accountId=' . $acc);
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 8,
+                CURLOPT_HTTPHEADER => [$auth, 'Accept: application/json']]);
+            curl_multi_add_handle($mh, $ch);
+            $hs[$post] = $ch;
+        }
+        do {
+            $st = curl_multi_exec($mh, $running);
+            if ($running) {
+                curl_multi_select($mh, 1.0);
+            }
+        } while ($running && $st === CURLM_OK);
+        foreach ($hs as $post => $ch) {
+            $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $d = json_decode((string) curl_multi_getcontent($ch), true);
+            curl_multi_remove_handle($mh, $ch);
+            curl_close($ch);
+            if ($code === 200 && is_array($d)) {
+                repliz_write_json("$dir/$post.json", ['at' => time(), 'data' => $d]);
+                $out[$post] = $d + ['_at' => time()];
+            } elseif (is_array($chunk[$post][1] ?? null)) {
+                $out[$post] = $chunk[$post][1]['data'] + ['_at' => $chunk[$post][1]['at'], '_stale' => true];   // gagal: pakai angka terakhir
+            } else {
+                $out[$post] = null;
+            }
+        }
+        curl_multi_close($mh);
+    }
+    return $out;
+}
+
+/**
+ * Thumbnail & link asli postingan per akun dari platform (Get Content, maks. 3 halaman), di-cache 1 jam per akun.
+ * Dipakai Arsip: thumbnail di Repliz Storage dihapus setelah tayang (hemat kuota), dan room clip bisa sudah dibersihkan.
+ * Hasil: [postId => ['t' => thumbnail, 'u' => url]].
+ */
+function repliz_account_media(string $acc): array
+{
+    $acc = preg_replace('/[^a-f0-9]/', '', $acc);
+    $f = REPLIZ_DIR . "/media_$acc.json";
+    $c = json_decode((string) @file_get_contents($f), true);
+    if (is_array($c) && ($c['at'] ?? 0) >= time() - 3600) {
+        return (array) $c['map'];
+    }
+    $map = [];
+    $next = '';
+    for ($page = 0; $page < 3; $page++) {
+        [$code, $d] = repliz_http('GET', '/public/content?accountId=' . $acc . ($next !== '' ? '&nextToken=' . rawurlencode($next) : ''), null, 20);
+        if ($code !== 200) {
+            break;
+        }
+        foreach ((array) ($d['docs'] ?? []) as $it) {
+            $id = (string) ($it['id'] ?? '');
+            if ($id !== '') {
+                $map[$id] = ['t' => (string) ($it['medias'][0]['thumbnail'] ?? ''), 'u' => (string) ($it['url'] ?? '')];
+            }
+        }
+        $next = (string) ($d['nextToken'] ?? '');
+        if ($next === '') {
+            break;
+        }
+    }
+    if ($map || !is_array($c)) {
+        repliz_write_json($f, ['at' => time(), 'map' => $map]);
+    }
+    return $map ?: (array) ($c['map'] ?? []);
+}
+
 /** Pesan error Repliz yang mudah dipahami. */
 function repliz_error_text(int $code, $data): string
 {
@@ -663,7 +763,8 @@ function repliz_schedule_list(string $st, int $maxPages = 10): array
                 $out[] = [$ts, (string) $s['accountId'], (string) ($s['_id'] ?? $s['id'] ?? ''), (string) ($s['status'] ?? $st),
                     mb_substr((string) (($s['title'] ?? '') ?: ($s['description'] ?? '')), 0, 400),
                     (string) ($s['medias'][0]['thumbnail'] ?? ''), (string) ($s['medias'][0]['url'] ?? ''),
-                    (string) ($s['meta']['url'] ?? ''), (string) ($s['account']['name'] ?? $s['account']['username'] ?? ''), (string) ($s['account']['type'] ?? '')];
+                    (string) ($s['meta']['url'] ?? ''), (string) ($s['account']['name'] ?? $s['account']['username'] ?? ''), (string) ($s['account']['type'] ?? ''),
+                    (string) ($s['postId'] ?? '')];   // [10] ID postingan di platform (untuk statistik)
             }
         }
         if (empty($d['hasNextPage'])) {
@@ -673,17 +774,18 @@ function repliz_schedule_list(string $st, int $maxPages = 10): array
     return $out;
 }
 
-/** Jadwal Repliz yang sudah tayang / gagal (untuk Kalender), di-cache 5 menit. */
-function repliz_schedule_done(): array
+/** Jadwal Repliz yang sudah tayang / gagal (untuk Kalender & Arsip), di-cache 5 menit ($fresh = ambil ulang). */
+function repliz_schedule_done(bool $fresh = false): array
 {
     $f = REPLIZ_DIR . '/remote_done.json';
     $c = json_decode((string) @file_get_contents($f), true);
-    if (is_array($c) && ($c['at'] ?? 0) >= time() - 300) {
+    // Cache lama (sebelum ada postId) diabaikan
+    if (!$fresh && is_array($c) && ($c['at'] ?? 0) >= time() - 300 && ($c['v'] ?? 0) >= 2) {
         return (array) $c['list'];
     }
     try {
-        $list = array_merge(repliz_schedule_list('success', 10), repliz_schedule_list('error', 5));
-        repliz_write_json($f, ['at' => time(), 'list' => $list]);
+        $list = array_merge(repliz_schedule_list('success', 20), repliz_schedule_list('error', 5));
+        repliz_write_json($f, ['at' => time(), 'v' => 2, 'list' => $list]);
         return $list;
     } catch (Throwable) {
         return (array) ($c['list'] ?? []);

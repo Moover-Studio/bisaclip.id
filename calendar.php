@@ -246,6 +246,69 @@ ensure_dirs();
     .day .hname { display: none; }
     .tl .tick:nth-of-type(even) { display: none; }
   }
+  /* Tab tampilan: Kalender / Arsip video */
+  .vtabs { display: inline-flex; gap: 3px; padding: 3px; margin: 0 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+  .vtabs button { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 16px; border: 0; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .vtabs button .i { width: 15px; height: 15px; }
+  .vtabs button.on { background: var(--accent); color: #fff; }
+  /* Arsip video */
+  .ar-head { padding: 18px 20px; background: linear-gradient(120deg, rgba(0, 88, 211, .14), transparent 55%), var(--surface); }
+  .ar-head h1 { margin: 2px 0 4px; font-size: 20px; }
+  .ar-head p { margin: 0; font-size: 12.5px; color: var(--muted); }
+  .ar-filters { display: grid; gap: 10px; margin-top: 14px; }
+  .ar-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .ar-row .input, .ar-row select { height: 36px; font-size: 13px; width: auto; }
+  .ar-q { flex: 1 1 200px; min-width: 160px; }
+  .ar-acc { flex: 0 1 320px; min-width: 200px; }
+  .vc .th > .pfi, .vd .vth > .pfi { width: 30px; height: 30px; opacity: .35; }
+  .chips { display: flex; gap: 5px; flex-wrap: wrap; }
+  .chip2 { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .chip2 .pfi { width: 13px; height: 13px; }
+  .chip2 i { font-style: normal; color: var(--muted); font-weight: 500; }
+  .chip2.on { border-color: #5B9BFF; background: var(--accent-soft); color: var(--accent-fg); }
+  .ar-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 14px 0; }
+  .kpi { padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+  .kpi small { display: block; font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .kpi b { display: block; margin-top: 4px; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  .kpi span { font-size: 11.5px; color: var(--muted); }
+  .ar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 12px; }
+  .vc { display: grid; grid-template-rows: auto 1fr; overflow: hidden; padding: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, transform .15s; }
+  .vc:hover { border-color: rgba(61, 139, 255, .5); transform: translateY(-2px); }
+  .vc .th { position: relative; aspect-ratio: 4 / 5; background: var(--surface-2) center / cover; display: grid; place-items: center; color: var(--muted); }
+  .vc .th > .pfi { width: 30px; height: 30px; opacity: .5; }
+  .vc .pf { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 5px; max-width: calc(100% - 16px); padding: 3px 8px 3px 6px; border-radius: 999px;
+    background: rgba(0, 0, 0, .62); color: #fff; font-size: 11px; font-weight: 600; backdrop-filter: blur(4px); }
+  .vc .pf .pfi { width: 12px; height: 12px; flex: none; }
+  .vc .pf span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .vc .err { position: absolute; right: 8px; top: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(229, 72, 77, .95); color: #fff; font-size: 10.5px; font-weight: 700; }
+  .vc .vw { position: absolute; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: rgba(0, 0, 0, .62); color: #fff; font-size: 12px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .vc .vw .i { width: 13px; height: 13px; }
+  .vc .bd { padding: 10px 12px 12px; display: grid; gap: 6px; align-content: start; }
+  .vc .bd b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.35; }
+  .vc .bd small { font-size: 11.5px; color: var(--muted); }
+  .mets { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .mets span { display: inline-flex; align-items: center; gap: 3px; }
+  .mets .sk { width: 100%; height: 12px; border-radius: 6px; background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)) 0 0 / 200% 100%; animation: arsk 1.2s linear infinite; }
+  @keyframes arsk { to { background-position: -200% 0; } }
+  .ar-more { display: flex; justify-content: center; margin: 18px 0 8px; }
+  .ar-empty { padding: 40px 16px; text-align: center; color: var(--muted); font-size: 13px; }
+  /* Detail video */
+  .vd .np-card { max-width: 860px; display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; padding: 20px; }
+  .vd .vth { width: 100%; aspect-ratio: 9 / 16; border-radius: 14px; background: var(--surface-2) center / cover; display: grid; place-items: center; color: var(--muted); }
+  .vd h3 { margin: 0 0 6px; font-size: 17px; line-height: 1.35; }
+  .vd .who { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-2); flex-wrap: wrap; }
+  .vd .who .pfi { width: 14px; height: 14px; }
+  .vd .cap { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.5; white-space: pre-wrap; max-height: 90px; overflow-y: auto; }
+  .vd .grid2 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+  .vd .m { padding: 10px 12px; border-radius: 12px; background: var(--surface-2); }
+  .vd .m small { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .vd .m b { display: block; margin-top: 3px; font-size: 17px; font-variant-numeric: tabular-nums; }
+  .vd .chart { margin-top: 14px; padding: 12px; border-radius: 12px; background: var(--surface-2); }
+  .vd .chart h4 { margin: 0 0 8px; font-size: 12px; color: var(--text-2); }
+  .vd .chart svg { display: block; width: 100%; height: 120px; }
+  .vd .acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
+  .vd .upd { margin-top: 10px; font-size: 11px; color: var(--muted); }
+  @media (max-width: 700px) { .vd .np-card { grid-template-columns: 1fr; } .vd .vth { max-width: 220px; margin: 0 auto; } .vd .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
 </head>
 <body>
@@ -255,6 +318,29 @@ ensure_dirs();
     <a class="brand" href="index.php"><img src="assets/logo-96.png" alt=""><span><b>Bisa</b>Clip</span></a>
   </header>
 
+  <div class="vtabs" id="vtabs"><button type="button" data-view="cal"><?= icon('calendar') ?> Kalender</button><button type="button" data-view="arch"><?= icon('layers') ?> Arsip video</button></div>
+
+  <div id="v-arch" hidden>
+    <div class="card ar-head">
+      <div class="eyebrow"><span class="grad-text">Arsip video</span></div>
+      <h1>Semua video yang sudah diunggah</h1>
+      <p>Dari semua akun Repliz: diunggah lewat BisaClip di laptop ini, anggota tim lain, maupun langsung dari dasbor Repliz. Statistik diperbarui tiap 15 menit.</p>
+      <div class="ar-filters">
+        <div class="ar-row">
+          <select class="input ar-acc" id="ar-acc" aria-label="Filter akun"></select>
+          <input class="input ar-q" id="ar-q" type="search" placeholder="Cari judul / caption…" autocomplete="off">
+          <select class="input" id="ar-range" aria-label="Rentang waktu"><option value="all">Semua waktu</option><option value="7">7 hari terakhir</option><option value="30">30 hari terakhir</option><option value="90">90 hari terakhir</option><option value="month">Bulan ini</option></select>
+          <select class="input" id="ar-sort" aria-label="Urutkan"><option value="new">Terbaru</option><option value="old">Terlama</option><option value="views">Views terbanyak</option><option value="likes">Like terbanyak</option><option value="comments">Komentar terbanyak</option><option value="watch">Ditonton paling lama</option></select>
+        </div>
+        <div class="ar-row"><div class="chips" id="ar-pf"></div><span style="flex:1"></span><div class="chips" id="ar-st"></div></div>
+      </div>
+    </div>
+    <div class="ar-sum" id="ar-sum"></div>
+    <div class="ar-grid" id="ar-grid"><div class="ar-empty"><span class="spin"></span></div></div>
+    <div class="ar-more" id="ar-more"></div>
+  </div>
+
+  <div id="v-cal">
   <div class="card head">
     <div class="grow">
       <div class="eyebrow"><span class="grad-text">Kalender upload</span></div>
@@ -281,6 +367,7 @@ ensure_dirs();
   </div>
 
   <section class="card ups" id="ups"></section>
+  </div>
 </div>
 
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
@@ -597,8 +684,205 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft' && e.altKey) shift(-1);
   if (e.key === 'ArrowRight' && e.altKey) shift(1);
 });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
-load();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) (view === 'arch' ? loadArch(true) : load()); });
+
+/* ---------- Arsip video: semua postingan yang sudah diunggah + statistik (Repliz) ---------- */
+const AR = { items: null, accounts: [], stats: {}, media: {}, mediaAcc: {}, shown: 24, f: { acc: 'all', pf: 'all', st: 'posted', range: 'all', q: '', sort: 'new' }, busy: false, loading: false };
+try { Object.assign(AR.f, JSON.parse(localStorage.getItem('ar-filter') || '{}')); } catch {}
+const QS = new URLSearchParams(location.search);
+if (QS.get('acc')) AR.f.acc = QS.get('acc');
+let view = QS.get('view') === 'arsip' ? 'arch' : 'cal';
+const nf = new Intl.NumberFormat('id-ID'), cf = new Intl.NumberFormat('id-ID', { notation: 'compact', maximumFractionDigits: 1 });
+const num = v => v == null ? '–' : v >= 10000 ? cf.format(v) : nf.format(v);
+const secs = v => v == null ? '–' : v >= 60 ? `${Math.floor(v / 60)}m ${Math.round(v % 60)}d` : `${(Math.round(v * 10) / 10).toString().replace('.', ',')} dtk`;
+const pct = v => v == null ? '–' : `${(Math.round(v * 1000) / 10).toString().replace('.', ',')}%`;
+const accById = id => AR.accounts.find(a => a.id === id);
+// Statistik tiap platform diseragamkan
+function norm(s, type) {
+  if (!s) return null;
+  const y = s.insight || {};
+  return {
+    views: s.views ?? null, likes: s.like ?? null, comments: s.comment ?? null, shares: s.share ?? y.shares ?? null, saves: s.favourite ?? s.saved ?? null,
+    reach: s.reach || null, watch: s.averageWatched ?? s.averageWatchTime ?? y.averageViewDuration ?? null,
+    full: s.fullWatchedRate ?? (y.averageViewPercentage != null ? y.averageViewPercentage / 100 : null), fullLabel: s.fullWatchedRate != null ? 'Ditonton sampai habis' : 'Rata-rata % ditonton',
+    follows: s.newFollower ?? y.subscribersGained ?? null, retention: s.retention || null, daily: y.metrics || null, at: s._at, stale: !!s._stale,
+  };
+}
+const postUrl = it => {
+  if (it.url) return it.url;
+  if (AR.media[it.post]?.u) return AR.media[it.post].u;   // link asli dari platform
+  const a = accById(it.acc), u = (a?.username || '').replace(/^@/, '');
+  if (!it.post) return '';
+  if (it.type === 'tiktok' && u) return `https://www.tiktok.com/@${u}/video/${it.post}`;
+  if (it.type === 'youtube') return `https://youtube.com/shorts/${it.post}`;
+  if (it.type === 'facebook') return `https://www.facebook.com/${it.post}`;
+  if (it.type === 'instagram' && u) return `https://www.instagram.com/${u}/`;
+  return '';
+};
+// Thumbnail: dari platform (paling awet) → thumbnail clip BisaClip → thumbnail Repliz; ditumpuk sebagai beberapa background (yang gagal dimuat terlewati)
+const thumbOf = it => [AR.media[it.post]?.t, it.clip ? `api.php?action=clip_thumb&id=${it.clip.pid}&iid=${it.clip.iid}` : '', it.thumb].filter(Boolean);
+const bgOf = it => { const t = thumbOf(it); return t.length ? `style="background-image:${t.map(u => `url('${esc(u)}')`).join(',')}"` : ''; };
+function filtered() {
+  const f = AR.f, now = Date.now() / 1000, q = f.q.trim().toLowerCase();
+  const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+  let list = (AR.items || []).filter(it => (f.acc === 'all' || (f.acc === 'mine' ? it.mine : it.acc === f.acc))
+    && (f.pf === 'all' || it.type === f.pf) && (f.st === 'all' || it.status === f.st)
+    && (f.range === 'all' || (f.range === 'month' ? it.ts >= m0 / 1000 : it.ts >= now - +f.range * 86400))
+    && (!q || (it.title + ' ' + it.text + ' ' + it.acc_name).toLowerCase().includes(q)));
+  const st = it => norm(AR.stats[it.post], it.type) || {};
+  const by = { views: x => st(x).views ?? -1, likes: x => st(x).likes ?? -1, comments: x => st(x).comments ?? -1, watch: x => st(x).watch ?? -1 }[f.sort];
+  list.sort(by ? (a, b) => by(b) - by(a) || b.ts - a.ts : f.sort === 'old' ? (a, b) => a.ts - b.ts : (a, b) => b.ts - a.ts);
+  return list;
+}
+function paintFilters() {
+  const all = AR.items || [], f = AR.f;
+  const cnt = {};
+  all.forEach(it => { cnt[it.acc] = (cnt[it.acc] || 0) + 1; });
+  const PFN = { tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube', facebook: 'Facebook' };
+  const accs = AR.accounts.filter(a => cnt[a.id]).sort((a, b) => (a.type + a.name).localeCompare(b.type + b.name));
+  $('ar-acc').innerHTML = `<option value="all">Semua akun (${all.length})</option><option value="mine">Hanya yang diunggah lewat BisaClip (${all.filter(x => x.mine).length})</option>`
+    + Object.keys(PFN).map(t => { const g = accs.filter(a => a.type === t); return g.length ? `<optgroup label="${PFN[t]}">${g.map(a => `<option value="${a.id}">${esc(a.name)}${a.username ? ' · @' + esc(a.username.replace(/^@/, '')) : ''} (${cnt[a.id]})</option>`).join('')}</optgroup>` : ''; }).join('');
+  if (![...$('ar-acc').options].some(o => o.value === f.acc)) f.acc = 'all';
+  $('ar-acc').value = f.acc;
+  const pfc = t => all.filter(x => t === 'all' || x.type === t).length;
+  $('ar-pf').innerHTML = ['all', 'tiktok', 'instagram', 'youtube', 'facebook'].filter(t => t === 'all' || pfc(t))
+    .map(t => `<button type="button" class="chip2${f.pf === t ? ' on' : ''}" data-pf="${t}">${t === 'all' ? 'Semua platform' : pfIcon(t) + PFN[t]}<i>${pfc(t)}</i></button>`).join('');
+  $('ar-st').innerHTML = [['posted', 'Tayang'], ['error', 'Gagal'], ['all', 'Semua status']]
+    .map(([k, n]) => `<button type="button" class="chip2${f.st === k ? ' on' : ''}" data-st="${k}">${n}</button>`).join('');
+  $('ar-q').value = f.q; $('ar-range').value = f.range; $('ar-sort').value = f.sort;
+}
+function paintArch() {
+  if (!AR.items) return;
+  const list = filtered(), shown = list.slice(0, AR.shown);
+  const S = list.map(it => norm(AR.stats[it.post], it.type)).filter(Boolean);
+  const sum = k => S.reduce((a, x) => a + (x[k] || 0), 0);
+  const watched = S.filter(x => x.watch != null);
+  const loaded = list.filter(it => it.post && it.post in AR.stats).length, need = list.filter(it => it.post && it.status === 'posted').length;
+  $('ar-sum').innerHTML = `<div class="kpi"><small>Video</small><b>${nf.format(list.length)}</b><span>${list.filter(x => x.status === 'posted').length} tayang</span></div>
+    <div class="kpi"><small>Total views</small><b>${num(sum('views'))}</b><span>${loaded < need ? `memuat statistik ${loaded}/${need}…` : 'dari video terfilter'}</span></div>
+    <div class="kpi"><small>Like</small><b>${num(sum('likes'))}</b><span>${num(sum('comments'))} komentar</span></div>
+    <div class="kpi"><small>Share & simpan</small><b>${num(sum('shares') + sum('saves'))}</b><span>${num(sum('shares'))} share · ${num(sum('saves'))} simpan</span></div>
+    <div class="kpi"><small>Rata-rata ditonton</small><b>${watched.length ? secs(watched.reduce((a, x) => a + x.watch, 0) / watched.length) : '–'}</b><span>per video</span></div>`;
+  $('ar-grid').innerHTML = shown.length ? shown.map(it => {
+    const s = norm(AR.stats[it.post], it.type), a = accById(it.acc), d = new Date(it.ts * 1000);
+    const has = it.post in AR.stats;
+    return `<button type="button" class="vc" data-sid="${esc(it.sid)}"><div class="th" ${bgOf(it)}>${thumbOf(it).length ? '' : pfIcon(it.type)}
+        <span class="pf">${pfIcon(it.type)}<span>${esc(a?.name || it.acc_name || 'Akun')}</span></span>${it.status === 'error' ? '<span class="err">Gagal</span>' : ''}
+        ${s ? `<span class="vw">${ic('eye')}${num(s.views)}</span>` : ''}</div>
+      <div class="bd"><b title="${esc(it.title)}">${esc(it.title)}</b><small>${d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} · ${d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}${it.mine ? ' · BisaClip' : ''}</small>
+        <div class="mets">${it.status !== 'posted' ? '' : !has ? '<span class="sk"></span>' : s ? `<span title="Like">♥ ${num(s.likes)}</span><span title="Komentar">💬 ${num(s.comments)}</span><span title="Share">↗ ${num(s.shares)}</span>${s.watch != null ? `<span title="Rata-rata ditonton">⏱ ${secs(s.watch)}</span>` : ''}` : '<span>Statistik belum tersedia</span>'}</div></div></button>`;
+  }).join('') : '<div class="ar-empty" style="grid-column:1/-1">Tidak ada video untuk filter ini.</div>';
+  $('ar-more').innerHTML = list.length > AR.shown ? `<button class="btn" id="ar-more-btn">Tampilkan lebih banyak (${list.length - AR.shown} lagi)</button>` : '';
+  fetchStats(list);
+  fetchMedia(shown);
+}
+// Thumbnail & link asli untuk akun-akun yang tampil (sekali per akun per kunjungan halaman)
+async function fetchMedia(shown) {
+  const accs = [...new Set(shown.filter(it => it.post && !AR.media[it.post]).map(it => it.acc))].filter(a => !AR.mediaAcc[a]);
+  if (!accs.length) return;
+  accs.forEach(a => { AR.mediaAcc[a] = true; });
+  try {
+    const r = await api('archive_media', { accs });
+    let got = false;
+    for (const m of Object.values(r.media || {})) for (const [k, v] of Object.entries(m || {})) { AR.media[k] = v; got = true; }
+    if (got) paintArch();
+  } catch {}
+}
+// Statistik diambil bertahap (12 per permintaan), mulai dari yang tampil; urut views / like memakai semua video terfilter
+async function fetchStats(list) {
+  if (AR.busy) return;
+  const want = (['views', 'likes', 'comments', 'watch'].includes(AR.f.sort) ? list : list.slice(0, AR.shown)).filter(it => it.post && it.status === 'posted' && !(it.post in AR.stats));
+  if (!want.length) return;
+  AR.busy = true;
+  try {
+    for (let i = 0; i < want.length && view === 'arch'; i += 12) {
+      const batch = want.slice(i, i + 12);
+      try {
+        const r = await api('archive_stats', { items: batch.map(it => ({ post: it.post, acc: it.acc })) });
+        batch.forEach(it => { AR.stats[it.post] = r.stats[it.post] ?? null; });
+      } catch { batch.forEach(it => { AR.stats[it.post] = null; }); }
+      AR.busy = false; paintArch(); AR.busy = true;
+    }
+  } finally { AR.busy = false; }
+}
+async function loadArch(refresh) {
+  if (AR.loading) return;
+  AR.loading = true;
+  if (!AR.items) $('ar-grid').innerHTML = '<div class="ar-empty" style="grid-column:1/-1"><span class="spin"></span> Memuat arsip dari Repliz…</div>';
+  try {
+    const r = await api('archive', null, refresh ? '&fresh=1' : '');
+    AR.items = r.items; AR.accounts = r.accounts;
+    if (refresh) AR.stats = Object.fromEntries(Object.entries(AR.stats).filter(([, v]) => v && Date.now() / 1000 - v._at < 900));
+    paintFilters(); paintArch();
+  } catch (e) { $('ar-grid').innerHTML = `<div class="ar-empty" style="grid-column:1/-1">${esc(e.message)}</div>`; }
+  AR.loading = false;
+}
+const saveF = () => { try { localStorage.setItem('ar-filter', JSON.stringify({ ...AR.f, q: '' })); } catch {} AR.shown = 24;
+  history.replaceState(null, '', `calendar?view=arsip${AR.f.acc !== 'all' ? '&acc=' + encodeURIComponent(AR.f.acc) : ''}`); paintFilters(); paintArch(); };
+$('ar-acc').onchange = e => { AR.f.acc = e.target.value; saveF(); };
+$('ar-range').onchange = e => { AR.f.range = e.target.value; saveF(); };
+$('ar-sort').onchange = e => { AR.f.sort = e.target.value; saveF(); };
+let qT = 0;
+$('ar-q').oninput = e => { clearTimeout(qT); qT = setTimeout(() => { AR.f.q = e.target.value; AR.shown = 24; paintArch(); }, 200); };
+$('ar-pf').onclick = e => { const b = e.target.closest('[data-pf]'); if (b) { AR.f.pf = b.dataset.pf; saveF(); } };
+$('ar-st').onclick = e => { const b = e.target.closest('[data-st]'); if (b) { AR.f.st = b.dataset.st; saveF(); } };
+$('ar-more').onclick = e => { if (e.target.closest('#ar-more-btn')) { AR.shown += 24; paintArch(); } };
+$('ar-grid').onclick = e => { const c = e.target.closest('[data-sid]'); if (c) openVideo(AR.items.find(x => x.sid === c.dataset.sid)); };
+
+// Grafik garis sederhana (SVG): retensi (TikTok) atau views harian (YouTube)
+function lineChart(pts, fmtY) {
+  if (!pts.length) return '';
+  const W = 600, H = 120, P = 6, xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs) || 1, y1 = Math.max(...ys, 0.0001);
+  const X = x => P + (x - x0) / Math.max(1e-9, x1 - x0) * (W - 2 * P), Y = y => H - P - y / y1 * (H - 2 * P);
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)},${Y(p[1]).toFixed(1)}`).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><path d="${d} L${X(pts.at(-1)[0])},${H - P} L${X(pts[0][0])},${H - P} Z" fill="rgba(61,139,255,.18)"/>
+    <path d="${d}" fill="none" stroke="#5B9BFF" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>
+    <div style="display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);margin-top:4px"><span>${fmtY(pts[0])}</span><span>puncak ${fmtY([0, y1])}</span><span>${fmtY(pts.at(-1))}</span></div>`;
+}
+function openVideo(it) {
+  if (!it) return;
+  const s = norm(AR.stats[it.post], it.type), a = accById(it.acc), url = postUrl(it), d = new Date(it.ts * 1000);
+  const m = document.createElement('div');
+  m.className = 'np-modal vd';
+  const box = (k, v) => `<div class="m"><small>${k}</small><b>${v}</b></div>`;
+  const ret = s?.retention?.length ? [...s.retention].sort((p, q) => p.second - q.second).map(r => [r.second, r.percentage]) : [];
+  const daily = s?.daily?.length ? s.daily.map((r, i) => [i, r.views || 0]) : [];
+  m.innerHTML = `<div class="np-card" role="dialog" aria-modal="true">
+    <div class="vth" ${bgOf(it)}>${thumbOf(it).length ? '' : pfIcon(it.type)}</div>
+    <div style="min-width:0"><div style="display:flex;justify-content:space-between;gap:10px"><h3>${esc(it.title)}</h3><button type="button" class="np-x" data-x aria-label="Tutup">${ic('x')}</button></div>
+      <div class="who">${pfIcon(it.type)}<b>${esc(a?.name || it.acc_name)}</b>${a?.username ? `<span>@${esc(a.username.replace(/^@/, ''))}</span>` : ''}<span>· ${d.toLocaleString('id-ID', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
+        ${it.status === 'error' ? '<span class="pill" style="color:#ff8a80">Gagal diposting</span>' : ''}${it.mine ? '<span class="pill">BisaClip</span>' : ''}</div>
+      ${it.text && it.text !== it.title ? `<p class="cap">${esc(it.text)}</p>` : ''}
+      ${it.status !== 'posted' ? '' : !s ? '<p class="cap">Statistik belum tersedia untuk video ini.</p>' : `<div class="grid2">
+        ${box('Views', num(s.views))}${box('Like', num(s.likes))}${box('Komentar', num(s.comments))}${box('Share', num(s.shares))}${box('Simpan', num(s.saves))}
+        ${s.reach ? box('Reach', num(s.reach)) : ''}${box('Rata-rata ditonton', secs(s.watch))}${s.full != null ? box(s.fullLabel, pct(s.full)) : ''}${s.follows != null ? box(it.type === 'youtube' ? 'Subscriber baru' : 'Follower baru', num(s.follows)) : ''}</div>
+        ${ret.length ? `<div class="chart"><h4>Retensi penonton (detik ke-)</h4>${lineChart(ret, p => `${pct(p[1])}${p[0] ? ' · ' + p[0] + ' dtk' : ''}`)}</div>` : ''}
+        ${!ret.length && daily.some(p => p[1]) ? `<div class="chart"><h4>Views harian</h4>${lineChart(daily, p => num(p[1]))}</div>` : ''}
+        <div class="upd">Diperbarui ${s.at ? new Date(s.at * 1000).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '–'}${s.stale ? ' (angka terakhir, Repliz sedang tidak bisa dihubungi)' : ''} · Repliz memperbarui statistik tiap 15 menit</div>`}
+      <div class="acts">${url ? `<a class="btn primary sm" href="${esc(url)}" target="_blank" rel="noopener">${ic('external')} Buka postingan</a>` : ''}
+        ${it.clip ? `<a class="btn sm" href="studio?id=${encodeURIComponent(it.clip.pid)}">${ic('scissors')} Room clip</a><a class="btn sm" href="editor?project=${encodeURIComponent(it.clip.pid)}&item=${encodeURIComponent(it.clip.iid)}">${ic('pencil')} Editor</a>` : ''}
+        <button type="button" class="btn sm ghost" data-acc="${esc(it.acc)}">Semua video akun ini</button></div></div></div>`;
+  document.body.appendChild(m);
+  requestAnimationFrame(() => m.classList.add('show'));
+  const close = () => { m.classList.remove('show'); setTimeout(() => m.remove(), 200); };
+  m.onclick = e => {
+    if (e.target === m || e.target.closest('[data-x]')) return close();
+    const b = e.target.closest('[data-acc]');
+    if (b) { AR.f.acc = b.dataset.acc; close(); saveF(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  };
+}
+
+function setView(v) {
+  view = v;
+  $('vtabs').querySelectorAll('[data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  $('v-cal').hidden = v !== 'cal';
+  $('v-arch').hidden = v !== 'arch';
+  if (v === 'arch') { history.replaceState(null, '', `calendar?view=arsip${AR.f.acc !== 'all' ? '&acc=' + encodeURIComponent(AR.f.acc) : ''}`); AR.items ? paintArch() : loadArch(); }
+  else load();
+}
+$('vtabs').onclick = e => { const b = e.target.closest('[data-view]'); if (b && b.dataset.view !== view) setView(b.dataset.view); };
+setView(view);
 </script>
 </body>
 </html>

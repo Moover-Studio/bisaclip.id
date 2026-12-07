@@ -3887,6 +3887,70 @@ switch ($action) {
 
     /* ---------- Clip artikel (article.php): link artikel → video satu per satu (campaign kind = article) ---------- */
 
+    case 'archive':
+        // Arsip video: semua postingan yang sudah tayang / gagal di akun Repliz (laptop ini, tim, dasbor Repliz),
+        // diperkaya data clip BisaClip (room clip, judul, thumbnail) kalau jadwalnya dibuat dari BisaClip
+        if (!repliz_key()) {
+            respond(['error' => 'Repliz belum terhubung. Isi API key di Pengaturan → API key.'], 400);
+        }
+        $fresh = !empty($_GET['fresh']);
+        try {
+            $accs = repliz_accounts($fresh);
+            $rows = repliz_schedule_done($fresh);
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 502);
+        }
+        $bySid = [];
+        foreach (repliz_tickets() as $t) {
+            if (!empty($t['schedule_id'])) {
+                $bySid[$t['schedule_id']] = $t;
+            }
+        }
+        $projects = [];
+        $items = [];
+        foreach ($rows as $r) {
+            [$ts, $acc, $sid, $st, $txt, $thumb, $media, $purl, $aname, $atype, $post] = $r + [0, '', '', '', '', '', '', '', '', '', ''];
+            $t = $bySid[$sid] ?? null;
+            $clip = null;
+            if ($t && valid_job_id((string) $t['project'])) {
+                $p = $projects[$t['project']] ??= read_project((string) $t['project']);
+                foreach ($p['items'] ?? [] as $it) {
+                    if (($it['iid'] ?? '') === $t['item']) {
+                        $clip = ['pid' => $p['id'], 'iid' => $it['iid'], 'title' => (string) ($it['title'] ?? ''), 'dur' => round((float) $it['end'] - (float) $it['start'], 1)];
+                    }
+                }
+            }
+            $text = trim((string) $txt);
+            $items[] = ['sid' => $sid, 'post' => $post, 'acc' => $acc, 'ts' => (int) $ts, 'status' => $st === 'success' ? 'posted' : 'error',
+                'title' => $clip['title'] ?? (strtok($text, "\n") ?: 'Postingan'), 'text' => mb_substr($text, 0, 400),
+                'thumb' => preg_match('#^https://#', $thumb) ? $thumb : '', 'url' => preg_match('#^https://#', $purl) ? $purl : '',
+                'type' => $atype, 'acc_name' => $aname, 'clip' => $clip, 'mine' => (bool) $t];
+        }
+        usort($items, fn($a, $b) => $b['ts'] <=> $a['ts']);
+        respond(['now' => time(), 'items' => $items, 'accounts' => array_map(fn($a) => ['id' => $a['id'], 'name' => $a['name'] ?: $a['username'],
+            'username' => $a['username'], 'type' => $a['type'], 'picture' => $a['picture'] ?? ''], $accs)]);
+
+    case 'archive_stats':
+        // Statistik postingan (views, like, komentar, share, simpan, durasi tonton, retensi) untuk kartu Arsip, maks. 40 per permintaan
+        $list = array_slice((array) (input()['items'] ?? []), 0, 40);
+        try {
+            respond(['stats' => repliz_post_stats(array_map(fn($x) => [(string) ($x['post'] ?? ''), (string) ($x['acc'] ?? '')], $list))]);
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 502);
+        }
+
+    case 'archive_media':
+        // Thumbnail & link asli postingan untuk akun-akun yang sedang tampil di Arsip
+        $out = [];
+        foreach (array_slice(array_unique(array_map('strval', (array) (input()['accs'] ?? []))), 0, 12) as $acc) {
+            try {
+                $out[$acc] = repliz_account_media($acc);
+            } catch (Throwable $e) {
+                $out[$acc] = [];
+            }
+        }
+        respond(['media' => $out]);
+
     case 'narasi_ideas':
         // Clip narasi: ide topik dari AI (opsional diarahkan tema)
         require_once __DIR__ . '/narasi_lib.php';
