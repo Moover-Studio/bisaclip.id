@@ -458,6 +458,7 @@ ensure_dirs();
     <a class="brand" href="index.php"><img src="assets/logo-96.png" alt=""><span><b>Bisa</b>Clip</span></a>
     <div class="top-links">
       <a class="btn sm ghost" href="calendar.php" title="Kalender upload"><?= icon('calendar') ?> <span>Kalender upload</span></a>
+      <a class="btn sm ghost" href="arsip" title="Arsip semua video yang sudah diunggah + statistik views, like, retensi"><?= icon('chart') ?> <span>Arsip &amp; Performa</span></a>
       <div class="set-dd" id="set-dd">
         <button class="btn sm ghost" type="button" id="set-btn" title="Pengaturan" aria-haspopup="menu" aria-expanded="false"><?= icon('settings') ?> <span>Pengaturan</span></button>
         <div class="set-menu card" id="set-menu" role="menu" hidden>
