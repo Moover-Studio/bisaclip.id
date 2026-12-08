@@ -41,16 +41,67 @@ function nar_settings_clean($in, array $cur = []): array
 /* ---------- Ide topik & judul (cepat, langsung dari halaman) ---------- */
 
 /** Ide topik video narasi (opsional diarahkan kata kunci / niche dari user). */
-function nar_ideas(string $hint, string $lang): array
+const NAR_IDEA_THEMES = ['sejarah', 'sains', 'teknologi', 'misteri', 'hewan', 'alam', 'luar angkasa', 'bisnis', 'ekonomi', 'militer', 'arsitektur',
+    'kota', 'negara', 'budaya', 'makanan', 'transportasi', 'penemuan', 'bencana', 'olahraga', 'kriminal', 'psikologi', 'kesehatan', 'laut',
+    'perang', 'otomotif', 'pertanian', 'kebiasaan aneh', 'proyek raksasa', 'rekor dunia', 'teori konspirasi'];
+const NAR_IDEA_FLAVORS = ['fakta', 'kisah nyata', 'dokumenter', 'kenapa', 'bagaimana', 'terbaru', 'viral', 'jarang diketahui', 'misteri', 'explained'];
+
+/** Judul video YouTube nyata untuk bahan ide: [[title, views, channel], …] (cepat, tanpa unduh). */
+function nar_idea_sources(string $query, int $n = 30, bool $newest = false): array
+{
+    $cmd = ytdlp_cmd() . ' --flat-playlist -J --no-warnings --socket-timeout 15 -- ' . escapeshellarg(($newest ? "ytsearchdate$n:" : "ytsearch$n:") . $query);
+    [$code, $raw] = run_with_timeout($cmd, 35);
+    $d = json_decode((string) $raw, true);
+    if ($code !== 0 || !is_array($d)) {
+        return [];
+    }
+    $out = [];
+    foreach ($d['entries'] ?? [] as $e) {
+        $t = trim((string) ($e['title'] ?? ''));
+        if ($t !== '' && (float) ($e['duration'] ?? 0) >= 20) {
+            $out[] = ['title' => mb_substr($t, 0, 110), 'views' => (int) ($e['view_count'] ?? 0), 'channel' => mb_substr((string) ($e['channel'] ?? $e['uploader'] ?? ''), 0, 40)];
+        }
+    }
+    return $out;
+}
+
+/**
+ * Ide topik video narasi: cari dulu di YouTube (tema dari user atau acak) supaya idenya berangkat dari video nyata yang sedang
+ * ada / ramai, lalu AI merangkum jadi ide. Ide yang sudah pernah tampil ($exclude) tidak diulang.
+ */
+function nar_ideas(string $hint, string $lang, array $exclude = []): array
 {
     require_once __DIR__ . '/gemini.php';
+    $themes = NAR_IDEA_THEMES;
+    shuffle($themes);
+    $flavor = NAR_IDEA_FLAVORS[array_rand(NAR_IDEA_FLAVORS)];
+    $en = $lang === 'en';
+    // Dua pencarian: populer & terbaru, kata kunci berganti tiap klik
+    $queries = $hint !== '' ? ["$hint $flavor", $hint] : ["{$themes[0]} $flavor", "{$themes[1]} " . NAR_IDEA_FLAVORS[array_rand(NAR_IDEA_FLAVORS)]];
+    $src = [];
+    foreach ($queries as $i => $q) {
+        foreach (nar_idea_sources($q . ($en ? '' : ' indonesia'), 25, $i === 1) as $v) {
+            $src[mb_strtolower($v['title'])] = $v;
+        }
+    }
+    $src = array_values($src);
+    shuffle($src);
+    $src = array_slice($src, 0, 40);
+    $lines = implode("\n", array_map(fn($v) => '- ' . $v['title'] . ($v['views'] ? ' (' . number_format($v['views'], 0, ',', '.') . ' views)' : ''), $src));
+    $exclude = array_slice(array_values(array_filter(array_map(fn($x) => mb_substr(trim((string) $x), 0, 120), $exclude))), -40);
+
     $prompt = 'Kamu adalah perencana konten video pendek faceless (TikTok / Reels / Shorts) bergaya narasi dokumenter: voice over + potongan footage. '
-        . 'Berikan 8 ide topik yang menarik, faktual, dan mudah dicarikan footage-nya di YouTube (peristiwa nyata, fenomena, sejarah, sains, teknologi, '
-        . 'negara, hewan, bisnis, dsb.). Hindari topik yang hanya bisa divisualkan dengan wajah orang yang sedang bicara. '
-        . ($hint !== '' ? "Arahkan ke tema / niche: \"$hint\". " : 'Campur beberapa tema berbeda. ')
-        . 'Tulis topik dalam ' . ($lang === 'en' ? 'English' : 'Bahasa Indonesia') . ', masing-masing 1 kalimat singkat (maks. 90 karakter), plus alasan singkat kenapa menarik (maks. 80 karakter).';
+        . ($src
+            ? "Ini hasil pencarian YouTube barusan untuk kata kunci \"" . implode('" & "', $queries) . "\":\n$lines\n"
+              . 'Berangkat dari video-video nyata di atas (pilih yang paling menarik / banyak ditonton, boleh digabung atau diambil sudut yang lebih spesifik), '
+            : '')
+        . 'berikan 8 ide topik yang menarik, faktual, spesifik (sebut nama peristiwa / tempat / tokoh / angka, bukan topik umum), dan mudah dicarikan footage-nya di YouTube. '
+        . 'Hindari topik yang hanya bisa divisualkan dengan wajah orang yang sedang bicara. '
+        . ($hint !== '' ? "Tetap dalam tema / niche: \"$hint\". " : 'Campur beberapa tema berbeda. ')
+        . ($exclude ? "JANGAN mengulang / memirip-miripkan ide yang sudah pernah diberikan ini:\n- " . implode("\n- ", $exclude) . "\n" : '')
+        . 'Tulis topik dalam ' . ($en ? 'English' : 'Bahasa Indonesia') . ', masing-masing 1 kalimat singkat (maks. 90 karakter), plus alasan singkat kenapa menarik (maks. 80 karakter).';
     $r = gemini_quick($prompt, ['type' => 'OBJECT', 'properties' => ['ideas' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT',
-        'properties' => ['topic' => ['type' => 'STRING'], 'why' => ['type' => 'STRING']], 'required' => ['topic', 'why']]]], 'required' => ['ideas']]);
+        'properties' => ['topic' => ['type' => 'STRING'], 'why' => ['type' => 'STRING']], 'required' => ['topic', 'why']]]], 'required' => ['ideas']], 0.95);
     if (!$r) {
         throw new RuntimeException('AI sedang sibuk, coba lagi sebentar.');
     }

@@ -246,10 +246,10 @@ function gemini_upload(string $path, string $mime, string $cancelFlag): string
  * Permintaan Gemini singkat yang ditunggu user (mis. merapikan naskah suara): model lite dulu (paling cepat),
  * tiap model dibatasi 20 dtk, total ±40 dtk. Mengembalikan JSON hasil, atau null kalau semua gagal (pemanggil memakai cadangan).
  */
-function gemini_quick(string $prompt, array $schema): ?array
+function gemini_quick(string $prompt, array $schema, float $temperature = 0.4): ?array
 {
     $payload = json_encode(['contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]], 'generationConfig' => [
-        'responseMimeType' => 'application/json', 'responseSchema' => $schema, 'temperature' => 0.4,
+        'responseMimeType' => 'application/json', 'responseSchema' => $schema, 'temperature' => $temperature,
     ]], JSON_UNESCAPED_UNICODE);
     $started = time();
     $blocked = gemini_quota_blocked();

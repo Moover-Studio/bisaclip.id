@@ -3964,7 +3964,8 @@ switch ($action) {
         require_once __DIR__ . '/narasi_lib.php';
         $in = input();
         try {
-            respond(['ideas' => nar_ideas(mb_substr(trim((string) ($in['hint'] ?? '')), 0, 120), ($in['lang'] ?? '') === 'en' ? 'en' : 'id')]);
+            respond(['ideas' => nar_ideas(mb_substr(trim((string) ($in['hint'] ?? '')), 0, 120), ($in['lang'] ?? '') === 'en' ? 'en' : 'id',
+                array_slice(array_filter((array) ($in['seen'] ?? []), 'is_string'), -40))]);
         } catch (Throwable $e) {
             respond(['error' => $e->getMessage()], 502);
         }

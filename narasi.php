@@ -319,12 +319,16 @@ $('new-btn').onclick = () => { S.sel = null; go(1); paintList(); $('topic').focu
 /* ---------- 1. Topik ---------- */
 const syncCount = () => { $('topic-count').textContent = `${$('topic').value.length} / 400`; };
 $('topic').oninput = syncCount;
+let ideaSeen = { hint: '', list: [] };   // ide yang sudah tampil, dikirim supaya klik berikutnya tidak mengulang
 $('ideas-go').onclick = async () => {
   const b = $('ideas-go');
   busyBtn(b, true, 'Mencari ide…');
   $('ideas').innerHTML = '<div class="skel"></div>'.repeat(4);
   try {
-    const r = await api('narasi_ideas', { hint: $('hint').value.trim(), lang: S.set.lang });
+    const hint = $('hint').value.trim();
+    if (hint !== ideaSeen.hint) ideaSeen = { hint, list: [] };   // tema baru → riwayat ide dimulai lagi
+    const r = await api('narasi_ideas', { hint, lang: S.set.lang, seen: ideaSeen.list });
+    ideaSeen.list = [...ideaSeen.list, ...r.ideas.map(x => x.topic)].slice(-40);
     $('ideas').innerHTML = r.ideas.map(x => `<button type="button" class="idea" data-topic="${esc(x.topic)}"><b>${esc(x.topic)}</b><small>${esc(x.why)}</small></button>`).join('');
   } catch (e) { $('ideas').innerHTML = ''; toast(e.message); }
   busyBtn(b, false);
