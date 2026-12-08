@@ -67,7 +67,12 @@
 .rz-cal-d i s { width: 4px; height: 4px; border-radius: 50%; background: #34d399; }
 .rz-cal-d.libur b { color: #fca5a5; }
 .rz-cal-d.full b { color: var(--muted); }
-.rz-cal-d.today b { text-decoration: underline; text-underline-offset: 3px; }
+.rz-cal-d { position: relative; }
+.rz-cal-d.today { box-shadow: inset 0 0 0 1.5px #5B9BFF; }
+.rz-cal-d.today b { color: #8fbcff; font-weight: 800; }
+.rz-cal-d.today.on b { color: #fff; }
+.rz-today { position: absolute; top: -7px; left: 50%; transform: translateX(-50%); padding: 0 4px; border-radius: 4px; background: #5B9BFF; color: #fff;
+  font-size: 8px; font-style: normal; font-weight: 800; line-height: 12px; letter-spacing: .02em; white-space: nowrap; pointer-events: none; }
 .rz-cal-d.on { background: var(--accent); }
 .rz-cal-d.on b { color: #fff; }
 .rz-cal-d.on i s { background: rgba(255, 255, 255, .85); }
@@ -169,3 +174,55 @@
   .rz-one { grid-template-columns: 1fr; } .rz-one .rz-pv { width: 150px; height: 266px; } .rz-cover { justify-self: center; }
   .rz-item { grid-template-columns: 14px 18px 22px 48px minmax(0, 1fr); } .rz-it-when { grid-column: 5; }
 }
+
+/* Jam tayang manual per clip (✎ Jam lain…) */
+.rz-man { display: inline-flex; align-items: center; gap: 4px; }
+.rz-dt { height: 30px; padding: 0 10px; border: 1px solid rgba(61, 139, 255, .45); border-radius: 999px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; color-scheme: dark; }
+.rz-dt:focus { outline: none; border-color: var(--accent, #3d8bff); }
+.rz-mx { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--muted); cursor: pointer; }
+.rz-mx:hover { background: var(--surface-3); color: var(--text); }
+.rz-mx svg { width: 12px; height: 12px; }
+
+/* Pemilih waktu per clip (popover): tombol waktu + tab hari + kotak jam */
+.rz-tbtn { display: inline-flex; align-items: center; gap: 9px; min-width: 196px; padding: 6px 12px 6px 10px; border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }
+.rz-tbtn:hover, .rz-tbtn.open { border-color: rgba(61, 139, 255, .55); background: var(--surface-3); }
+.rz-tbtn > svg { width: 15px; height: 15px; flex: none; color: var(--muted); }
+.rz-tbtn span { display: grid; flex: 1; min-width: 0; }
+.rz-tbtn b { font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rz-tbtn small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rz-tbtn.man { border-color: rgba(61, 139, 255, .45); }
+.rz-tbtn.man small { color: #7fb0ff; }
+.rz-tbtn .rz-caret { font-style: normal; color: var(--muted); font-size: 11px; }
+.rz-tp { position: fixed; z-index: 2000; display: grid; gap: 8px; padding: 12px; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface);
+  box-shadow: 0 22px 50px -14px rgba(0, 0, 0, .8); animation: rz-pop .12s ease-out; }
+.rz-tp-h { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; color: var(--text-2); }
+.rz-tp-h svg { width: 13px; height: 13px; }
+.rz-tp-h em { font-style: normal; font-weight: 500; color: var(--muted); }
+.rz-tp-own { display: grid; gap: 7px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+.rz-tp-in { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 6px; }
+.rz-tp-in input { min-width: 0; height: 32px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12.5px; color-scheme: dark; }
+.rz-tp-in input:focus { outline: none; border-color: #5B9BFF; }
+.rz-tp-in .btn { height: 32px; }
+.rz-tp-days { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.rz-tp-day { flex: none; display: grid; justify-items: center; width: 40px; padding: 5px 0; border: 1px solid var(--border); border-radius: 10px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.rz-tp-day small { font-size: 10px; color: var(--muted); }
+.rz-tp-day b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.rz-tp-day:hover { background: var(--surface-2); }
+.rz-tp-day.on { border-color: transparent; background: var(--accent, #2f6fed); color: #fff; }
+.rz-tp-day.on small { color: rgba(255, 255, 255, .8); }
+.rz-tp-day.full b { color: var(--muted); }
+.rz-tp-date { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.rz-tp-slots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.rz-tp-s { display: grid; gap: 1px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.rz-tp-s b { font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.rz-tp-s small { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rz-tp-s:hover:not(:disabled) { background: var(--surface-2); border-color: var(--border-strong); }
+.rz-tp-s.on { border-color: #5B9BFF; background: rgba(61, 139, 255, .14); }
+.rz-tp-s.used small { color: #e0a93b; }
+.rz-tp-s:disabled { opacity: .4; cursor: not-allowed; }
+
+.rz-tp-day.today { box-shadow: inset 0 0 0 1.5px #5B9BFF; border-color: transparent; }
+.rz-tp-day.today small { color: #8fbcff; font-weight: 700; font-size: 9px; }
+.rz-tp-day.today.on small { color: #fff; }
+.rz-tp-day { width: 44px; }

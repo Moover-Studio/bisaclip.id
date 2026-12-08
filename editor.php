@@ -227,6 +227,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .p-row input[type=range] { flex: 1; accent-color: var(--accent); }
   .p-row input[type=color] { width: 36px; height: 28px; border: 1px solid var(--border); border-radius: 7px; background: none; padding: 2px; cursor: pointer; }
   .p-row .val { width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12.5px; }
+  .tx-sync { font-size: 11.5px !important; color: var(--muted); font-weight: 500; }
   .switch { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13.5px; }
   /* Semua pilihan aktif/nonaktif tampil sebagai toggle; menyala biru (gradasi) saat aktif */
   .switch input { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 36px; height: 20px; margin: 0;
@@ -3042,7 +3043,28 @@ function setDirty(v) {
   $('btn-style').disabled = !E;
   if (!resubBusy) $('btn-resub').disabled = !E || !!E.pending;
 }
-const changed = () => { setDirty(true); noteHistory(); renderLayers(); if (typeof paintPresetUse === 'function') paintPresetUse(); };
+// Teks serupa (gaya sama persis, mis. callout hasil AI): ubah ukuran / font / warna satu teks → semua teks serupa ikut
+const TX_STYLE = ['font', 'size', 'weight', 'bold', 'italic', 'underline', 'spacing', 'color', 'opacity', 'stroke', 'stroke_w', 'bg', 'bg_opacity', 'align'];
+let txSync = localStorage.getItem('ed_txsync') !== '0', txSnap = null;
+// Serupa = font, warna, border & latar sama (ukuran & perataan boleh beda, supaya teks yang sudah diubah satu per satu tetap ikut)
+const txSig = c => JSON.stringify(TX_STYLE.filter(k => k !== 'size' && k !== 'align').map(k => c[k] ?? null));
+const txSnapTake = () => { const c = sel.type === 'text' && E?.texts?.[sel.i]; txSnap = c ? { obj: c, st: Object.fromEntries(TX_STYLE.map(k => [k, c[k]])), sig: txSig(c) } : null; };
+const txSimilar = (c, sig = txSig(c)) => E.texts.filter(o => o !== c && txSig(o) === sig);
+function txPropagate() {
+  const c = sel.type === 'text' && E?.texts?.[sel.i];
+  if (!c || !txSnap || txSnap.obj !== c) return txSnapTake(), false;   // teks lain / hasil undo: hanya ambil acuan baru
+  const diff = TX_STYLE.filter(k => (c[k] ?? null) !== (txSnap.st[k] ?? null));
+  let n = 0;
+  if (txSync && diff.length) {
+    for (const o of txSimilar(c, txSnap.sig)) {
+      diff.forEach(k => { if (k === 'align') return; o[k] = c[k]; });   // perataan mengubah titik jangkar posisi: tidak ikut
+      n++;
+    }
+  }
+  txSnapTake();
+  return n;
+}
+const changed = () => { const n = txPropagate(); setDirty(true); noteHistory(); renderLayers(); if (typeof paintPresetUse === 'function') paintPresetUse(); if (n) { draw(); renderTimeline(); } };
 
 /* ---------- Undo / redo: snapshot resep edit; perubahan beruntun (geser, ketik) dikelompokkan jadi satu langkah ---------- */
 const hist = { undo: [], redo: [], committed: null, timer: null, open: false };
@@ -6842,6 +6864,7 @@ function snap(time, free) {
 function select(s) {
   if (inlineEd) endInlineEdit(true);
   sel = s;
+  txSnapTake();
 
   renderProps();
   renderTimeline();
@@ -7394,6 +7417,8 @@ function textEditorHtml() {
     const c = E.texts[sel.i];
     title = 'Teks';
     tg = 'texts.' + sel.i; text = c.text; max = 200;
+    const same = txSimilar(c).length;
+    if (same) toggle = `<label class="switch tx-sync" title="Ubah ukuran, font, warna, border & latar teks ini sekaligus ke ${same} teks lain yang gayanya sama"><span>Samakan ${same} teks serupa</span><input type="checkbox" data-txsync ${txSync ? 'checked' : ''}></label>`;
     actions = `<button class="btn sm danger" data-p="text-remove" style="grid-column:1 / -1">${ic('trash')} Hapus teks</button>`;
   }
   return `<div class="card p-card"><div class="p-sec">
@@ -7523,6 +7548,7 @@ function bindProps() {
       applyTolerance(+e.target.value);
       return;
     }
+    if (e.target.matches('[data-txsync]')) { txSync = e.target.checked; localStorage.setItem('ed_txsync', txSync ? '1' : '0'); return toast(txSync ? 'Teks serupa ikut berubah' : 'Hanya teks ini yang berubah'); }
     if (e.target.dataset.wt) {
       // Ketebalan: 'r' / 'b' = font bawaan (normal / tebal), angka = ketebalan asli
       const c = cfgOf(e.target.dataset.wt), v = e.target.value;
