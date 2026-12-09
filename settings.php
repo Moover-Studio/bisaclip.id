@@ -207,6 +207,12 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys', 'export', 'drive'], tru
         <div class="kd">Opsional, untuk membuat sound effect dengan AI. Ambil di <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener">elevenlabs.io</a></div>
         <div class="kf"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Tempel API key ElevenLabs"><button class="btn primary" data-save>Simpan</button><button class="btn" data-del hidden>Hapus</button></div>
       </div>
+      <div class="key" data-key="magnific">
+        <div class="kh"><b>Magnific</b><span class="pill" data-st>…</span></div>
+        <div class="kd">Opsional, sumber stock footage tambahan untuk Clip narasi (selain YouTube). Buat key di
+          <a href="https://www.magnific.com/user/organization/api-keys" target="_blank" rel="noopener">magnific.com → API Keys</a> (login dengan akun administrator).</div>
+        <div class="kf"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Tempel API key Magnific"><button class="btn primary" data-save>Simpan</button><button class="btn" data-del hidden>Hapus</button></div>
+      </div>
       <div class="key" data-key="repliz">
         <div class="kh"><b>Repliz</b><span class="pill" data-st>…</span></div>
         <div class="kd">Opsional, untuk menjadwalkan clip ke TikTok, Instagram, YouTube &amp; Facebook lewat <a href="https://repliz.com" target="_blank" rel="noopener">repliz.com</a> (paket Premium / Gold).

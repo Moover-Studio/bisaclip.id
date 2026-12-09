@@ -157,6 +157,19 @@ ensure_dirs();
   .result .tx b { display: block; font-size: 14px; color: var(--text); }
   .result .btn { height: 38px; }
   .src { margin-top: 16px; }
+  .facts { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid rgba(46, 204, 113, .28); border-radius: 12px; background: rgba(46, 204, 113, .05); }
+  .facts summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-2); }
+  .facts summary small { font-weight: 500; color: var(--muted); }
+  .facts ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 5px; font-size: 12.5px; color: var(--text-2); line-height: 1.45; max-height: 260px; overflow-y: auto; }
+  .facts ol small { color: var(--muted); }
+  .facts .srcs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .facts .srcs a { padding: 2px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--accent-fg); font-size: 11.5px; text-decoration: none; }
+  .rs-err { margin-top: 14px; padding: 13px 15px; border: 1px solid rgba(255, 107, 107, .35); border-radius: 12px; background: rgba(255, 107, 107, .06); font-size: 13px; line-height: 1.5; }
+  .rs-err:empty { display: none; }
+  .rs-err b { display: block; margin-bottom: 4px; }
+  .rs-err .sug { display: grid; gap: 6px; margin-top: 10px; }
+  .rs-err .sug button { padding: 8px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+  .rs-err .sug button:hover { border-color: #5B9BFF; }
   .src summary { cursor: pointer; font-size: 13px; color: var(--text-2); font-weight: 600; }
   .src ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 6px; font-size: 12px; color: var(--muted); max-height: 280px; overflow-y: auto; }
   .src a { color: var(--accent-fg); }
@@ -228,13 +241,15 @@ ensure_dirs();
         <button class="btn" id="ideas-go" type="button"><?= icon('sparkles') ?> Cari ide topik</button></div>
       <div class="ideas" id="ideas"></div>
     </div>
-    <div class="pf"><span class="sp"></span><button class="btn primary" id="to2" type="button">Olah jadi judul <?= icon('arrow-right') ?></button></div>
+    <div class="rs-err" id="rs-err"></div>
+    <div class="pf"><span class="sp"></span><button class="btn primary" id="to2" type="button">Riset fakta & olah jadi judul <?= icon('arrow-right') ?></button></div>
   </section>
 
   <!-- 2. Judul -->
   <section class="card panel" data-step="2" hidden>
     <div class="ph"><h2>Pilih judul hook</h2><p>Judul menentukan arah cerita & kalimat pembuka video. Pilih yang paling bikin penasaran, atau tulis sendiri.</p></div>
     <div class="chip"><span id="topic-chip"></span><button type="button" data-go="1">Ubah</button></div>
+    <div id="facts-box"></div>
     <div class="titles" id="titles"></div>
     <div class="own"><label class="lbl" for="title-edit">Atau tulis / ubah judul</label><input class="input" id="title-edit" maxlength="100" placeholder="Judul hook versimu"></div>
     <div class="pf"><button class="btn ghost" type="button" data-go="1"><?= icon('arrow-left') ?> Kembali</button>
@@ -342,22 +357,35 @@ $('ideas').onclick = e => {
 async function makeTitles(btn) {
   const topic = $('topic').value.trim();
   if (topic.length < 4) { toast('Tulis topiknya dulu.'); return $('topic').focus(); }
-  busyBtn(btn, true, 'Mengolah judul…');
+  busyBtn(btn, true, S.step === 2 ? 'Mengolah judul…' : 'Riset fakta di Google…');
   if (S.step === 2) $('titles').innerHTML = '<div class="skel"></div>'.repeat(5);
+  $('rs-err').innerHTML = '';
   try {
     const r = await api('narasi_titles', { topic, lang: S.set.lang });
-    S.topic = topic; S.titles = r.titles; S.pick = 0;
+    S.topic = topic; S.titles = r.titles; S.pick = 0; S.research = r.research;
     paintTitles();
     if (S.step !== 2) go(2);
-  } catch (e) { toast(e.message); if (S.step === 2) paintTitles(); }
+  } catch (e) {
+    const rs = e.data?.research;
+    if (rs) {
+      if (S.step === 2) go(1);
+      $('rs-err').innerHTML = `<b>Fakta tidak ditemukan, video tidak dibuat supaya tidak mengarang.</b>${esc(rs.missing || 'Sumber kredibel untuk topik ini terlalu sedikit.')}
+        ${rs.suggest?.length ? `<div class="sug">${rs.suggest.map(t => `<button type="button" data-sug="${esc(t)}">${esc(t)}</button>`).join('')}</div>` : ''}`;
+    } else { toast(e.message); if (S.step === 2) paintTitles(); }
+  }
   busyBtn(btn, false);
 }
 $('to2').onclick = () => makeTitles($('to2'));
+$('rs-err').onclick = e => { const b = e.target.closest('[data-sug]'); if (!b) return; $('topic').value = b.dataset.sug; syncCount(); $('rs-err').innerHTML = ''; $('topic').focus(); };
+const factsHtml = (rs, open) => !rs?.facts?.length ? '' : `<details class="facts"${open ? ' open' : ''}><summary>Fakta dari riset Google (${rs.facts.length}) <small>· ${esc(rs.subject || '')}</small></summary>
+  <ol>${rs.facts.map(f => `<li>${esc(f.t)}${f.src ? ` <small>(${esc(f.src)})</small>` : ''}</li>`).join('')}</ol>
+  ${rs.sources?.length ? `<div class="srcs">${rs.sources.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || 'sumber')}</a>`).join('')}</div>` : ''}</details>`;
 $('titles-more').onclick = () => makeTitles($('titles-more'));
 
 /* ---------- 2. Judul ---------- */
 function paintTitles() {
   $('topic-chip').textContent = S.topic;
+  $('facts-box').innerHTML = factsHtml(S.research, false);
   $('titles').innerHTML = S.titles.map((t, i) => `<label class="tt${S.pick === i ? ' on' : ''}"><input type="radio" name="tt" value="${i}" ${S.pick === i ? 'checked' : ''}>
     <div><b>${esc(t.title)}</b><span class="tag">${esc(t.angle)}</span><span class="o">${esc(t.outline)}</span></div></label>`).join('');
   $('title-edit').value = S.titles[S.pick]?.title || '';
@@ -402,7 +430,7 @@ $('build-go').onclick = async () => {
 /* ---------- 4. Proses ---------- */
 // Tahap pembuatan (rentang persen sesuai narasi_lib.php)
 const PHASES = [
-  [0, 10, 'Menulis naskah narasi', 'Cerita per adegan + gambaran visual & kata kunci footage'],
+  [0, 10, 'Riset fakta & menulis naskah', 'Fakta dicari di Google, naskah hanya dari fakta itu lalu dicek ulang'],
   [10, 20, 'Membuat voice over', 'Suara narator AI, lalu waktu tiap kalimat diselaraskan'],
   [20, 26, 'Mencari & memilah footage', 'Pencarian YouTube; kandidat yang tidak relevan dibuang'],
   [26, 60, 'AI menonton kandidat footage', 'Menunjuk detik yang cocok dengan makna tiap kalimat'],
@@ -440,8 +468,9 @@ function paintProg() {
         Buka di Clip Studio untuk mengecek, mengedit subtitle / headline, lalu render.</div>
         ${b.project_id ? `<a class="btn primary" href="studio?id=${encodeURIComponent(b.project_id)}">${ic('scissors')} Buka di Clip Studio</a>` : '<span class="spin"></span>'}
         <button class="btn" type="button" data-re="${c.id}">${ic('refresh')} Buat versi lain</button></div>
+      ${factsHtml(b.research, false)}
       ${b.scenes?.length ? `<details class="src"><summary>Sumber footage (${b.scenes.length} potongan)</summary><ol>${b.scenes.map(s => `<li>${esc(s.text || '')}<br>
-        <a href="https://www.youtube.com/watch?v=${esc(s.vid)}&t=${Math.floor(s.start || 0)}s" target="_blank" rel="noopener">${esc(s.channel || s.title || s.vid)} · ${fmtDur(s.start || 0)}</a>${s.fallback ? ' · pengganti' : ''}</li>`).join('')}</ol></details>` : ''}`
+        <a href="${s.url ? esc(s.url) : `https://www.youtube.com/watch?v=${esc(s.vid)}&t=${Math.floor(s.start || 0)}s`}" target="_blank" rel="noopener">${esc(s.channel || s.title || s.vid)} · ${fmtDur(s.start || 0)}</a>${s.fallback ? ' · pengganti' : ''}</li>`).join('')}</ol></details>` : ''}`
     : err ? `<div class="result err"><div class="tx"><b>${b.status === 'cancelled' ? 'Pembuatan dibatalkan' : 'Pembuatan video gagal'}</b>${esc(b.error || '')}</div>
         <button class="btn primary" type="button" data-re="${c.id}">${ic('refresh')} Coba lagi</button></div>`
     : `<div class="note">Proses berjalan di latar belakang, halaman ini boleh ditutup. Footage milik channel lain bisa terkena klaim hak cipta saat diunggah; sumber tiap potongan dicatat setelah selesai.</div>`}`;

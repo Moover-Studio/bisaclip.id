@@ -5,7 +5,8 @@
 // (subtitle, headline, SFX & musik bisa diedit di editor). Data memakai mesin campaign dengan kind = 'narasi'.
 
 require_once __DIR__ . '/campaign_lib.php';
-require_once __DIR__ . '/article_lib.php';   // art_tts(), art_scene_times(), ART_VOICES
+require_once __DIR__ . '/article_lib.php';
+require_once __DIR__ . '/magnific_lib.php';   // stock footage tambahan (opsional, kalau API key diisi)   // art_tts(), art_scene_times(), ART_VOICES
 
 const NAR_DURS = [30, 45, 60, 90, 120, 150];
 const NAR_RATIOS = ['1:1', 'full'];   // bentuk video: persegi (footage 16:9 tidak banyak terpotong) / 9:16 penuh
@@ -109,12 +110,139 @@ function nar_ideas(string $hint, string $lang, array $exclude = []): array
         array_slice((array) $r['ideas'], 0, 10)), fn($x) => $x['topic'] !== ''));
 }
 
+/* ---------- Riset fakta (Google Search) ---------- */
+
+const NAR_WEAK_SRC = '/(^|\.)(quora|reddit|kaskus|youtube|youtu|tiktok|facebook|instagram|twitter|x|pinterest|medium|blogspot|wordpress)\.(com|be|net|co\.id)$/i';
+
+/**
+ * Riset fakta topik lewat Gemini + Google Search: semua naskah & judul HANYA boleh memakai fakta di sini (anti mengarang).
+ * Hasil: ['ok' => bool, 'subject', 'summary', 'facts' => [['t' => fakta, 'src' => situs], …], 'sources' => [['title', 'url'], …],
+ *         'missing' => yang tidak terbukti dari topik, 'suggest' => [topik nyata yang mirip], 'at'].
+ * Disimpan 3 hari per topik + bahasa (riset ulang tiap build mahal & lambat). ok = false → jangan dibuat videonya.
+ */
+function nar_research(string $topic, string $lang, bool $fresh = false): array
+{
+    require_once __DIR__ . '/gemini.php';
+    $dir = STORAGE_DIR . '/research';
+    $fp = $dir . '/' . md5(mb_strtolower(trim($topic)) . "|$lang") . '.json';
+    if (!$fresh && is_file($fp) && filemtime($fp) > time() - 3 * 86400 && is_array($c = json_decode((string) file_get_contents($fp), true))) {
+        foreach ($c['facts'] as &$f) {
+            $f['src'] = preg_match('/laporan riset|research report/i', $f['src']) ? '' : $f['src'];
+        }
+        unset($f);
+        $c['sources'] = array_values(array_filter($c['sources'], fn($x) => !preg_match(NAR_WEAK_SRC, $x['title'])));
+        $c['sources'] = array_values(array_intersect_key($c['sources'], array_unique(array_column($c['sources'], 'title'))));
+        return $c;
+    }
+    $en = $lang === 'en';
+    // Langkah 1: riset bebas dengan Google Search (teks biasa; dengan format JSON wajib, model sering melewatkan pencarian)
+    $prompt = "Kamu adalah periset fakta untuk video dokumenter pendek. Topik dari user: \"$topic\".\n"
+        . "WAJIB cari di Google dulu. Pakai sumber yang kredibel (media berita arus utama, situs resmi / pemerintah, jurnal, ensiklopedia). JANGAN memakai "
+        . "forum / tanya-jawab (Quora, Reddit, Kaskus), media sosial, video YouTube / TikTok, atau blog pribadi sebagai sumber fakta.\n"
+        . "Aturan:\n"
+        . "- Tiap fakta harus benar-benar tertulis di sumber yang kamu temukan; jangan menyimpulkan, menebak, atau menambah detail (nama, angka, tanggal, kutipan, "
+        . "motif, isi pikiran / perasaan orang) yang tidak ada di sumber. Kalau sumber berbeda pendapat, tulis apa adanya (mis. \"menurut polisi …\").\n"
+        . "- Kalau topik menyebut peristiwa / kasus / klaim spesifik (mis. tahun, tempat, jumlah korban) yang TIDAK terbukti ada di sumber mana pun, tulis jelas "
+        . "\"TIDAK DITEMUKAN\" beserta apa yang tidak ditemukan, lalu sebutkan 2–4 topik nyata terdokumentasi yang paling mirip (nama kasus, tempat, tahun). "
+        . "Jangan menulis fakta dari kasus lain seolah-olah itu topiknya.\n"
+        . "- Kalau ditemukan: tulis nama peristiwa / hal spesifik yang dibahas, ringkasan 2–3 kalimat, lalu 12–25 fakta singkat berdiri sendiri (1 kalimat), "
+        . "urut kronologis kalau berupa peristiwa, tiap fakta diakhiri nama situs sumbernya dalam kurung.\n"
+        . 'Tulis dalam ' . ($en ? 'English' : 'Bahasa Indonesia') . '.';
+    $payload = json_encode(['contents' => [['role' => 'user', 'parts' => [['text' => $prompt]]]], 'tools' => [['google_search' => new stdClass()]],
+        'generationConfig' => ['temperature' => 0.1]], JSON_UNESCAPED_UNICODE);
+    $blocked = gemini_quota_blocked();
+    $res = null;
+    foreach (array_slice(GEMINI_MODELS, 0, 6) as $model) {
+        if (isset($blocked[$model])) {
+            continue;
+        }
+        try {
+            [$code, $body] = gemini_http('POST', GEMINI_BASE . "/v1beta/models/$model:generateContent", ['Content-Type: application/json'], $payload, '', 120);
+        } catch (Throwable $e) {
+            continue;
+        }
+        $d = json_decode($body, true);
+        $text = '';
+        foreach ($d['candidates'][0]['content']['parts'] ?? [] as $p) {
+            $text .= empty($p['thought']) ? ($p['text'] ?? '') : '';
+        }
+        $gm = $d['candidates'][0]['groundingMetadata'] ?? [];
+        // Hanya jawaban yang benar-benar hasil pencarian Google yang dipakai
+        if ($code === 200 && trim($text) !== '' && (!empty($gm['groundingChunks']) || !empty($gm['webSearchQueries']))) {
+            $res = [trim($text), $gm];
+            break;
+        }
+    }
+    if (!$res) {
+        throw new RuntimeException('Riset fakta gagal (AI / Google Search sedang sibuk). Coba lagi sebentar.');
+    }
+    [$report, $gm] = $res;
+    // Langkah 2: hasil riset → data terstruktur (tanpa menambah informasi apa pun)
+    $schema = ['type' => 'OBJECT', 'properties' => [
+        'ok' => ['type' => 'BOOLEAN'], 'subject' => ['type' => 'STRING'], 'summary' => ['type' => 'STRING'], 'missing' => ['type' => 'STRING'],
+        'suggest' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING']],
+        'facts' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT', 'properties' => ['t' => ['type' => 'STRING'], 'src' => ['type' => 'STRING']], 'required' => ['t', 'src']]],
+    ], 'required' => ['ok', 'subject', 'summary', 'missing', 'suggest', 'facts']];
+    $r = gemini_quick("Topik user: \"$topic\".\nLaporan riset:\n$report\n\n"
+        . 'Ubah laporan riset di atas menjadi data. JANGAN menambah, mengubah, atau menyimpulkan informasi apa pun di luar laporan. '
+        . 'ok = true hanya kalau laporan menemukan fakta tentang topik user itu sendiri (bukan kasus lain yang mirip); kalau laporan bilang tidak ditemukan, ok = false, '
+        . 'missing = penjelasan apa yang tidak ditemukan, suggest = topik nyata mirip yang disebut laporan (lengkap), facts boleh kosong. '
+        . 'facts: tiap fakta 1 kalimat (t) + src = nama situs persis seperti di tanda kurung laporan (kosongkan kalau laporan tidak menyebut sumbernya; '
+        . 'jangan menulis "laporan riset").', $schema, 0.0);
+    if (!$r) {
+        throw new RuntimeException('Riset fakta gagal (AI sedang sibuk). Coba lagi sebentar.');
+    }
+    $cut = fn($s, $n) => mb_substr(trim((string) $s), 0, $n);
+    $facts = array_values(array_filter(array_map(fn($f) => ['t' => $cut($f['t'] ?? '', 300),
+        'src' => preg_match('/laporan riset|research report/i', (string) ($f['src'] ?? '')) ? '' : $cut($f['src'] ?? '', 60)], (array) ($r['facts'] ?? [])),
+        fn($f) => $f['t'] !== ''));
+    $sources = [];
+    foreach ($gm['groundingChunks'] ?? [] as $ch) {
+        // Sumber yang ditampilkan: tanpa forum / medsos / video (bukan sumber fakta), satu per situs
+        if (!empty($ch['web']['uri']) && !preg_match(NAR_WEAK_SRC, (string) ($ch['web']['title'] ?? ''))
+            && !in_array($ch['web']['title'] ?? '', array_column($sources, 'title'), true)) {
+            $sources[$ch['web']['uri']] = ['title' => $cut($ch['web']['title'] ?? '', 80), 'url' => (string) $ch['web']['uri']];
+        }
+    }
+    $out = ['ok' => !empty($r['ok']) && count($facts) >= 6, 'subject' => $cut($r['subject'] ?? '', 160), 'summary' => $cut($r['summary'] ?? '', 600),
+        'facts' => array_slice($facts, 0, 30), 'sources' => array_slice(array_values($sources), 0, 15), 'missing' => $cut($r['missing'] ?? '', 400),
+        'suggest' => array_slice(array_values(array_filter(array_map(fn($x) => $cut($x, 160), (array) ($r['suggest'] ?? [])))), 0, 4),
+        'queries' => array_slice((array) ($gm['webSearchQueries'] ?? []), 0, 8), 'at' => time()];
+    if ($out['ok'] || $out['suggest']) {
+        @mkdir($dir, 0777, true);
+        file_put_contents($fp, json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        @chmod($fp, 0666);
+    }
+    return $out;
+}
+
+/** Daftar fakta bernomor untuk prompt. */
+function nar_facts_text(array $res): string
+{
+    $l = [];
+    foreach ($res['facts'] as $i => $f) {
+        $l[] = 'F' . ($i + 1) . '. ' . $f['t'];
+    }
+    return "Pokok bahasan: {$res['subject']}\nRingkasan: {$res['summary']}\nFakta terverifikasi (dari Google Search):\n" . implode("\n", $l);
+}
+
+/** Pesan untuk user kalau riset tidak menemukan fakta. */
+function nar_research_error(array $res): string
+{
+    return 'Fakta untuk topik ini tidak ditemukan di sumber yang kredibel, jadi video tidak dibuat (supaya tidak mengarang).'
+        . ($res['missing'] !== '' ? ' Yang tidak ditemukan: ' . rtrim($res['missing'], '.') . '.' : '')
+        . ($res['suggest'] ? ' Coba topik nyata yang mirip: ' . implode(' · ', $res['suggest']) : ' Tulis topik yang lebih spesifik (nama peristiwa, tempat, tahun).');
+}
+
 /** Topik → beberapa judul hook berbeda angle, user memilih satu. */
-function nar_titles(string $topic, string $lang): array
+function nar_titles(string $topic, string $lang, ?array $research = null): array
 {
     require_once __DIR__ . '/gemini.php';
     $prompt = 'Kamu adalah penulis judul / hook video pendek viral (TikTok / Reels / Shorts) bergaya narasi dokumenter. '
         . "Topik: \"$topic\".\n"
+        . ($research ? nar_facts_text($research) . "\nJudul & gambaran isi HANYA boleh memuat hal yang ada di fakta di atas (nama, angka, tahun, tempat persis seperti di fakta); "
+            . "jangan menambah klaim, misteri, atau dramatisasi yang tidak didukung fakta. Angka harus persis (fakta \"30.000 hingga hampir 100.000\" "
+            . "tidak boleh jadi \"100.000\"; pakai \"hampir 100.000\" / \"puluhan ribu\").\n" : '')
         . 'Buat 6 judul hook yang BERBEDA angle-nya (mis. pertanyaan, angka mengejutkan, kontroversi, rasa penasaran, peringatan, cerita), '
         . 'masing-masing maks. 70 karakter, bikin orang berhenti scroll, tetap jujur (tidak menjanjikan hal yang tidak ada di topik). '
         . 'Bahasa: ' . ($lang === 'en' ? 'English' : 'Bahasa Indonesia santai') . '. Sertakan angle (2–4 kata) & gambaran isi video (1 kalimat).';
@@ -124,14 +252,33 @@ function nar_titles(string $topic, string $lang): array
     if (!$r) {
         throw new RuntimeException('AI sedang sibuk, coba lagi sebentar.');
     }
-    return array_values(array_filter(array_map(fn($x) => ['title' => mb_substr(trim((string) ($x['title'] ?? '')), 0, 100),
+    $out = array_values(array_filter(array_map(fn($x) => ['title' => mb_substr(trim((string) ($x['title'] ?? '')), 0, 100),
         'angle' => mb_substr(trim((string) ($x['angle'] ?? '')), 0, 50), 'outline' => mb_substr(trim((string) ($x['outline'] ?? '')), 0, 220)],
         array_slice((array) $r['titles'], 0, 8)), fn($x) => $x['title'] !== ''));
+    if ($research && $out) {
+        // Cek fakta judul & gambaran isi: klaim / angka yang tidak persis sesuai fakta diperbaiki
+        $list = implode("\n", array_map(fn($i, $x) => 'J' . ($i + 1) . ": \"{$x['title']}\" · isi: {$x['outline']}", array_keys($out), $out));
+        $f = gemini_quick(nar_facts_text($research) . "\n\nJudul video:\n$list\n\n"
+            . 'Kamu pemeriksa fakta yang ketat. Untuk tiap judul J, tulis ulang title & outline supaya SEMUA klaim, angka, nama, tahun persis sesuai fakta di atas '
+            . '(mis. fakta "30.000 hingga hampir 100.000" → "hampir 100.000" / "puluhan ribu", bukan "100.000"). Kalau sudah benar, tulis sama persis. '
+            . 'Gaya bahasa & panjang tetap (title maks. 70 karakter).',
+            ['type' => 'OBJECT', 'properties' => ['titles' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT', 'properties' => [
+                'j' => ['type' => 'INTEGER'], 'title' => ['type' => 'STRING'], 'outline' => ['type' => 'STRING']], 'required' => ['j', 'title', 'outline']]]],
+                'required' => ['titles']], 0.0);
+        foreach ((array) ($f['titles'] ?? []) as $x) {
+            $i = (int) ($x['j'] ?? 0) - 1;
+            if (isset($out[$i]) && trim((string) $x['title']) !== '') {
+                $out[$i]['title'] = mb_substr(trim((string) $x['title']), 0, 100);
+                $out[$i]['outline'] = mb_substr(trim((string) $x['outline']), 0, 220) ?: $out[$i]['outline'];
+            }
+        }
+    }
+    return $out;
 }
 
 /* ---------- Naskah ---------- */
 
-function nar_script(array $c, array $set, callable $stage, string $cancelFlag): array
+function nar_script(array $c, array $set, callable $stage, string $cancelFlag, array $research = []): array
 {
     require_once __DIR__ . '/gemini.php';
     $words = (int) round($set['dur'] * ART_WPS);
@@ -140,23 +287,32 @@ function nar_script(array $c, array $set, callable $stage, string $cancelFlag): 
     $prompt = "Kamu adalah penulis naskah video pendek faceless bergaya narasi dokumenter (voice over + potongan footage dari YouTube). "
         . "Buat SATU naskah voice over ± {$set['dur']} detik (± $words kata total, jangan lebih dari " . (int) ($words * 1.12) . " kata) dalam $lang.\n\n"
         . "Topik: \"{$c['topic']}\"\nJudul / hook yang dipilih user (pakai sebagai arah utama & kalimat pembuka): \"{$c['title']}\"\n"
+        . ($research ? "\n" . nar_facts_text($research) . "\n\n" : '')
         . ($set['note'] !== '' ? "Arahan tambahan dari user: {$set['note']}\n" : '')
         . ($prev ? 'Versi yang sudah pernah dibuat (versi baru harus terasa berbeda): ' . implode('; ', $prev) . "\n" : '')
         . "\nAturan naskah:\n"
         . "- Scene pertama = hook 1 kalimat pendek (maks. 14 kata) sesuai judul yang dipilih.\n"
         . '- ' . max(8, (int) round($set['dur'] / 4)) . '–' . max(14, (int) round($set['dur'] / 2.6)) . " scene. Tiap scene 1–2 kalimat pendek yang enak diucapkan. Alur bercerita: hook → konteks → fakta / kejadian inti → twist / dampak → penutup "
         . "dengan ajakan ringan (komentar / simpan / follow).\n"
-        . "- Hanya fakta yang umum diketahui dan bisa dipertanggungjawabkan; kalau ragu soal angka, pakai kata umum (\"ribuan\", \"puluhan tahun\") daripada mengarang.\n"
+        . "- WAJIB BERDASARKAN FAKTA: setiap kalimat yang menyatakan sesuatu (kejadian, nama, angka, tanggal, tempat, sebab, akibat, motif, vonis) HARUS "
+        . "didukung fakta bernomor di atas, dan tulis nomornya di facts (mis. [3, 4]). Jangan menambah detail apa pun yang tidak ada di fakta: tidak ada adegan "
+        . "rekaan, dialog / kutipan karangan, isi pikiran / perasaan tokoh, suasana yang tidak tercatat (\"bau menyengat\", \"warga ketakutan\"), atau "
+        . "kesimpulan sendiri. Boleh menyederhanakan bahasa, tapi maknanya tetap sama dengan fakta. Hook, pertanyaan retoris, dan ajakan penutup boleh tanpa "
+        . "nomor fakta asal tidak memuat klaim baru (facts = []).\n"
+        . "- Kalau fakta tidak cukup untuk durasi di atas, buat naskah LEBIH PENDEK. Jangan pernah mengisi kekurangan dengan karangan.\n"
+        . "- Untuk kasus kriminal / tragedi: tulis dengan hormat pada korban, tanpa detail kekerasan yang berlebihan.\n"
         . "- Tulis supaya dibacakan suara AI: tanpa emoji, tagar, simbol; angka boleh digit.\n"
         . "- visual: gambaran footage yang PERSIS menggambarkan makna utama kalimat itu dalam konteks topik, dalam English, konkret & bisa difilmkan: "
         . "sebut subjek nyata + aksinya + tempatnya. Kata kiasan diterjemahkan ke gambar aslinya (mis. \"pasukan bebek dikerahkan\" → \"thousands of ducks running "
         . "together in a dense flock across farmland in China\", BUKAN tentara / pesawat; \"wabah belalang\" → \"dense locust swarm flying over crop fields\"). "
         . "Jangan meminta wajah orang yang sedang bicara ke kamera, grafik, atau teks.\n"
-        . "- query: kata kunci pencarian YouTube (English, 3–6 kata) berisi subjek nyata + konteks topik (mis. \"China ducks eat locusts\", BUKAN \"duck army\" saja "
-        . "yang bisa menghasilkan meme / game). query2: kata kunci b-roll / stock footage umum untuk visual yang sama TANPA nama peristiwa / negara "
+        . "- query: kata kunci pencarian YouTube (3–6 kata) berisi subjek nyata + konteks topik (mis. \"China ducks eat locusts\", BUKAN \"duck army\" saja "
+        . "yang bisa menghasilkan meme / game). Pakai bahasa yang dipakai liputan aslinya: topik / peristiwa di Indonesia → Bahasa Indonesia "
+        . "(mis. \"garis polisi rumah Bekasi\"), selain itu English. query2: kata kunci b-roll / stock footage umum untuk visual yang sama TANPA nama peristiwa / negara "
         . "(mis. \"locust swarm close up\", \"flock of ducks running field\", \"aerial farmland drought\"), supaya footage lebih bervariasi.\n"
-        . "- search: 2–3 kata kunci pencarian YouTube (English) untuk liputan berita / dokumenter utama tentang topik ini secara keseluruhan "
-        . "(sumber footage paling relevan, mis. \"China duck army locust Xinjiang news\").\n"
+        . "- search: 2–3 kata kunci pencarian YouTube untuk liputan berita / dokumenter utama tentang topik ini secara keseluruhan "
+        . "(sumber footage paling relevan, mis. \"China duck army locust Xinjiang news\"). Topik / peristiwa di Indonesia: Bahasa Indonesia, sebut nama kasus / "
+        . "tempat + kata \"berita\" / \"liputan\" (mis. \"kasus pembunuhan Subang berita\"), supaya yang ketemu liputan TV Indonesia, bukan kasus luar negeri.\n"
         . "- callout: teks layar sangat singkat (maks. 4 kata) untuk angka / poin penting scene itu; kosongkan kalau tidak perlu. Jangan isi callout di scene pertama.\n"
         . "- headline: teks besar di layar saat hook (maks. 60 karakter, boleh sama dengan judul).\n"
         . "- title: judul posting (maks. 70 karakter); caption: 1–3 kalimat; hashtags: 4–8 tanpa spasi.\n"
@@ -168,8 +324,8 @@ function nar_script(array $c, array $set, callable $stage, string $cancelFlag): 
         'tone' => ['type' => 'STRING', 'enum' => array_values(array_diff(array_keys(TTS_STYLES), ['auto', 'whispers']))],
         'scenes' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT', 'properties' => [
             'text' => ['type' => 'STRING'], 'visual' => ['type' => 'STRING'], 'query' => ['type' => 'STRING'], 'query2' => ['type' => 'STRING'],
-            'callout' => ['type' => 'STRING'],
-        ], 'required' => ['text', 'visual', 'query', 'query2', 'callout']]],
+            'callout' => ['type' => 'STRING'], 'facts' => ['type' => 'ARRAY', 'items' => ['type' => 'INTEGER']],
+        ], 'required' => ['text', 'visual', 'query', 'query2', 'callout', 'facts']]],
     ], 'required' => ['title', 'headline', 'caption', 'hashtags', 'search', 'tone', 'scenes']];
     $stage('Menulis naskah narasi…', 4);
     [$s] = gemini_generate([['text' => $prompt]], $schema, $cancelFlag, fn($x) => $stage('Naskah: ' . $x, 4));
@@ -182,7 +338,12 @@ function nar_script(array $c, array $set, callable $stage, string $cancelFlag): 
         $q = trim(mb_substr((string) ($sc['query'] ?? ''), 0, 90));
         $scenes[] = ['text' => $text, 'visual' => mb_substr(trim((string) ($sc['visual'] ?? '')), 0, 200),
             'query' => $q !== '' ? $q : mb_substr($c['topic'], 0, 80), 'query2' => trim(mb_substr((string) ($sc['query2'] ?? ''), 0, 90)),
-            'callout' => $k > 0 ? mb_substr(trim((string) ($sc['callout'] ?? '')), 0, 30) : ''];
+            'callout' => $k > 0 ? mb_substr(trim((string) ($sc['callout'] ?? '')), 0, 30) : '',
+            'facts' => array_values(array_filter(array_map('intval', (array) ($sc['facts'] ?? [])), fn($n) => $n >= 1 && $n <= count($research['facts'] ?? [])))];
+    }
+    if ($research) {
+        $stage('Mengecek fakta naskah…', 8);
+        $scenes = nar_factcheck($scenes, $research, $set['lang']);
     }
     if (count($scenes) < 3) {
         throw new RuntimeException('AI gagal menyusun naskah. Coba lagi.');
@@ -190,6 +351,54 @@ function nar_script(array $c, array $set, callable $stage, string $cancelFlag): 
     $s['scenes'] = $scenes;
     $s['search'] = array_values(array_filter(array_map(fn($q) => trim(mb_substr((string) $q, 0, 90)), array_slice((array) ($s['search'] ?? []), 0, 3))));
     return $s;
+}
+
+/**
+ * Cek fakta naskah: tiap kalimat dibandingkan dengan daftar fakta riset. Kalimat yang memuat klaim tidak didukung fakta diperbaiki
+ * (dibuat sesuai fakta) atau dibuang. AI gagal dipanggil = naskah ditolak (lebih baik gagal daripada menayangkan karangan).
+ */
+function nar_factcheck(array $scenes, array $research, string $lang): array
+{
+    $list = [];
+    foreach ($scenes as $k => $sc) {
+        $list[] = 'S' . ($k + 1) . ': "' . $sc['text'] . '"';
+    }
+    $prompt = nar_facts_text($research) . "\n\nNaskah voice over:\n" . implode("\n", $list) . "\n\n"
+        . 'Kamu pemeriksa fakta yang ketat. Untuk tiap kalimat S, tentukan apakah SEMUA klaimnya (kejadian, nama, angka, tanggal, tempat, sebab, motif, suasana, '
+        . 'perasaan / pikiran tokoh, kutipan) didukung fakta di atas. Hook / pertanyaan retoris / ajakan komentar tanpa klaim baru = didukung, '
+        . 'tapi angka / nama / tahun di kalimat mana pun (termasuk hook) harus persis sesuai fakta (mis. fakta "30.000 hingga hampir 100.000" tidak boleh '
+        . 'ditulis "100.000"). '
+        . 'Untuk kalimat yang ada klaim tidak didukung: action = "fix" dengan text = kalimat pengganti yang HANYA memakai fakta di atas (gaya bahasa sama, '
+        . 'panjang mirip), atau action = "drop" kalau tidak bisa diperbaiki. Kalimat yang sudah benar: action = "keep". Bahasa: '
+        . ($lang === 'en' ? 'English' : 'Bahasa Indonesia') . '.';
+    $schema = ['type' => 'OBJECT', 'properties' => ['checks' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT', 'properties' => [
+        's' => ['type' => 'INTEGER'], 'action' => ['type' => 'STRING', 'enum' => ['keep', 'fix', 'drop']], 'text' => ['type' => 'STRING'],
+    ], 'required' => ['s', 'action', 'text']]]], 'required' => ['checks']];
+    $r = null;
+    for ($try = 0; $try < 2 && !$r; $try++) {
+        try {
+            [$r] = gemini_generate([['text' => $prompt]], $schema, '', null, 0.1);
+        } catch (Throwable $e) {
+            $r = null;
+        }
+    }
+    if (!is_array($r) || !isset($r['checks'])) {
+        throw new RuntimeException('Pengecekan fakta naskah gagal (AI sibuk). Coba lagi sebentar.');
+    }
+    foreach ((array) $r['checks'] as $x) {
+        $k = (int) ($x['s'] ?? 0) - 1;
+        if (!isset($scenes[$k])) {
+            continue;
+        }
+        $t = trim(preg_replace('/\s+/u', ' ', (string) ($x['text'] ?? '')));
+        if (($x['action'] ?? '') === 'drop' || ($x['action'] ?? '') === 'fix' && $t === '') {
+            $scenes[$k]['drop'] = true;
+        } elseif (($x['action'] ?? '') === 'fix') {
+            $scenes[$k]['text'] = $t;
+            $scenes[$k]['fixed'] = true;
+        }
+    }
+    return array_values(array_filter($scenes, fn($sc) => empty($sc['drop'])));
 }
 
 /**
@@ -207,7 +416,10 @@ function nar_filter_cands(string $topic, array $scenes, array $cands): array
         . "Kandidat video YouTube:\n" . implode("\n", $list) . "\n\n"
         . 'Beri skor relevansi 0–10 untuk tiap kandidat: kemungkinan video ini berisi footage nyata yang sesuai topik & visual di atas. '
         . 'Skor rendah (≤3) untuk meme, edit lagu, game / animasi / CGI, tutorial berkebun / hal lain yang hanya kebetulan memakai kata yang sama, '
-        . 'video yang isinya orang bicara ke kamera, atau topik berbeda.';
+        . 'video yang isinya orang bicara ke kamera, slideshow gambar AI / ilustrasi diam dengan teks, atau liputan kasus / peristiwa LAIN yang spesifik '
+        . '(mis. kasus kriminal negara lain, bodycam polisi luar negeri) yang identitasnya terlihat di gambar. '
+        . 'Stock footage / b-roll umum yang memperlihatkan visual di atas tanpa identitas peristiwa lain (mis. garis polisi, rumah di malam hari, '
+        . 'jalanan kota) tetap relevan: skor 6–7.';
     $r = gemini_quick($prompt, ['type' => 'OBJECT', 'properties' => ['scores' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT',
         'properties' => ['v' => ['type' => 'INTEGER'], 'score' => ['type' => 'NUMBER']], 'required' => ['v', 'score']]]], 'required' => ['scores']]);
     if (!$r) {
@@ -327,7 +539,8 @@ function nar_watch(array $v, array $scenes, array $need, string $cancelFlag, str
         . "start & end = timestamp video yang sebenarnya dalam format MM:SS (satu shot utuh tanpa pergantian kamera kalau bisa, minimal sepanjang "
         . "durasi yang dibutuhkan bila memungkinkan), skor kecocokan 1–10 "
         . "(10 = persis seperti gambaran), dan clean = true kalau momen itu TIDAK berisi teks / subtitle besar yang menempel, watermark / logo besar, "
-        . "layar judul, atau orang yang sedang bicara ke kamera. Lewati adegan yang tidak ada momen cocoknya (jangan dipaksakan). "
+        . "layar judul, atau orang yang sedang bicara ke kamera. Gambar diam / slideshow gambar AI / ilustrasi, logo / intro channel, dan footage yang jelas "
+        . "berasal dari negara / kasus lain padahal narasinya tentang tempat tertentu (seragam polisi, plat nomor, tulisan berbahasa lain) = clean false & skor maks. 4. Lewati adegan yang tidak ada momen cocoknya (jangan dipaksakan). "
         . 'Jangan memberi waktu di luar durasi video.';
     $schema = ['type' => 'OBJECT', 'properties' => ['moments' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT', 'properties' => [
         // Timestamp sebagai teks MM:SS: angka detik dari AI cenderung meleset (dites: ±1,4× lebih besar), MM:SS akurat
@@ -560,6 +773,14 @@ function nar_download_cmd(string $vid, float $a, float $len, float $dur, string 
     foreach (glob("$tmp.*") ?: [] as $f) {
         @unlink($f);
     }
+    if (str_starts_with($vid, 'mg_')) {
+        // Stock footage Magnific: file asli diunduh sekali (disimpan), lalu dipotong
+        try {
+            return magnific_segment_cmd((int) substr($vid, 3), $a, $b, $out);
+        } catch (Throwable $e) {
+            return 'false';   // tidak bisa diunduh (premium / kuota habis): dianggap gagal, diganti footage lain
+        }
+    }
     return ytdlp_cmd() . ' --no-playlist --no-warnings --no-mtime --socket-timeout 20 --retries 3 --ffmpeg-location ' . escapeshellarg(dirname(FFMPEG))
         . ' -f ' . escapeshellarg('bv*[height<=1080][vcodec^=avc1]/bv*[height<=1080]/b[height<=1080]/b')
         . ' --download-sections ' . escapeshellarg(sprintf('*%.2f-%.2f', $a, $b)) . ' -o ' . escapeshellarg("$tmp.%(ext)s")
@@ -631,7 +852,9 @@ function nar_verify_batch(array $items, string $topic): array
     $parts[] = ['text' => "Frame-frame di atas adalah potongan footage berurutan untuk video narasi tentang \"$topic\".\n"
         . 'Nilai tiap frame 0–10: seberapa cocok gambar dengan MAKNA UTAMA kalimat narasinya (subjek & aksi yang dimaksud, bukan sekadar kata yang mirip). '
         . 'Beri ≤3 kalau: subjek berbeda, orang yang sedang bicara ke kamera / presenter / wawancara, halaman koran / dokumen / layar penuh teks, '
-        . 'grafik / judul / peta, kartun / game, gambar gelap / blur / transisi, atau shot-nya hampir sama persis dengan frame sebelumnya di daftar. '
+        . 'grafik / judul / peta, kartun / game, gambar AI / ilustrasi / lukisan (bukan rekaman nyata), logo / intro channel, '
+        . 'gambar gelap / blur / transisi, footage yang jelas dari negara / kasus lain (seragam polisi, ambulans, plat nomor, tulisan asing) padahal narasinya '
+        . 'tentang tempat tertentu, atau shot-nya hampir sama persis dengan frame sebelumnya di daftar. '
         . 'Subtitle / teks besar yang menempel dan menutupi gambar: maksimal 5.'];
     $schema = ['type' => 'OBJECT', 'properties' => ['scores' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT',
         'properties' => ['frame' => ['type' => 'INTEGER'], 'score' => ['type' => 'NUMBER']], 'required' => ['frame', 'score']]]], 'required' => ['scores']];
@@ -683,8 +906,14 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         }
     };
 
-    // 1. Naskah
-    $sc = nar_script($c, $set, $stage, $cancelFlag);
+    // 1. Riset fakta (Google Search) → naskah hanya dari fakta itu → cek fakta
+    $stage('Riset fakta di Google…', 2);
+    $research = nar_research($c['topic'], $set['lang']);
+    if (!$research['ok']) {
+        throw new RuntimeException(nar_research_error($research));
+    }
+    $check();
+    $sc = nar_script($c, $set, $stage, $cancelFlag, $research);
     $scenes = $sc['scenes'];
 
     // 2. Voice over & waktu tiap adegan
@@ -821,6 +1050,41 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
             break;
         }
     }
+    // 4b. Stock footage Magnific (kalau API key diisi): dicari dengan kata kunci b-roll tiap adegan, dinilai AI dari thumbnail-nya.
+    //     Hanya yang terpilih yang diunduh nanti.
+    if (magnific_key() !== '') {
+        $stage('Mencari stock footage di Magnific…', 60);
+        $items = [];
+        $seenQ = [];
+        foreach ($scenes as $k => $s) {
+            $q = mb_strtolower(trim($s['query2'] ?: $s['visual']));
+            if ($q === '' || isset($seenQ[$q])) {
+                continue;
+            }
+            $seenQ[$q] = true;
+            $check();
+            foreach (magnific_search($s['query2'] ?: mb_substr($s['visual'], 0, 80), 3) as $v) {
+                $cands[$v['id']] ??= $v;
+                $jpg = "$tmpDir/mgt_{$v['mid']}_$k.jpg";
+                $ch = curl_init($v['thumb']);
+                curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_FOLLOWLOCATION => true]);
+                $img = curl_exec($ch);
+                if (is_string($img) && strlen($img) > 1000 && (int) curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200) {
+                    file_put_contents($jpg, $img);
+                    $items["$k|{$v['id']}"] = [$jpg, $s];
+                }
+                curl_close($ch);
+            }
+        }
+        foreach (array_chunk($items, 8, true) as $grp) {
+            $check();
+            foreach (nar_verify_batch($grp, $c['topic']) as $key => $score) {
+                [$k, $vid] = explode('|', $key, 2);
+                $moments[] = ['scene' => (int) $k, 'vid' => $vid, 'start' => round(min(1.0, $cands[$vid]['dur'] * 0.1), 2),
+                    'end' => $cands[$vid]['dur'], 'score' => $score, 'clean' => true];
+            }
+        }
+    }
     if (!$moments) {
         throw new RuntimeException('AI tidak menemukan potongan footage yang cocok. Coba judul / topik lain.');
     }
@@ -927,7 +1191,15 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         }
     }
 
-    // 5c. Rakit tiap slot: footage yang lolos; yang tetap di bawah standar (mis. layar teks) diganti lanjutan potongan sebelumnya
+    // 5c. Rakit tiap slot: footage yang lolos; yang tetap di bawah standar (mis. layar teks) diganti momen bagus lain yang belum terpakai,
+    //     baru kalau habis menyambung potongan sebelumnya (sebentar saja)
+    $usedR = [];   // [vid => [[a, b], …]] bagian video yang sudah dipakai / direncanakan untuk slot yang lolos
+    foreach ($pick as $j => $p) {
+        if (array_key_exists($j, $score) && ($score[$j] ?? 6) >= 5) {
+            $usedR[$p['vid']][] = [$p['start'], $p['start'] + $slen[$j]];
+        }
+    }
+    $contRun = 0.0;
     foreach ($slots as $k => $sl) {
         $check();
         $stage('Memotong footage ' . ($k + 1) . '/' . count($slots) . '…', 90 + (int) (2 * $k / count($slots)));
@@ -938,7 +1210,46 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         $seg = "$tmpDir/seg$k.mp4";
         $m = $pick[$k] ?? null;
         $ok = $m && array_key_exists($k, $score) && is_file($seg) && (($score[$k] ?? 6) >= 5 || !$lastOk);
-        if (!$ok && $lastOk) {
+        if (!$ok) {
+            // Momen bagus lain yang belum terpakai (adegan mana saja, diutamakan adegan ini & tetangganya), dicek dulu frame-nya.
+            // Lebih baik daripada terus menyambung video sebelumnya (dulu: satu video bisa jalan 40+ detik termasuk intro / logo / wawancara).
+            $pool = array_filter($moments, function ($x) use ($usedR, $tried, $k, $len) {
+                if ($x['score'] < NAR_MIN_SCORE || !$x['clean'] && $x['score'] < 8 || in_array($x['vid'] . '@' . $x['start'], $tried[$k] ?? [], true)) {
+                    return false;
+                }
+                foreach ($usedR[$x['vid']] ?? [] as [$a, $b]) {
+                    if ($x['start'] < $b + 0.3 && $x['start'] + $len > $a - 0.3) {
+                        return false;
+                    }
+                }
+                return true;
+            });
+            $near = fn($x) => max(0, 3 - abs($x['scene'] - $sl['scene']));
+            usort($pool, fn($x, $y) => ($y['score'] + $near($y) + ($y['vid'] !== ($lastOk[0] ?? '') ? 1 : 0)) <=> ($x['score'] + $near($x) + ($x['vid'] !== ($lastOk[0] ?? '') ? 1 : 0)));
+            foreach (array_slice($pool, 0, 3) as $alt) {
+                $check();
+                $tried[$k][] = $alt['vid'] . '@' . $alt['start'];
+                $f = "$tmpDir/pool$k.mp4";
+                if (!nar_download($alt['vid'], $alt['start'], $len, (float) $cands[$alt['vid']]['dur'], $f, $cancelFlag)) {
+                    continue;
+                }
+                $v = null;
+                [$a0, , $aa] = nar_dl_range($alt['start'], $len, (float) $cands[$alt['vid']]['dur']);
+                $d = min((float) cprobe($f)['duration'] - 0.1, $aa - $a0 + $len / 2);
+                exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.2f', max(0.3, $d)) . ' -i ' . escapeshellarg($f)
+                    . ' -frames:v 1 -vf scale=384:-2 -q:v 5 ' . escapeshellarg("$tmpDir/pool$k.jpg"));
+                if (is_file("$tmpDir/pool$k.jpg")) {
+                    $v = nar_verify_batch([$k => ["$tmpDir/pool$k.jpg", $scenes[$sl['scene']]]], $c['topic'])[$k] ?? null;
+                }
+                if (($v ?? 6) >= 5) {
+                    rename($f, $seg);
+                    [$m, $ok] = [$alt + ['fallback' => $alt['scene'] !== $sl['scene']], true];
+                    break;
+                }
+            }
+        }
+        // Menyambung footage sebelumnya hanya sebentar (maks. ± 6 dtk berturut-turut dari satu sambungan)
+        if (!$ok && $lastOk && $contRun + $len <= 6.5) {
             [$pv, $pa] = $lastOk;
             $cont = ['vid' => $pv, 'start' => $pa, 'fallback' => true];
             if (nar_download($pv, $pa, $len, (float) $cands[$pv]['dur'], "$tmpDir/cont$k.mp4", $cancelFlag)) {
@@ -947,7 +1258,15 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
             }
         }
         if (!$ok && $m && is_file($seg) && filesize($seg) > 10000) {
-            $ok = true;   // lanjutan gagal diunduh: pakai potongan slot ini walau skornya rendah
+            $ok = true;   // tidak ada pengganti: pakai potongan slot ini walau skornya rendah
+        }
+        if (!$ok && $lastOk) {
+            [$pv, $pa] = $lastOk;   // pilihan terakhir: tetap menyambung footage sebelumnya
+            $cont = ['vid' => $pv, 'start' => $pa, 'fallback' => true];
+            if (nar_download($pv, $pa, $len, (float) $cands[$pv]['dur'], "$tmpDir/cont$k.mp4", $cancelFlag)) {
+                rename("$tmpDir/cont$k.mp4", $seg);
+                [$m, $ok] = [$cont, true];
+            }
         }
         if (!$ok && $k > 0 && is_file("$tmpDir/seg" . ($k - 1) . '.mp4')) {
             copy("$tmpDir/seg" . ($k - 1) . '.mp4', $seg);   // terakhir: footage potongan sebelumnya
@@ -956,7 +1275,11 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         if (!$ok) {
             throw new RuntimeException('Gagal mengunduh footage untuk adegan ' . ($sl['scene'] + 1) . '. Coba lagi.');
         }
+        $contRun = ($m['vid'] === ($lastOk[0] ?? '') && abs($m['start'] - ($lastOk[1] ?? -9)) < 0.5) ? $contRun + $len : 0;
         $lastOk = [$m['vid'], $m['start'] + $len];
+        if (empty($pick[$k]) || $m['vid'] !== $pick[$k]['vid'] || $m['start'] !== $pick[$k]['start']) {
+            $usedR[$m['vid']][] = [$m['start'], $m['start'] + $len];
+        }
         $info = cprobe($seg);
         $ar = ($info['width'] ?: 16) / max(1, $info['height'] ?: 9);
         // Footage hampir 9:16 → penuh; selain itu sesuai pilihan: potong penuh (crop tengah) / utuh dengan latar blur
@@ -977,6 +1300,7 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         }
         $parts[] = $out;
         $sources[] = ['scene' => $sl['scene'], 'text' => $scenes[$sl['scene']]['text'], 'vid' => $m['vid'], 'title' => $cands[$m['vid']]['title'],
+            'url' => $cands[$m['vid']]['url'] ?? '',
             'channel' => $cands[$m['vid']]['channel'], 'start' => round($m['start'], 2), 'len' => round($len, 2), 'score' => $m['score'] ?? null,
             'fallback' => !empty($m['fallback'])];
     }
@@ -1057,7 +1381,8 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         'status' => 'done', 'stage' => 'Selesai', 'progress' => 100, 'created_at' => time(), 'updated_at' => time(), 'source_job' => $sid,
         'clip_count' => 1, 'out_lang_used' => $set['lang'], 'campaign_id' => $cid, 'account_id' => '', 'source_label' => 'Clip narasi']);
     $variant = ['job' => $id, 'headline' => $headline, 'title' => $title, 'voice' => $voice, 'dur' => round($dur, 1), 'at' => time(),
-        'scenes' => $sources];
+        'scenes' => $sources, 'research' => ['subject' => $research['subject'], 'facts' => $research['facts'], 'sources' => $research['sources']],
+        'script' => array_map(fn($x) => ['text' => $x['text'], 'facts' => $x['facts'] ?? [], 'fixed' => !empty($x['fixed'])], $scenes)];
     update_campaign($cid, function ($c) use ($variant) {
         $c['variants'][] = $variant;
         return $c;

@@ -2596,16 +2596,16 @@ function bindEditor() {
       t.y = st.y + (e.clientY - tdrag.y0) / H;
       // Magnet (22 px pada layar 1080): tengah layar & tepi area aman — sama dengan editor clip; Alt = tanpa magnet
       if (!e.altKey) {
+        // Kandidat magnet tiap sumbu: tengah layar, tepi area aman, dan tepi layar (sisi objek pas menempel di ujung). Dipilih yang terdekat.
         const [ow, oh] = objSize(it, isOv, st.s, W, H), sx = SNAP, sy = SNAP * W / H;
-        if (Math.abs(t.x - 0.5) < sx) { t.x = 0.5; gv = hit.v = true; }
-        else if (Math.abs(t.x - ow / 2 - SAFE_X) < sx) { t.x = SAFE_X + ow / 2; hit.l = true; }
-        else if (Math.abs(t.x + ow / 2 - (1 - SAFE_X)) < sx) { t.x = 1 - SAFE_X - ow / 2; hit.r = true; }
-        if (Math.abs(t.y - 0.5) < sy) { t.y = 0.5; gh = hit.h = true; }
-        else if (Math.abs(t.y - oh / 2 - SAFE_Y) < sy) { t.y = SAFE_Y + oh / 2; hit.t = true; }
-        else if (Math.abs(t.y + oh / 2 - (1 - SAFE_Y)) < sy) { t.y = 1 - SAFE_Y - oh / 2; hit.b = true; }
+        const pickSnap = (v, half, safe, th) => [[0.5, 'c'], [safe + half, 'sa'], [1 - safe - half, 'sb'], [half, 'ea'], [1 - half, 'eb']]
+          .map(([to, k]) => [to, k, Math.abs(v - to)]).filter(x => x[2] < th).sort((p, q) => p[2] - q[2])[0];
+        const sX = pickSnap(t.x, ow / 2, SAFE_X, sx), sY = pickSnap(t.y, oh / 2, SAFE_Y, sy);
+        if (sX) { t.x = sX[0]; if (sX[1] === 'c') gv = hit.v = true; else hit[sX[1].endsWith('a') ? 'l' : 'r'] = sX[1][0]; }
+        if (sY) { t.y = sY[0]; if (sY[1] === 'c') gh = hit.h = true; else hit[sY[1].endsWith('a') ? 't' : 'b'] = sY[1][0]; }
       }
-      // Titik tengah tidak boleh keluar layar
-      t.x = clamp(t.x, 0, 1); t.y = clamp(t.y, 0, 1);
+      // Objek boleh keluar sebagian dari layar (sampai separuhnya lewat tepi); footage utama bebas
+      if (isOv) { const [ow, oh] = objSize(it, isOv, st.s, W, H); t.x = clamp(t.x, -ow / 2, 1 + ow / 2); t.y = clamp(t.y, -oh / 2, 1 + oh / 2); }
     } else {
       t.s = st.s * Math.hypot(e.clientX - tdrag.cx, e.clientY - tdrag.cy) / tdrag.d0;
       const snaps = isOv ? [1] : [1, coverRatio(media(it.mid), W, H)];
@@ -2613,12 +2613,15 @@ function bindEditor() {
     }
     const R = v => Math.round(v * 1000) / 1000;
     if (isOv && isFullGfx(it)) { it.y = R(clamp(t.y, 0, 1)); gv = false; }
-    else if (isOv) Object.assign(it, { w: R(clamp(t.s, 0.05, 2)), x: R(clamp(t.x, -0.5, 1.5)), y: R(clamp(t.y, -0.5, 1.5)) });
+    else if (isOv) Object.assign(it, { w: R(clamp(t.s, 0.05, 2)), x: R(clamp(t.x, -1, 2)), y: R(clamp(t.y, -1, 2)) });
     else it.tr = { s: R(clamp(t.s, 0.1, 5)), x: R(t.x), y: R(t.y) };
     $('gv').hidden = !gv; $('gh').hidden = !gh;
-    const sb = $('safe');
-    Object.assign($('g-l').style, { left: sb.style.left }); Object.assign($('g-r').style, { left: `calc(100% - ${sb.style.right})` });
-    Object.assign($('g-t').style, { top: sb.style.top }); Object.assign($('g-b').style, { top: `calc(100% - ${sb.style.bottom})` });
+    // Garis bantu: di tepi area aman ('s') atau tepat di tepi layar ('e')
+    const sb = $('safe'), edge = (k, safeCss, scrCss) => hit[k] === 'e' ? scrCss : safeCss;
+    Object.assign($('g-l').style, { left: edge('l', sb.style.left, '0px') });
+    Object.assign($('g-r').style, { left: edge('r', `calc(100% - ${sb.style.right})`, 'calc(100% - 1px)') });
+    Object.assign($('g-t').style, { top: edge('t', sb.style.top, '0px') });
+    Object.assign($('g-b').style, { top: edge('b', `calc(100% - ${sb.style.bottom})`, 'calc(100% - 1px)') });
     $('g-l').hidden = !hit.l; $('g-r').hidden = !hit.r; $('g-t').hidden = !hit.t; $('g-b').hidden = !hit.b;
     draw();
   });

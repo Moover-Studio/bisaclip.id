@@ -60,7 +60,7 @@ const FORMATS = [
 const qName = h => ({ 4320: '8K', 2160: '4K', 1440: '2K' }[h] || h + 'p');
 
 // Batas waktu per aksi (detik), supaya tampilan tidak berputar tanpa akhir
-const API_TIMEOUT = { info: 90, preview: 150, captions_en: 180, room_cleanup: 120, room_slim: 300, storage_slim_all: 1800, storage_purge_renders: 300, storage_info: 60, campaign_plan: 300, campaign_get: 60, brand_suggest: 130, hook_voice: 90, sfx_generate: 150, tts_script: 60, archive: 90, archive_stats: 120, archive_media: 90, narasi_ideas: 100 };
+const API_TIMEOUT = { info: 90, preview: 150, captions_en: 180, room_cleanup: 120, room_slim: 300, storage_slim_all: 1800, storage_purge_renders: 300, storage_info: 60, campaign_plan: 300, campaign_get: 60, brand_suggest: 130, hook_voice: 90, sfx_generate: 150, tts_script: 60, archive: 90, archive_stats: 120, archive_media: 90, narasi_ideas: 100, narasi_titles: 180 };
 
 async function api(action, body, query = '') {
   const ctrl = new AbortController();
@@ -80,7 +80,7 @@ async function api(action, body, query = '') {
   }
   const data = await res.json().catch(() => ({ error: 'Terjadi kesalahan di aplikasi. Muat ulang halaman lalu coba lagi.' }));
   if (data.net) netAlert();
-  if (!res.ok || data.error) throw new Error(data.error || 'Terjadi kesalahan.');
+  if (!res.ok || data.error) throw Object.assign(new Error(data.error || 'Terjadi kesalahan.'), { data });
   return data;
 }
 

@@ -255,17 +255,20 @@ async function openRpz(it, ctx) {
     let day = (allSlots.find(s => s.at === cur) || {}).date || days.find(d => new Date(d.date + 'T00:00') <= new Date(cur * 1000) && new Date(d.date + 'T23:59') >= new Date(cur * 1000))?.date || days[0]?.date;
     tp = document.createElement('div');
     tp.className = 'rz-tp'; tp.dataset.job = job; tp.setAttribute('role', 'dialog'); tp.setAttribute('aria-label', 'Pilih waktu tayang');
-    const dl = dtLocal(cur);
+    // "Jam lain": cukup isi jam; tanggalnya = hari yang sedang dipilih di tab jam rekomendasi
+    let tv = dtLocal(cur).slice(11, 16);
+    day ||= dtLocal(cur).slice(0, 10);
+    const dayName = dd => (dd === rpzToday() ? 'Hari ini · ' : '') + new Date(dd + 'T00:00').toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
     const paint = () => {
       const d = days.find(x => x.date === day);
-      tp.innerHTML = `<div class="rz-tp-own"><div class="rz-tp-h">${ic('pencil')} Jam lain <em>atur tanggal & jam sendiri</em></div>
-          <div class="rz-tp-in"><input type="date" data-tpd value="${dl.slice(0, 10)}" min="${dtLocal(now()).slice(0, 10)}"><input type="time" data-tpt value="${dl.slice(11, 16)}" step="300">
+      tp.innerHTML = `<div class="rz-tp-own"><div class="rz-tp-h">${ic('pencil')} Jam lain <em>${esc(dayName(day))}</em></div>
+          <div class="rz-tp-in"><input type="time" data-tpt value="${tv}" step="300" aria-label="Jam tayang (${esc(dayName(day))})">
           <button type="button" class="btn primary sm" data-tpok>Pakai</button></div></div>
         <div class="rz-tp-h">Jam rekomendasi</div>
         <div class="rz-tp-days">${days.map(x => { const dt = new Date(x.date + 'T00:00'), free = x.slots.filter(s => s.at > now() + 900 && !taken(s.at)).length;
           const td = x.date === rpzToday();
           return `<button type="button" class="rz-tp-day${x.date === day ? ' on' : ''}${free ? '' : ' full'}${td ? ' today' : ''}" data-tpday="${x.date}" title="${td ? 'Hari ini' : ''}"><small>${td ? 'Hari ini' : dt.toLocaleDateString('id-ID', { weekday: 'short' })}</small><b>${dt.getDate()}</b></button>`; }).join('')}</div>
-        <div class="rz-tp-date">${d ? (d.date === rpzToday() ? 'Hari ini · ' : '') + new Date(d.date + 'T00:00').toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' }) : ''}</div>
+        <div class="rz-tp-date">${d ? dayName(d.date) : ''}</div>
         <div class="rz-tp-slots">${(d?.slots || []).map(s => { const past = s.at <= now() + 900, full = taken(s.at), used = other.includes(s.at), on = s.at === cur;
           return `<button type="button" class="rz-tp-s${on ? ' on' : ''}${used && !on ? ' used' : ''}" data-tpat="${s.at}" ${past || full ? 'disabled' : ''}
             title="${past ? 'Sudah lewat' : full ? 'Sudah ada jadwal di jam ini untuk akun terpilih' : used ? 'Sudah dipakai clip lain di daftar ini' : esc(s.label)}"><b>${s.time.replace(':', '.')}</b><small>${past ? 'lewat' : full ? 'terisi' : used && !on ? 'clip lain' : esc(s.label)}</small></button>`; }).join('') || '<div class="rz-pop-empty">Tidak ada jam rekomendasi.</div>'}</div>`;
@@ -284,19 +287,20 @@ async function openRpz(it, ctx) {
     tp.addEventListener('click', e => {
       e.stopPropagation();
       const dd = e.target.closest('[data-tpday]');
-      if (dd) { day = dd.dataset.tpday; return paint(); }
+      if (dd) { tv = tp.querySelector('[data-tpt]').value || tv; day = dd.dataset.tpday; return paint(); }
       const sb = e.target.closest('[data-tpat]');
       if (sb && !sb.disabled) return set(+sb.dataset.tpat, false);
       if (e.target.closest('[data-tpok]')) {
-        const dv = tp.querySelector('[data-tpd]').value, tv = tp.querySelector('[data-tpt]').value;
-        const at = dv && tv ? Math.floor(new Date(`${dv}T${tv}:00`).getTime() / 1000) : 0;
+        const t = tp.querySelector('[data-tpt]').value;
+        const at = day && t ? Math.floor(new Date(`${day}T${t}:00`).getTime() / 1000) : 0;
+        if (!t) return tp.querySelector('[data-tpt]').focus();
         if (!at || at <= now() + 60) return toast('Jam itu sudah lewat. Pilih waktu yang akan datang.');
         return set(at, true);
       }
     });
     tp.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeTp(); anchor.focus(); }
-      if (e.key === 'Enter' && e.target.matches('[data-tpd], [data-tpt]')) { e.preventDefault(); tp.querySelector('[data-tpok]').click(); }
+      if (e.key === 'Enter' && e.target.matches('[data-tpt]')) { e.preventDefault(); tp.querySelector('[data-tpok]').click(); }
     });
   }
   m.addEventListener('click', e => {

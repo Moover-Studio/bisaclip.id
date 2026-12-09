@@ -2143,6 +2143,7 @@ switch ($action) {
         respond(['gemini' => $mask(trim((string) @file_get_contents(STORAGE_DIR . '/gemini.key'))),
             'gemini_default' => trim((string) @file_get_contents(STORAGE_DIR . '/gemini.default.key')) !== '',
             'elevenlabs' => $mask(elevenlabs_key()),
+            'magnific' => $mask(trim((string) @file_get_contents(STORAGE_DIR . '/magnific.key'))),
             'repliz' => $mask((string) (repliz_key()['access'] ?? '')),
             'youtube_cookies' => is_file(YT_COOKIES) ? date('d M Y H:i', filemtime(YT_COOKIES)) : '']);
 
@@ -2201,7 +2202,7 @@ switch ($action) {
             }
             respond(['ok' => true]);
         }
-        if (!in_array($name, ['gemini', 'elevenlabs'], true)) {
+        if (!in_array($name, ['gemini', 'elevenlabs', 'magnific'], true)) {
             respond(['error' => 'Jenis API key tidak dikenal.'], 400);
         }
         if ($key !== '' && !preg_match('/^[\w.-]{20,200}$/', $key)) {
@@ -2209,9 +2210,11 @@ switch ($action) {
         }
         if ($key !== '') {
             // Cek ke server sebelum disimpan supaya key yang salah langsung ketahuan
-            [$url, $hdr] = $name === 'gemini'
-                ? [GEMINI_BASE . '/v1beta/models?pageSize=1', 'x-goog-api-key: ' . $key]
-                : ['https://api.elevenlabs.io/v1/user/subscription', 'xi-api-key: ' . $key];
+            [$url, $hdr] = match ($name) {
+                'gemini' => [GEMINI_BASE . '/v1beta/models?pageSize=1', 'x-goog-api-key: ' . $key],
+                'magnific' => ['https://api.magnific.com/v1/videos?term=city', 'x-magnific-api-key: ' . $key],
+                default => ['https://api.elevenlabs.io/v1/user/subscription', 'xi-api-key: ' . $key],
+            };
             $ch = curl_init($url);
             curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => [$hdr], CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 10]);
             $ok = curl_exec($ch) !== false;
@@ -3451,7 +3454,7 @@ switch ($action) {
                     $s0 = round($clamp($o['s'] ?? 0, 0, 3600), 3);
                     $ov[] = ['oid' => preg_match('/^[a-z0-9]{4,12}$/', (string) ($o['oid'] ?? '')) ? $o['oid'] : bin2hex(random_bytes(4)), 'gfx' => $g, 'file' => $file,
                         's' => $s0, 'e' => round(max($s0 + 0.2, $clamp($o['e'] ?? $s0 + 3, 0, 3600)), 3),
-                        'x' => round($clamp($o['x'] ?? 0.5, -0.5, 1.5), 4), 'y' => round($clamp($o['y'] ?? 0.3, -0.5, 1.5), 4), 'w' => round($clamp($o['w'] ?? 0.84, 0.05, 2), 4),
+                        'x' => round($clamp($o['x'] ?? 0.5, -1, 2), 4), 'y' => round($clamp($o['y'] ?? 0.3, -1, 2), 4), 'w' => round($clamp($o['w'] ?? 0.84, 0.05, 2), 4),
                         'opacity' => (int) $clamp($o['opacity'] ?? 100, 0, 100), 'anim' => anim_sanitize($o['anim'] ?? null)];
                 }
                 $p['overlays'] = $ov;
@@ -3484,7 +3487,7 @@ switch ($action) {
                     $max = $img ? 3600 : $s0 + max(0.1, (float) $m['duration'] - $in0);
                     $pp[] = ['id' => preg_match('/^[a-z0-9]{4,12}$/', (string) ($q['id'] ?? '')) ? $q['id'] : bin2hex(random_bytes(4)), 'mid' => $m['mid'],
                         's' => $s0, 'e' => round(max($s0 + 0.1, min($max, $clamp($q['e'] ?? $s0 + 3, 0, 3600))), 3), 'in' => $in0,
-                        'x' => round($clamp($q['x'] ?? 0.5, -0.5, 1.5), 4), 'y' => round($clamp($q['y'] ?? 0.5, -0.5, 1.5), 4), 'w' => round($clamp($q['w'] ?? 0.5, 0.05, 2), 4),
+                        'x' => round($clamp($q['x'] ?? 0.5, -1, 2), 4), 'y' => round($clamp($q['y'] ?? 0.5, -1, 2), 4), 'w' => round($clamp($q['w'] ?? 0.5, 0.05, 2), 4),
                         'vol' => (int) $clamp($q['vol'] ?? 100, 0, 200)];
                 }
                 $p['pips'] = $pp;
@@ -3978,8 +3981,14 @@ switch ($action) {
         if (mb_strlen($topic) < 4) {
             respond(['error' => 'Tulis topiknya dulu (minimal beberapa kata).'], 400);
         }
+        $lang = ($in['lang'] ?? '') === 'en' ? 'en' : 'id';
         try {
-            respond(['titles' => nar_titles($topic, ($in['lang'] ?? '') === 'en' ? 'en' : 'id')]);
+            // Riset fakta dulu (Google Search): topik yang tidak terbukti nyata tidak diteruskan, judul dibuat dari fakta
+            $res = nar_research($topic, $lang, !empty($in['fresh']));
+            if (!$res['ok']) {
+                respond(['error' => nar_research_error($res), 'research' => $res], 422);
+            }
+            respond(['titles' => nar_titles($topic, $lang, $res), 'research' => $res]);
         } catch (Throwable $e) {
             respond(['error' => $e->getMessage()], 502);
         }
@@ -4046,7 +4055,7 @@ switch ($action) {
                 $pr = !empty($b['project_id']) ? read_project($b['project_id']) : null;
                 $builds[] = ['job' => $b['job'], 'at' => $b['at'], 'status' => $j['status'] ?? 'error', 'stage' => $j['stage'] ?? '', 'progress' => $j['progress'] ?? 0,
                     'error' => $j['error'] ?? '', 'project_id' => $b['project_id'] ?? '', 'thumb' => $pr['video']['thumbnail'] ?? '',
-                    'title' => $v['title'] ?? '', 'dur' => $v['dur'] ?? 0, 'scenes' => $v['scenes'] ?? [],
+                    'title' => $v['title'] ?? '', 'dur' => $v['dur'] ?? 0, 'scenes' => $v['scenes'] ?? [], 'research' => $v['research'] ?? null,
                     'started' => (int) ($j['created_at'] ?? $b['at']), 'updated' => (int) ($j['updated_at'] ?? 0)];
             }
             $list[] = ['id' => $c['id'], 'title' => $c['title'], 'topic' => $c['topic'], 'settings' => nar_settings_clean($c['narasi_set'] ?? []),
