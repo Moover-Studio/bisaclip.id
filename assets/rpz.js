@@ -255,23 +255,29 @@ async function openRpz(it, ctx) {
     let day = (allSlots.find(s => s.at === cur) || {}).date || days.find(d => new Date(d.date + 'T00:00') <= new Date(cur * 1000) && new Date(d.date + 'T23:59') >= new Date(cur * 1000))?.date || days[0]?.date;
     tp = document.createElement('div');
     tp.className = 'rz-tp'; tp.dataset.job = job; tp.setAttribute('role', 'dialog'); tp.setAttribute('aria-label', 'Pilih waktu tayang');
-    // "Jam lain": cukup isi jam; tanggalnya = hari yang sedang dipilih di tab jam rekomendasi
-    let tv = dtLocal(cur).slice(11, 16);
+    // Urutan: tanggal → jam rekomendasi hari itu → jam custom (cukup isi jam; tanggalnya = tab yang dipilih).
+    // Selama jam custom terisi, jam rekomendasi tidak di-highlight (yang aktif kotak custom).
+    let custom = st.manual.has(job), tv = custom ? dtLocal(cur).slice(11, 16) : '';
     day ||= dtLocal(cur).slice(0, 10);
     const dayName = dd => (dd === rpzToday() ? 'Hari ini · ' : '') + new Date(dd + 'T00:00').toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' });
+    const shortDay = dd => new Date(dd + 'T00:00').toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' });
+    const markCustom = () => {
+      tp.querySelector('.rz-tp-own').classList.toggle('on', custom);
+      tp.querySelectorAll('.rz-tp-s').forEach(b => b.classList.toggle('on', !custom && +b.dataset.tpat === cur));
+    };
     const paint = () => {
       const d = days.find(x => x.date === day);
-      tp.innerHTML = `<div class="rz-tp-own"><div class="rz-tp-h">${ic('pencil')} Jam lain <em>${esc(dayName(day))}</em></div>
-          <div class="rz-tp-in"><input type="time" data-tpt value="${tv}" step="300" aria-label="Jam tayang (${esc(dayName(day))})">
-          <button type="button" class="btn primary sm" data-tpok>Pakai</button></div></div>
-        <div class="rz-tp-h">Jam rekomendasi</div>
+      tp.innerHTML = `<div class="rz-tp-h">${ic('calendar')} Tanggal</div>
         <div class="rz-tp-days">${days.map(x => { const dt = new Date(x.date + 'T00:00'), free = x.slots.filter(s => s.at > now() + 900 && !taken(s.at)).length;
           const td = x.date === rpzToday();
           return `<button type="button" class="rz-tp-day${x.date === day ? ' on' : ''}${free ? '' : ' full'}${td ? ' today' : ''}" data-tpday="${x.date}" title="${td ? 'Hari ini' : ''}"><small>${td ? 'Hari ini' : dt.toLocaleDateString('id-ID', { weekday: 'short' })}</small><b>${dt.getDate()}</b></button>`; }).join('')}</div>
-        <div class="rz-tp-date">${d ? dayName(d.date) : ''}</div>
+        <div class="rz-tp-h rz-tp-sec">${ic('sparkles')} Jam rekomendasi <em>${esc(dayName(day))}</em></div>
         <div class="rz-tp-slots">${(d?.slots || []).map(s => { const past = s.at <= now() + 900, full = taken(s.at), used = other.includes(s.at), on = s.at === cur;
-          return `<button type="button" class="rz-tp-s${on ? ' on' : ''}${used && !on ? ' used' : ''}" data-tpat="${s.at}" ${past || full ? 'disabled' : ''}
-            title="${past ? 'Sudah lewat' : full ? 'Sudah ada jadwal di jam ini untuk akun terpilih' : used ? 'Sudah dipakai clip lain di daftar ini' : esc(s.label)}"><b>${s.time.replace(':', '.')}</b><small>${past ? 'lewat' : full ? 'terisi' : used && !on ? 'clip lain' : esc(s.label)}</small></button>`; }).join('') || '<div class="rz-pop-empty">Tidak ada jam rekomendasi.</div>'}</div>`;
+          return `<button type="button" class="rz-tp-s${on && !custom ? ' on' : ''}${used && !on ? ' used' : ''}" data-tpat="${s.at}" ${past || full ? 'disabled' : ''}
+            title="${past ? 'Sudah lewat' : full ? 'Sudah ada jadwal di jam ini untuk akun terpilih' : used ? 'Sudah dipakai clip lain di daftar ini' : esc(s.label)}"><b>${s.time.replace(':', '.')}</b><small>${past ? 'lewat' : full ? 'terisi' : used && !on ? 'clip lain' : esc(s.label)}</small></button>`; }).join('') || '<div class="rz-pop-empty">Tidak ada jam rekomendasi.</div>'}</div>
+        <div class="rz-tp-own${custom ? ' on' : ''}"><div class="rz-tp-h">${ic('pencil')} Jam custom <em>${esc(shortDay(day))}</em></div>
+          <div class="rz-tp-in"><input type="time" data-tpt value="${tv}" step="300" aria-label="Jam tayang custom (${esc(dayName(day))})">
+          <button type="button" class="btn primary sm" data-tpok>Pakai</button></div></div>`;
       tp.querySelector('.rz-tp-day.on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
     };
     paint();
@@ -297,6 +303,11 @@ async function openRpz(it, ctx) {
         if (!at || at <= now() + 60) return toast('Jam itu sudah lewat. Pilih waktu yang akan datang.');
         return set(at, true);
       }
+    });
+    tp.addEventListener('input', e => {
+      if (!e.target.matches('[data-tpt]')) return;
+      tv = e.target.value; custom = tv !== '';
+      markCustom();
     });
     tp.addEventListener('keydown', e => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeTp(); anchor.focus(); }
