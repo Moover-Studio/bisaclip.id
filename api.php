@@ -4161,6 +4161,8 @@ switch ($action) {
             @mkdir(campaign_dir($c['id']), 0777, true);
             @chmod(campaign_dir($c['id']), 0777);
             write_campaign($c);
+            // Bahan yang diunggah di langkah Pengaturan (poster, foto, video sendiri) → milik video ini
+            nar_assets_claim((string) ($in['draft'] ?? ''), $c['id']);
         }
         $jid = bin2hex(random_bytes(8));
         write_job(['id' => $jid, 'kind' => 'narasi_build', 'campaign_id' => $c['id'], 'title' => $c['title'],
@@ -4198,14 +4200,109 @@ switch ($action) {
                 $builds[] = ['job' => $b['job'], 'at' => $b['at'], 'status' => $j['status'] ?? 'error', 'stage' => $j['stage'] ?? '', 'progress' => $j['progress'] ?? 0,
                     'error' => $j['error'] ?? '', 'project_id' => $b['project_id'] ?? '', 'thumb' => $pr['video']['thumbnail'] ?? '',
                     'title' => $v['title'] ?? '', 'dur' => $v['dur'] ?? 0, 'scenes' => $v['scenes'] ?? [], 'research' => $v['research'] ?? null,
-                    'started' => (int) ($j['created_at'] ?? $b['at']), 'updated' => (int) ($j['updated_at'] ?? 0)];
+                    'started' => (int) ($j['created_at'] ?? $b['at']), 'updated' => (int) ($j['updated_at'] ?? 0),
+                    'review' => ($j['status'] ?? '') === 'review' ? nar_review_get($b['job']) : null];
             }
             $list[] = ['id' => $c['id'], 'title' => $c['title'], 'topic' => $c['topic'], 'settings' => nar_settings_clean($c['narasi_set'] ?? []),
+                'assets' => nar_assets($c['id']),
                 'builds' => array_reverse($builds), 'updated_at' => $c['updated_at'] ?? $c['created_at'] ?? 0];
         }
         usort($list, fn($a, $b) => $b['updated_at'] <=> $a['updated_at']);
         respond(['now' => time(), 'items' => $list, 'music' => array_map(fn($m) => ['file' => $m['file'], 'name' => $m['name']], read_music_library()),
             'voices' => array_map(fn($k, $v) => ['k' => $k, 'n' => "$k · {$v[0]}, {$v[1]}"], array_keys(HOOK_VOICES), HOOK_VOICES)]);
+
+    case 'narasi_asset_upload':
+        // Bahan sendiri (poster / foto / video) diunggah per potongan 8 MB. owner = id video narasi, atau d<draft> (langkah Pengaturan)
+        require_once __DIR__ . '/narasi_lib.php';
+        $owner = (string) ($_POST['owner'] ?? '');
+        $idx = (int) ($_POST['idx'] ?? 0);
+        $total = max(1, (int) ($_POST['total'] ?? 1));
+        $chunk = $_FILES['chunk'] ?? null;
+        if (!nar_asset_owner_ok($owner) || !$chunk || ($chunk['error'] ?? 1) !== UPLOAD_ERR_OK) {
+            respond(['error' => 'Potongan file gagal diterima.'], 400);
+        }
+        if ((int) ($_POST['size'] ?? 0) > 500 * 1024 * 1024) {
+            respond(['error' => 'Ukuran bahan maksimal 500 MB.'], 400);
+        }
+        $dir = TMP_DIR . '/uploads';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0777, true);
+            @chmod($dir, 0777);
+        }
+        $uid = $idx === 0 ? bin2hex(random_bytes(8)) : (string) ($_POST['uid'] ?? '');
+        if (!valid_job_id($uid) || ($idx > 0 && !is_file("$dir/$uid.part"))) {
+            respond(['error' => 'Unggahan tidak dikenal. Coba unggah ulang.'], 400);
+        }
+        file_put_contents("$dir/$uid.part", file_get_contents($chunk['tmp_name']), ($idx === 0 ? 0 : FILE_APPEND) | LOCK_EX);
+        if ($idx < $total - 1) {
+            respond(['uid' => $uid, 'ok' => true]);
+        }
+        try {
+            $a = nar_asset_add($owner, "$dir/$uid.part", (string) ($_POST['name'] ?? 'bahan'));
+        } catch (RuntimeException $e) {
+            @unlink("$dir/$uid.part");
+            respond(['error' => $e->getMessage()], 400);
+        }
+        respond(['asset' => $a, 'assets' => nar_assets($owner), 'done' => true]);
+
+    case 'narasi_asset_thumb':
+        require_once __DIR__ . '/narasi_lib.php';
+        $owner = (string) ($_GET['owner'] ?? '');
+        $aid = (string) ($_GET['aid'] ?? '');
+        $f = nar_asset_dir($owner) . "/$aid.jpg";
+        if (!nar_asset_owner_ok($owner) || !preg_match('/^[a-f0-9]{12}$/', $aid) || !is_file($f)) {
+            http_response_code(404);
+            exit;
+        }
+        header('Content-Type: image/jpeg');
+        header('Cache-Control: max-age=86400');
+        readfile($f);
+        exit;
+
+    case 'narasi_asset_note':
+    case 'narasi_asset_remove':
+        require_once __DIR__ . '/narasi_lib.php';
+        $in = input();
+        $owner = (string) ($in['owner'] ?? '');
+        $aid = (string) ($in['aid'] ?? '');
+        if (!nar_asset_owner_ok($owner)) {
+            respond(['error' => 'Bahan tidak dikenal.'], 400);
+        }
+        $list = nar_assets($owner);
+        foreach ($list as $i => $a) {
+            if ($a['aid'] !== $aid) {
+                continue;
+            }
+            if ($action === 'narasi_asset_note') {
+                $list[$i]['note'] = mb_substr(trim((string) ($in['note'] ?? '')), 0, 500);
+            } else {
+                @unlink(nar_asset_file($owner, $a));
+                @unlink(nar_asset_dir($owner) . "/$aid.jpg");
+                unset($list[$i]);
+            }
+        }
+        nar_assets_write($owner, $list);
+        respond(['assets' => nar_assets($owner)]);
+
+    case 'narasi_review_go':
+        // Layar Cek footage → lanjut merakit dengan pilihan user per potongan
+        require_once __DIR__ . '/narasi_lib.php';
+        $in = input();
+        $jid = (string) ($in['job'] ?? '');
+        $j = valid_job_id($jid) ? read_job($jid) : null;
+        if (!$j || ($j['kind'] ?? '') !== 'narasi_build' || ($j['status'] ?? '') !== 'review') {
+            respond(['error' => 'Video ini tidak sedang menunggu dicek.'], 400);
+        }
+        $dec = [];
+        foreach ((array) ($in['decisions'] ?? []) as $k => $d) {
+            if (is_array($d) && in_array($d['act'] ?? '', ['keep', 'auto', 'alt', 'url', 'asset'], true)) {
+                $dec[(int) $k] = ['act' => $d['act'], 'vid' => mb_substr((string) ($d['vid'] ?? ''), 0, 40), 'start' => (float) ($d['start'] ?? 0),
+                    'url' => mb_substr((string) ($d['url'] ?? ''), 0, 300), 't' => (float) ($d['t'] ?? 0), 'aid' => mb_substr((string) ($d['aid'] ?? ''), 0, 20)];
+            }
+        }
+        update_job($jid, ['status' => 'queued', 'phase' => 'render', 'decisions' => $dec, 'stage' => 'Menunggu…', 'progress' => 90]);
+        spawn_worker($jid);
+        respond(['ok' => true]);
 
     case 'narasi_delete':
         require_once __DIR__ . '/narasi_lib.php';
@@ -4217,6 +4314,10 @@ switch ($action) {
             respond(['error' => 'Video sedang dibuat. Tunggu selesai dulu sebelum menghapus.'], 409);
         }
         rrmdir(campaign_dir($c['id']));
+        rrmdir(nar_asset_dir($c['id']));
+        foreach ($c['builds'] ?? [] as $b) {
+            rrmdir(nar_work_dir((string) $b['job']));
+        }
         @unlink(campaign_path($c['id']));   // room & proyek di Clip Studio tetap ada
         respond(['ok' => true]);
 

@@ -175,6 +175,75 @@ ensure_dirs();
   .src a { color: var(--accent-fg); }
   .note { margin-top: 18px; font-size: 11.5px; color: var(--muted); line-height: 1.55; }
 
+  /* Bahan sendiri (poster / foto / video) */
+  .ua-drop { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border: 1px dashed var(--border-strong); border-radius: 12px; background: rgba(255, 255, 255, .015); cursor: pointer; transition: border-color .15s, background .15s; }
+  .ua-drop:hover, .ua-drop.over { border-color: #5B9BFF; background: var(--accent-soft); }
+  .ua-drop input { display: none; }
+  .ua-drop .i { width: 20px; height: 20px; flex: none; color: #6FA8FF; }
+  .ua-drop b { display: block; font-size: 13px; }
+  .ua-drop small { display: block; margin-top: 2px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .ua-list { display: grid; gap: 8px; margin-top: 10px; }
+  .ua-list:empty { display: none; }
+  .ua { display: grid; grid-template-columns: 64px minmax(0, 1fr) 30px; gap: 12px; align-items: start; padding: 9px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+  .ua .th { width: 64px; height: 64px; border-radius: 8px; background: #000 center / contain no-repeat; position: relative; }
+  .ua .th em { position: absolute; left: 4px; bottom: 4px; padding: 1px 5px; border-radius: 5px; background: rgba(0, 0, 0, .7); color: #fff; font-size: 9.5px; font-style: normal; font-weight: 700; }
+  .ua .nm { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ua textarea { width: 100%; margin-top: 6px; min-height: 52px; resize: vertical; font: inherit; font-size: 12.5px; line-height: 1.45; padding: 7px 9px; border-radius: 8px; }
+  .ua .x { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; }
+  .ua .x .i { width: 14px; height: 14px; }
+  .ua.up { grid-template-columns: 64px minmax(0, 1fr); align-items: center; font-size: 12.5px; color: var(--muted); }
+
+  /* Cek footage sebelum dirender */
+  .rv-h { display: flex; gap: 14px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; margin-top: 22px; padding: 14px 16px; border-radius: 14px; background: rgba(61, 139, 255, .08); border: 1px solid rgba(61, 139, 255, .3); }
+  .rv-h b { display: block; font-size: 15px; }
+  .rv-h p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); max-width: 600px; }
+  .rv-h .cnt { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .rv-list { display: grid; gap: 10px; margin-top: 14px; }
+  .rv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 14px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+  .rv.warn { border-color: rgba(255, 179, 64, .45); }
+  .rv.chg { border-color: rgba(61, 139, 255, .55); }
+  .rv.rej { border-color: rgba(229, 72, 77, .45); }
+  .rv .th { position: relative; width: 150px; aspect-ratio: 16 / 9; border-radius: 9px; background: #000 center / cover no-repeat; display: grid; place-items: center; color: var(--muted); font-size: 11px; text-align: center; overflow: hidden; }
+  .rv .th.contain { background-size: contain; }
+  .rv .th em { position: absolute; left: 5px; top: 5px; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, .72); color: #fff; font-size: 10.5px; font-style: normal; font-weight: 700; }
+  .rv .meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
+  .rv .meta .sc { padding: 1px 7px; border-radius: 999px; font-weight: 700; background: rgba(31, 157, 92, .16); color: #4cd38a; }
+  .rv .meta .sc.mid { background: rgba(255, 179, 64, .16); color: #ffc266; }
+  .rv .meta .sc.none { background: rgba(229, 72, 77, .14); color: #ff8a80; }
+  .rv q { display: block; margin: 5px 0 6px; font-size: 13px; line-height: 1.45; color: var(--text); quotes: "“" "”"; }
+  .rv .so { font-size: 12px; line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
+  .rv .so a { color: var(--accent-fg); text-decoration: none; }
+  .rv .so a:hover { text-decoration: underline; }
+  .rv .so .tag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--surface-3); font-size: 11px; color: var(--text-2); }
+  .rv .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 9px; }
+  .rv .acts .btn { height: 30px; padding: 0 11px; font-size: 12px; }
+  .rv .acts .btn.on { border-color: #5B9BFF; background: var(--accent-soft); color: var(--accent-fg); }
+  .rv .acts .btn.rej.on { border-color: #e5484d; background: rgba(229, 72, 77, .12); color: #ff8a80; }
+  .rv-alt { grid-column: 1 / -1; padding-top: 10px; border-top: 1px solid var(--border); }
+  .rv-alt h5 { margin: 0 0 8px; font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .rv-alt h5:not(:first-child) { margin-top: 14px; }
+  .alts { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 8px; }
+  .alt { display: grid; gap: 5px; padding: 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); font-size: 11.5px; }
+  .alt.on { border-color: #5B9BFF; background: var(--accent-soft); }
+  .alt .th { width: 100%; }
+  .alt b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.35; }
+  .alt a { color: var(--accent-fg); text-decoration: none; }
+  .alt .btn { height: 28px; font-size: 12px; }
+  .own-url { display: flex; gap: 8px; flex-wrap: wrap; }
+  .own-url .input { height: 34px; font-size: 12.5px; }
+  .own-url .u { flex: 1; min-width: 220px; }
+  .own-url .t { width: 104px; text-align: center; }
+  .ua-pick { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ua-pick button { display: grid; gap: 4px; width: 92px; padding: 5px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text-2); font: inherit; font-size: 11px; cursor: pointer; text-align: left; }
+  .ua-pick button.on { border-color: #5B9BFF; background: var(--accent-soft); }
+  .ua-pick button i { display: block; width: 100%; aspect-ratio: 1; border-radius: 7px; background: #000 center / contain no-repeat; }
+  .ua-pick button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ua-pick .ua-drop { width: 92px; flex-direction: column; justify-content: center; text-align: center; padding: 8px; gap: 4px; font-size: 11px; }
+  .rv-go { position: sticky; bottom: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
+  .rv-go .tx { flex: 1; min-width: 200px; font-size: 12.5px; color: var(--text-2); }
+  .rv-go .btn { height: 40px; }
+  @media (max-width: 640px) { .rv { grid-template-columns: 1fr; } .rv .th { width: 100%; } }
+
   /* Riwayat */
   .hist { margin-top: 34px; }
   .hist-h { display: flex; align-items: baseline; justify-content: space-between; margin: 0 2px 12px; }
@@ -190,6 +259,7 @@ ensure_dirs();
   .hc .badge.run { background: rgba(30, 112, 240, .95); }
   .hc .badge.ok { background: rgba(31, 157, 92, .95); }
   .hc .badge.err { background: rgba(229, 72, 77, .95); }
+  .hc .badge.rev { background: rgba(255, 166, 0, .95); color: #1a1100; }
   .hc .mini { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, .15); }
   .hc .mini i { display: block; height: 100%; background: #5B9BFF; }
   .hc .bd { padding: 11px 12px 12px; }
@@ -275,6 +345,14 @@ ensure_dirs();
           <div class="opt"><label for="o-music">Musik latar</label><select class="input" id="o-music"><option value="">Tanpa musik</option></select></div>
           <div class="opt"><label>SFX</label><label class="switch-row"><input type="checkbox" id="o-sfx"> Bunyi "pop" saat teks label muncul</label></div>
         </div>
+        <div class="grp"><h3><?= icon('image') ?> Bahan sendiri <span style="font-weight:500;color:var(--muted)">(opsional)</span></h3>
+          <label class="ua-drop" id="ua-drop"><input type="file" id="ua-file" multiple accept="image/jpeg,image/png,image/webp,video/*">
+            <?= icon('upload') ?><span><b>Tambah poster, foto, atau video</b><small>Ikut dinarasikan & ditampilkan utuh di video (tidak terpotong). Tulis keterangannya supaya narasinya tepat.</small></span></label>
+          <div class="ua-list" id="ua-list"></div>
+        </div>
+        <div class="grp"><h3><?= icon('eye') ?> Cek footage</h3>
+          <label class="switch-row"><input type="checkbox" id="o-review"> Tampilkan sumber tiap potongan untuk dicek dulu sebelum video dirender</label>
+        </div>
         <div class="grp"><h3><?= icon('pencil') ?> Arahan untuk AI <span style="font-weight:500;color:var(--muted)">(opsional)</span></h3>
           <input class="input" id="o-note" maxlength="300" style="width:100%;height:38px;font-size:13px" placeholder="Mis. fokus ke dampak ekonominya, gaya bercerita santai">
         </div>
@@ -296,7 +374,10 @@ ensure_dirs();
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
 <script>
 const S = { step: 1, maxStep: 1, topic: '', titles: [], pick: -1, sel: null, items: [], meta: null, skew: 0, timer: null,
-  set: { dur: 150, ratio: '1:1', lang: 'id', fit: 'crop', voice: 'auto', music: '', sfx: true, note: '' } };
+  set: { dur: 150, ratio: '1:1', lang: 'id', fit: 'crop', voice: 'auto', music: '', sfx: true, note: '', review: true },
+  draft: '', assets: [], up: [], dec: {}, rvOpen: -1, rvJob: '' };
+const hex16 = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
+S.draft = hex16();   // bahan yang diunggah sebelum video dibuat (dipindah ke video saat "Buat video")
 try { Object.assign(S.set, JSON.parse(localStorage.getItem('nar-set2') || '{}')); } catch {}
 const saveSet = () => { try { localStorage.setItem('nar-set2', JSON.stringify({ ...S.set, note: '' })); } catch {} };
 const busyBtn = (b, on, html) => { b.disabled = on; if (on) { b.dataset.html = b.innerHTML; b.innerHTML = `<span class="spin"></span> ${html}`; } else if (b.dataset.html) b.innerHTML = b.dataset.html; };
@@ -398,7 +479,7 @@ $('to3').onclick = () => { if (!chosenTitle()) return toast('Pilih atau tulis ju
 const groups = { 'o-dur': 'dur', 'o-ratio': 'ratio', 'o-lang': 'lang', 'o-fit': 'fit' };
 function paintSet() {
   for (const [id, k] of Object.entries(groups)) $(id).querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', String(S.set[k]) === b.dataset.v));
-  $('o-voice').value = S.set.voice; $('o-music').value = S.set.music; $('o-sfx').checked = !!S.set.sfx;
+  $('o-voice').value = S.set.voice; $('o-music').value = S.set.music; $('o-sfx').checked = !!S.set.sfx; $('o-review').checked = !!S.set.review;
   if (S.step === 3) paintSum();
 }
 function paintSum() {
@@ -406,21 +487,69 @@ function paintSum() {
   $('sum').innerHTML = `<h4>Ringkasan</h4><dl>
     <dt>Topik</dt><dd>${esc(S.topic)}</dd><dt>Judul</dt><dd><b>${esc(chosenTitle())}</b></dd>
     <dt>Durasi</dt><dd>${DUR[S.set.dur]}</dd><dt>Bentuk</dt><dd>${S.set.ratio === '1:1' ? '1:1 persegi' : '9:16 penuh'}</dd>
-    <dt>Suara</dt><dd>${esc(voice)} · ${S.set.lang === 'en' ? 'English' : 'Indonesia'}</dd><dt>Musik</dt><dd>${esc(music)}</dd></dl>
-    <div class="est">Perkiraan proses <b>± ${estMin(S.set.dur)} menit</b>. Halaman ini boleh ditutup; prosesnya tetap berjalan dan bisa dilihat lagi di Riwayat.</div>`;
+    <dt>Suara</dt><dd>${esc(voice)} · ${S.set.lang === 'en' ? 'English' : 'Indonesia'}</dd><dt>Musik</dt><dd>${esc(music)}</dd>
+    ${S.assets.length ? `<dt>Bahan</dt><dd>${S.assets.length} file sendiri</dd>` : ''}</dl>
+    <div class="est">Perkiraan proses <b>± ${estMin(S.set.dur)} menit</b>${S.set.review ? ', berhenti sebentar sebelum dirender supaya kamu bisa mengecek footage-nya' : ''}. Halaman ini boleh ditutup; prosesnya tetap berjalan dan bisa dilihat lagi di Riwayat.</div>`;
 }
 for (const [id, k] of Object.entries(groups)) $(id).onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; S.set[k] = k === 'dur' ? +b.dataset.v : b.dataset.v; saveSet(); paintSet(); };
 $('o-voice').onchange = e => { S.set.voice = e.target.value; saveSet(); paintSet(); };
 $('o-music').onchange = e => { S.set.music = e.target.value; saveSet(); paintSet(); };
 $('o-sfx').onchange = e => { S.set.sfx = e.target.checked; saveSet(); };
+$('o-review').onchange = e => { S.set.review = e.target.checked; saveSet(); };
+
+/* ---------- Bahan sendiri (poster / foto / video) ---------- */
+const uaThumb = (owner, aid) => `api.php?action=narasi_asset_thumb&owner=${owner}&aid=${aid}`;
+async function uaUpload(owner, files, done) {
+  files = [...files].filter(f => /^(image\/(jpeg|png|webp)|video\/)/.test(f.type) || /\.(jpe?g|png|webp|mp4|mov|m4v|webm|mkv)$/i.test(f.name));
+  if (!files.length) return toast('Pilih gambar (JPG, PNG, WEBP) atau video.');
+  for (const f of files) {
+    const u = { name: f.name, pct: 0 };
+    S.up.push(u); done();
+    try {
+      const r = await uploadChunked('api.php?action=narasi_asset_upload', f, { owner }, p => { u.pct = p; done(); });
+      done(r.assets);
+    } catch (e) { toast(`${f.name}: ${e.message}`); }
+    S.up.splice(S.up.indexOf(u), 1); done();
+  }
+}
+function renderUa() {
+  const owner = 'd' + S.draft;
+  $('ua-list').innerHTML = S.assets.map(a => `<div class="ua" data-aid="${a.aid}"><div class="th" style="background-image:url('${uaThumb(owner, a.aid)}')"><em>${a.kind === 'video' ? 'VIDEO' : 'GAMBAR'}</em></div>
+      <div><div class="nm" title="${esc(a.name)}">${esc(a.name)}</div>
+        <textarea class="input" data-note maxlength="500" placeholder="Keterangan untuk narasi, mis. poster acara Festival X, 12 Januari 2027 di Jakarta">${esc(a.note || '')}</textarea></div>
+      <button type="button" class="btn sm ghost danger x" data-ua-del title="Hapus" aria-label="Hapus ${esc(a.name)}">${ic('x')}</button></div>`).join('')
+    + S.up.map(u => `<div class="ua up"><div class="th"></div><div>${esc(u.name)} · mengunggah ${Math.round(u.pct)}%</div></div>`).join('');
+  if (S.step === 3) paintSum();
+}
+$('ua-file').onchange = e => { uaUpload('d' + S.draft, e.target.files, list => { if (list) S.assets = list; renderUa(); }); e.target.value = ''; };
+$('ua-drop').addEventListener('dragover', e => { e.preventDefault(); $('ua-drop').classList.add('over'); });
+$('ua-drop').addEventListener('dragleave', () => $('ua-drop').classList.remove('over'));
+$('ua-drop').addEventListener('drop', e => { e.preventDefault(); $('ua-drop').classList.remove('over'); uaUpload('d' + S.draft, e.dataTransfer.files, list => { if (list) S.assets = list; renderUa(); }); });
+$('ua-list').addEventListener('change', async e => {
+  const t = e.target.closest('[data-note]'), aid = e.target.closest('[data-aid]')?.dataset.aid;
+  if (!t || !aid) return;
+  try { S.assets = (await api('narasi_asset_note', { owner: 'd' + S.draft, aid, note: t.value.trim() })).assets; } catch (err) { toast(err.message); }
+});
+$('ua-list').addEventListener('click', async e => {
+  const aid = e.target.closest('[data-ua-del]') && e.target.closest('[data-aid]').dataset.aid;
+  if (!aid) return;
+  try { S.assets = (await api('narasi_asset_remove', { owner: 'd' + S.draft, aid })).assets; renderUa(); } catch (err) { toast(err.message); }
+});
 $('build-go').onclick = async () => {
   const title = chosenTitle();
   if (!S.topic || !title) return toast('Lengkapi topik & judul dulu.');
+  if (S.up.length) return toast('Tunggu bahan selesai diunggah dulu.');
   const b = $('build-go');
   busyBtn(b, true, 'Memulai…');
   try {
-    const r = await api('narasi_create', { topic: S.topic, title, settings: { ...S.set, note: $('o-note').value.trim() } });
+    // Keterangan bahan yang belum tersimpan (masih diketik) disimpan dulu
+    for (const t of $('ua-list').querySelectorAll('[data-note]')) {
+      const aid = t.closest('[data-aid]').dataset.aid, a = S.assets.find(x => x.aid === aid);
+      if (a && a.note !== t.value.trim()) await api('narasi_asset_note', { owner: 'd' + S.draft, aid, note: t.value.trim() });
+    }
+    const r = await api('narasi_create', { topic: S.topic, title, draft: S.draft, settings: { ...S.set, note: $('o-note').value.trim() } });
     S.sel = r.id;
+    S.draft = hex16(); S.assets = []; renderUa();
     await load();
     go(4);
   } catch (e) { toast(e.message); }
@@ -438,6 +567,107 @@ const PHASES = [
   [90, 101, 'Merakit video', 'Cut to cut mengikuti narasi + voice over, lalu jadi proyek Clip Studio'],
 ];
 const RUN = ['queued', 'converting', 'downloading', 'analyzing'];
+const progTop = (c, b) => `<div class="prog-top">
+      <div class="prog-th${c.settings.ratio !== '1:1' ? ' v916' : ''}" style="${b.thumb ? `background-image:url('${esc(b.thumb)}')` : ''}">${b.thumb ? '' : ic('film')}</div>
+      <div class="prog-h"><b>${esc(b.title || c.title)}</b><small>${esc(c.topic)}</small>
+        <div class="prog-meta"><span>${DUR[c.settings.dur] || c.settings.dur + ' dtk'}</span><span>${c.settings.ratio === '1:1' ? '1:1 persegi' : '9:16 penuh'}</span>
+          <span>Dimulai ${new Date(b.started * 1000).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+          ${c.builds.length > 1 ? `<span>Versi ${c.builds.length}</span>` : ''}</div></div></div>`;
+
+/* ---------- Cek footage sebelum dirender ---------- */
+// Tiap potongan: sumber (link YouTube di detik itu / Magnific / bahan sendiri) + skor kecocokan AI. User bisa memakai, mengganti
+// (momen lain yang ditemukan AI, link YouTube sendiri, atau bahan sendiri), atau menolak (dicarikan otomatis).
+const tParse = v => { const p = String(v || '').trim().split(':').map(Number); return p.some(isNaN) ? NaN : p.reduce((a, x) => a * 60 + x, 0); };
+function rvHtml(c, b) {
+  const rows = b.review, dec = S.dec;
+  const warn = rows.filter(r => !dec[r.k] && (!r.pick || (r.score ?? 6) < 6)).length, chg = Object.keys(dec).length;
+  return `<div class="rv-h"><div><b>Cek footage dulu sebelum dirender</b>
+      <p>Buka link sumber tiap potongan untuk memastikan footage-nya benar & sesuai kalimatnya. Ganti dengan pilihan lain / link YouTube sendiri / bahan sendiri, atau tolak supaya dicarikan otomatis.</p></div>
+      <span class="cnt">${rows.length} potongan${warn ? ` · <b style="color:#ffc266">${warn} perlu dicek</b>` : ''}</span></div>
+    <div class="rv-list">${rows.map(r => rvRow(c, r)).join('')}</div>
+    <div class="rv-go"><div class="tx">${chg ? `${chg} potongan diubah. ` : ''}Potongan lain dipakai sesuai pilihan AI.</div>
+      <button class="btn primary" type="button" id="rv-go">${ic('film')} Lanjut render video</button></div>`;
+}
+function rvRow(c, r) {
+  const d = S.dec[r.k], p = r.pick, open = S.rvOpen === r.k;
+  const scTag = !p ? '<span class="sc none">Belum ada footage cocok</span>' : p.user ? '' : r.score == null ? '' : `<span class="sc${r.score < 6 ? ' mid' : ''}">AI: cocok ${Math.round(r.score)}/10</span>`;
+  const link = (url, label) => url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} ↗</a>` : esc(label);
+  let th = '', thCls = '', so = '';
+  if (!d || d.act === 'keep') {
+    if (p?.user) { th = uaThumb(c.id, p.aid); thCls = ' contain'; so = `Bahan sendiri: <b>${esc(p.title)}</b>`; }
+    else if (p) { th = r.thumb; so = `${link(p.url, `${p.title}${p.channel ? ' — ' + p.channel : ''}`)}<span class="tag">${/^mg_/.test(p.vid) ? 'Magnific' : 'detik ' + fmtDur(p.start)}</span>`; }
+    else so = 'AI belum menemukan footage yang cocok. Akan dicarikan otomatis, atau ganti sendiri.';
+  } else if (d.act === 'auto') so = 'Ditolak. Potongan ini dicarikan footage lain secara otomatis (footage ini tidak dipakai).';
+  else if (d.act === 'asset') { th = uaThumb(c.id, d.aid); thCls = ' contain'; so = `Diganti bahan sendiri: <b>${esc(d.name)}</b>`; }
+  else { th = d.thumb || ''; so = `Diganti: ${link(d.url, d.title || d.url)}<span class="tag">detik ${fmtDur(d.start ?? d.t ?? 0)}</span>`; }
+  const cls = d?.act === 'auto' ? ' rej' : d && d.act !== 'keep' ? ' chg' : !p || (r.score ?? 6) < 6 ? ' warn' : '';
+  return `<div class="rv${cls}" data-k="${r.k}">
+    <div class="th${thCls}" style="${th ? `background-image:url('${esc(th)}')` : ''}"><em>${r.k + 1}</em>${th ? '' : d?.act === 'auto' ? 'Dicarikan otomatis' : 'Tanpa gambar'}</div>
+    <div><div class="meta"><span>${fmtDur(r.a)}–${fmtDur(r.b)} · ${r.len.toFixed(1).replace('.', ',')} dtk</span>${d && d.act !== 'keep' ? '' : scTag}</div>
+      <q>${esc(r.text)}</q><div class="so">${so}</div>
+      <div class="acts">${p ? `<button type="button" class="btn${!d || d.act === 'keep' ? ' on' : ''}" data-rv="keep">${ic('check')} Pakai ${p.user ? 'bahan ini' : 'footage ini'}</button>` : ''}
+        <button type="button" class="btn${open ? ' on' : ''}" data-rv="open">${ic('refresh')} Ganti</button>
+        ${p && !p.user ? `<button type="button" class="btn rej${d?.act === 'auto' ? ' on' : ''}" data-rv="auto">${ic('ban')} Tolak</button>` : ''}
+        ${d && d.act !== 'keep' ? `<button type="button" class="btn ghost" data-rv="undo">${ic('undo')} Batalkan</button>` : ''}</div></div>
+    ${open ? rvPanel(c, r) : ''}</div>`;
+}
+function rvPanel(c, r) {
+  const d = S.dec[r.k];
+  return `<div class="rv-alt">
+    ${r.alts.length ? `<h5>Momen lain yang ditemukan AI</h5><div class="alts">${r.alts.map((a, i) => `<div class="alt${d?.act === 'alt' && d.vid === a.vid && d.start === a.start ? ' on' : ''}">
+        <div class="th" style="${a.thumb ? `background-image:url('${esc(a.thumb)}')` : ''}"><em>${/^mg_/.test(a.vid) ? 'Magnific' : fmtDur(a.start)}</em></div>
+        <b title="${esc(a.title)}">${esc(a.title)}</b>
+        <span>${esc(a.channel || '')}${a.score ? ` · cocok ${Math.round(a.score)}/10` : ''}</span>
+        <a href="${esc(a.url)}" target="_blank" rel="noopener">Cek di sumbernya ↗</a>
+        <button type="button" class="btn sm" data-rv="alt" data-i="${i}">Pakai ini</button></div>`).join('')}</div>` : ''}
+    <h5>Link YouTube sendiri</h5>
+    <div class="own-url"><input class="input u" data-own-url placeholder="https://www.youtube.com/watch?v=…" value="${d?.act === 'url' ? esc(d.url) : ''}">
+      <input class="input t" data-own-t placeholder="mulai 1:23" value="${d?.act === 'url' ? fmtDur(d.t) : ''}">
+      <button type="button" class="btn sm" data-rv="url">Pakai link</button></div>
+    <h5>Bahan sendiri</h5>
+    <div class="ua-pick">${(c.assets || []).map(a => `<button type="button" class="${d?.act === 'asset' && d.aid === a.aid ? 'on' : ''}" data-rv="asset" data-aid="${a.aid}" title="${esc(a.name)}">
+        <i style="background-image:url('${uaThumb(c.id, a.aid)}')"></i><span>${esc(a.name)}</span></button>`).join('')}
+      <label class="ua-drop"><input type="file" data-rv-up multiple accept="image/jpeg,image/png,image/webp,video/*">${ic('upload')}<span>${S.up.length ? `Mengunggah ${Math.round(S.up[0].pct)}%` : 'Unggah poster / foto / video'}</span></label></div>
+  </div>`;
+}
+$('prog').addEventListener('click', e => {
+  const btn = e.target.closest('[data-rv]'), row = e.target.closest('.rv[data-k]');
+  if (!btn || !row) return;
+  const c = cur(), b = lastBuild(c), k = +row.dataset.k, r = b.review.find(x => x.k === k), act = btn.dataset.rv;
+  if (act === 'open') S.rvOpen = S.rvOpen === k ? -1 : k;
+  else if (act === 'keep' || act === 'undo') delete S.dec[k];
+  else if (act === 'auto') S.dec[k] = { act: 'auto' };
+  else if (act === 'alt') { const a = r.alts[+btn.dataset.i]; S.dec[k] = { act: 'alt', vid: a.vid, start: a.start, title: a.title, url: a.url, thumb: a.thumb }; S.rvOpen = -1; }
+  else if (act === 'asset') { const a = c.assets.find(x => x.aid === btn.dataset.aid); S.dec[k] = { act: 'asset', aid: a.aid, name: a.name }; S.rvOpen = -1; }
+  else if (act === 'url') {
+    const url = row.querySelector('[data-own-url]').value.trim(), t = tParse(row.querySelector('[data-own-t]').value || '0');
+    const m = url.match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/live\/|\/embed\/)([\w-]{11})/);
+    if (!m) return toast('Tempel link video YouTube yang benar.');
+    if (isNaN(t)) return toast('Format waktu mulai salah, contoh 1:23');
+    S.dec[k] = { act: 'url', url, t, start: t, title: url, thumb: `https://i.ytimg.com/vi/${m[1]}/mqdefault.jpg` };
+    S.rvOpen = -1;
+  }
+  paintProg();
+});
+$('prog').addEventListener('change', e => {
+  const inp = e.target.closest('[data-rv-up]');
+  if (!inp) return;
+  const c = cur();
+  uaUpload(c.id, inp.files, list => { if (list) c.assets = list; paintProg(); });
+});
+$('prog').addEventListener('click', async e => {
+  const go = e.target.closest('#rv-go');
+  if (!go) return;
+  if (S.up.length) return toast('Tunggu bahan selesai diunggah dulu.');
+  const b = lastBuild(cur());
+  busyBtn(go, true, 'Memulai render…');
+  try {
+    await api('narasi_review_go', { job: b.job, decisions: S.dec });
+    S.rvJob = ''; S.dec = {};
+    toast('Video sedang dirakit');
+    await load();
+  } catch (err) { toast(err.message); busyBtn(go, false); }
+});
 const cur = () => S.items.find(c => c.id === S.sel);
 // Versi terbaru; kalau versi terbaru gagal / dibatalkan tapi ada versi yang berhasil, tampilkan yang berhasil
 const lastBuild = c => { const b = c?.builds[0]; return b && ['error', 'cancelled'].includes(b.status) ? c.builds.find(x => x.status === 'done') || b : b; };
@@ -449,12 +679,12 @@ function paintProg() {
   const now = Date.now() / 1000 - S.skew, el = Math.max(0, (done || err ? (b.updated || now) : now) - b.started);
   const rem = Math.max(60, estMin(c.settings.dur) * 60 - el);
   const at = done ? PHASES.length : Math.max(0, PHASES.findIndex(([a, z]) => pct >= a && pct < z));
-  $('prog').innerHTML = `<div class="prog-top">
-      <div class="prog-th${c.settings.ratio !== '1:1' ? ' v916' : ''}" style="${b.thumb ? `background-image:url('${esc(b.thumb)}')` : ''}">${b.thumb ? '' : ic('film')}</div>
-      <div class="prog-h"><b>${esc(b.title || c.title)}</b><small>${esc(c.topic)}</small>
-        <div class="prog-meta"><span>${DUR[c.settings.dur] || c.settings.dur + ' dtk'}</span><span>${c.settings.ratio === '1:1' ? '1:1 persegi' : '9:16 penuh'}</span>
-          <span>Dimulai ${new Date(b.started * 1000).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-          ${c.builds.length > 1 ? `<span>Versi ${c.builds.length}</span>` : ''}</div></div></div>
+  if (b.status === 'review' && b.review) {
+    if (S.rvJob !== b.job) { S.rvJob = b.job; S.dec = {}; S.rvOpen = -1; }
+    $('prog').innerHTML = progTop(c, b) + rvHtml(c, b);
+    return;
+  }
+  $('prog').innerHTML = progTop(c, b) + `
     <div class="bigbar${done ? ' done' : ''}${err ? ' err' : ''}"><div class="row"><span class="pct">${err ? (b.status === 'cancelled' ? 'Dibatalkan' : 'Gagal') : pct + '%'}</span>
       <span class="tm">${done ? `Selesai dalam ${fmtMin(el)}` : err ? `Berhenti setelah ${fmtMin(el)}` : b.status === 'queued' ? 'Menunggu giliran…' : `Berjalan ${fmtMin(el)}<br>perkiraan sisa ± ${Math.ceil(rem / 60)} menit`}</span></div>
       <div class="track"><i style="width:${err ? Math.max(4, pct) : pct}%"></i></div></div>
@@ -487,7 +717,8 @@ function paintList() {
   $('hist-count').textContent = S.items.length ? `${S.items.length} video` : '';
   $('list').innerHTML = S.items.length ? S.items.map(c => {
     const b = lastBuild(c) || {}, run = RUN.includes(b.status), done = b.status === 'done', err = ['error', 'cancelled'].includes(b.status);
-    const badge = run ? `<span class="badge run">${b.status === 'queued' ? 'Antri' : 'Proses ' + Math.round(b.progress || 0) + '%'}</span>` : done ? '<span class="badge ok">Siap</span>' : err ? '<span class="badge err">Gagal</span>' : '';
+    const badge = run ? `<span class="badge run">${b.status === 'queued' ? 'Antri' : 'Proses ' + Math.round(b.progress || 0) + '%'}</span>` : done ? '<span class="badge ok">Siap</span>'
+      : b.status === 'review' ? '<span class="badge rev">Cek footage</span>' : err ? '<span class="badge err">Gagal</span>' : '';
     return `<button type="button" class="hc${S.sel === c.id && S.step === 4 ? ' sel' : ''}" data-c="${c.id}"><div class="th" style="${b.thumb ? `background-image:url('${esc(b.thumb)}')` : ''}">${b.thumb ? '' : ic('film')}${badge}
         ${run ? `<span class="mini"><i style="width:${Math.max(3, b.progress || 0)}%"></i></span>` : ''}</div>
       <div class="bd"><b>${esc(b.title || c.title)}</b><small>${DUR[c.settings.dur] || ''} · ${c.settings.ratio === '1:1' ? '1:1' : '9:16'}${c.builds.length > 1 ? ` · ${c.builds.length} versi` : ''}</small></div></button>`;
@@ -507,7 +738,9 @@ async function load() {
       paintSet();
     }
     paintList();
-    if (S.step === 4) paintProg();
+    // Layar Cek footage tidak digambar ulang tiap polling (isian link / panel yang terbuka tetap)
+    const lb = lastBuild(cur());
+    if (S.step === 4 && !(lb?.status === 'review' && S.rvJob === lb.job)) paintProg();
   } catch (e) { $('list').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   const busy = S.items.some(c => c.builds.some(b => RUN.includes(b.status) || (b.status === 'done' && !b.project_id)));
   S.timer = setTimeout(load, busy ? 2500 : 15000);

@@ -17,7 +17,8 @@ const NAR_MIN_SCORE = 5;                // skor kecocokan minimal (1–10) supay
 
 function nar_defaults(): array
 {
-    return ['dur' => 150, 'ratio' => '1:1', 'lang' => 'id', 'voice' => 'auto', 'fit' => 'crop', 'music' => '', 'music_vol' => 15, 'sfx' => true, 'note' => ''];
+    return ['dur' => 150, 'ratio' => '1:1', 'lang' => 'id', 'voice' => 'auto', 'fit' => 'crop', 'music' => '', 'music_vol' => 15, 'sfx' => true, 'note' => '',
+        'review' => true];
 }
 
 function nar_settings_clean($in, array $cur = []): array
@@ -36,7 +37,105 @@ function nar_settings_clean($in, array $cur = []): array
         'music_vol' => max(0, min(100, (int) $v('music_vol'))),
         'sfx' => !empty($v('sfx')),
         'note' => mb_substr(trim((string) $v('note')), 0, 300),
+        'review' => !empty($v('review')),   // berhenti sebelum render supaya user bisa mengecek / mengganti footage tiap potongan
     ];
+}
+
+/* ---------- Bahan dari user (poster, foto, video sendiri) ---------- */
+// Disimpan per pemilik: <cid> (video narasi yang sudah ada) atau d<draft> (diunggah di langkah Pengaturan sebelum video dibuat;
+// dipindah ke <cid> saat video dibuat). assets.json: [{aid, kind: image|video, ext, name, note, w, h, dur}], thumbnail <aid>.jpg.
+const NAR_ASSET_IMG = ['jpg', 'jpeg', 'png', 'webp'];
+const NAR_ASSET_VID = ['mp4', 'mov', 'm4v', 'webm', 'mkv'];
+const NAR_ASSET_MAX = 12;
+
+function nar_asset_owner_ok(string $o): bool
+{
+    return (bool) preg_match('/^d?[a-f0-9]{16}$/', $o);
+}
+
+function nar_asset_dir(string $owner): string
+{
+    return STORAGE_DIR . "/narasi_assets/$owner";
+}
+
+function nar_assets(string $owner): array
+{
+    $d = json_decode((string) @file_get_contents(nar_asset_dir($owner) . '/assets.json'), true);
+    return is_array($d) ? array_values(array_filter($d, fn($a) => is_file(nar_asset_file($owner, $a)))) : [];
+}
+
+function nar_assets_write(string $owner, array $list): void
+{
+    $dir = nar_asset_dir($owner);
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0777, true);
+        @chmod($dir, 0777);
+    }
+    file_put_contents("$dir/assets.json", json_encode(array_values($list), JSON_UNESCAPED_UNICODE));
+    @chmod("$dir/assets.json", 0666);
+}
+
+function nar_asset_file(string $owner, array $a): string
+{
+    return nar_asset_dir($owner) . "/{$a['aid']}.{$a['ext']}";
+}
+
+/** File unggahan → bahan (cek format, ukuran, buat thumbnail). */
+function nar_asset_add(string $owner, string $tmp, string $name): array
+{
+    $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+    $kind = in_array($ext, NAR_ASSET_IMG, true) ? 'image' : (in_array($ext, NAR_ASSET_VID, true) ? 'video' : '');
+    if ($kind === '') {
+        throw new RuntimeException('Format tidak didukung. Pakai gambar (JPG, PNG, WEBP) atau video (MP4, MOV, WEBM).');
+    }
+    if (count(nar_assets($owner)) >= NAR_ASSET_MAX) {
+        throw new RuntimeException('Maksimal ' . NAR_ASSET_MAX . ' bahan per video.');
+    }
+    $info = cprobe($tmp);
+    if (empty($info['width']) || empty($info['height'])) {
+        throw new RuntimeException('File tidak bisa dibaca sebagai gambar / video.');
+    }
+    $aid = bin2hex(random_bytes(6));
+    $dir = nar_asset_dir($owner);
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0777, true);
+        @chmod($dir, 0777);
+    }
+    $a = ['aid' => $aid, 'kind' => $kind, 'ext' => $ext === 'jpeg' ? 'jpg' : $ext, 'name' => mb_substr(basename($name), 0, 100), 'note' => '',
+        'w' => (int) $info['width'], 'h' => (int) $info['height'], 'dur' => $kind === 'video' ? round((float) $info['duration'], 2) : 0];
+    rename($tmp, nar_asset_file($owner, $a));
+    @chmod(nar_asset_file($owner, $a), 0666);
+    exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . ($kind === 'video' ? ' -ss ' . sprintf('%.2f', $a['dur'] / 2) : '')
+        . ' -i ' . escapeshellarg(nar_asset_file($owner, $a)) . ' -frames:v 1 -vf ' . escapeshellarg('scale=640:640:force_original_aspect_ratio=decrease')
+        . ' -q:v 4 ' . escapeshellarg("$dir/$aid.jpg"));
+    @chmod("$dir/$aid.jpg", 0666);
+    $list = nar_assets($owner);
+    $list[] = $a;
+    nar_assets_write($owner, $list);
+    return $a;
+}
+
+/** Bahan draft (langkah Pengaturan) → milik video narasi. */
+function nar_assets_claim(string $draft, string $cid): void
+{
+    $src = nar_asset_dir("d$draft");
+    if (!preg_match('/^[a-f0-9]{16}$/', $draft) || !is_dir($src)) {
+        return;
+    }
+    $dst = nar_asset_dir($cid);
+    if (!is_dir($dst)) {
+        @mkdir(dirname($dst), 0777, true);
+        rename($src, $dst);
+        return;
+    }
+    $list = nar_assets($cid);
+    foreach (nar_assets("d$draft") as $a) {
+        @rename(nar_asset_file("d$draft", $a), nar_asset_file($cid, $a));
+        @rename("$src/{$a['aid']}.jpg", "$dst/{$a['aid']}.jpg");
+        $list[] = $a;
+    }
+    nar_assets_write($cid, $list);
+    rrmdir($src);
 }
 
 /* ---------- Ide topik & judul (cepat, langsung dari halaman) ---------- */
@@ -278,8 +377,19 @@ function nar_titles(string $topic, string $lang, ?array $research = null): array
 
 /* ---------- Naskah ---------- */
 
-function nar_script(array $c, array $set, callable $stage, string $cancelFlag, array $research = []): array
+function nar_script(array $c, array $set, callable $stage, string $cancelFlag, array $research = [], array $assets = []): array
 {
+    // Bahan dari user (poster / foto / video): wajib dinarasikan & ditampilkan. Isinya dari keterangan user + yang terlihat di gambar.
+    $ua = '';
+    $uaParts = [];
+    foreach ($assets as $i => $a) {
+        $ua .= 'U' . ($i + 1) . ' (' . ($a['kind'] === 'video' ? 'video' : 'gambar / poster') . ', file "' . $a['name'] . '")'
+            . ($a['note'] !== '' ? ': keterangan dari user: "' . $a['note'] . '"' : ': tanpa keterangan, pakai hanya yang jelas terlihat di gambarnya') . "\n";
+        if (is_file($a['thumb'] ?? '')) {
+            $uaParts[] = ['text' => 'Gambar U' . ($i + 1) . ':'];
+            $uaParts[] = ['inlineData' => ['mimeType' => 'image/jpeg', 'data' => base64_encode((string) file_get_contents($a['thumb']))]];
+        }
+    }
     require_once __DIR__ . '/gemini.php';
     $words = (int) round($set['dur'] * ART_WPS);
     $lang = $set['lang'] === 'en' ? 'English' : 'Bahasa Indonesia santai ala kreator konten (pakai "kamu")';
@@ -289,6 +399,11 @@ function nar_script(array $c, array $set, callable $stage, string $cancelFlag, a
         . "Topik: \"{$c['topic']}\"\nJudul / hook yang dipilih user (pakai sebagai arah utama & kalimat pembuka): \"{$c['title']}\"\n"
         . ($research ? "\n" . nar_facts_text($research) . "\n\n" : '')
         . ($set['note'] !== '' ? "Arahan tambahan dari user: {$set['note']}\n" : '')
+        . ($ua !== '' ? "\nBAHAN DARI USER (wajib dipakai, gambarnya terlampir di bawah):\n$ua"
+            . "- Setiap bahan U WAJIB tampil di tepat satu scene: isi asset = \"U1\" dst. (scene lain asset = \"\"). Kalimat scene itu membahas isi bahannya "
+            . "(mis. poster acara → nama acara, tanggal, tempat yang tertulis di poster / keterangan user), disisipkan di bagian cerita yang paling nyambung. "
+            . "Isi bahan user boleh dipakai sebagai fakta (facts = []), tapi JANGAN menambah detail yang tidak tertulis di keterangan / tidak terlihat jelas di gambar. "
+            . "Scene bahan user: callout kosong.\n" : '')
         . ($prev ? 'Versi yang sudah pernah dibuat (versi baru harus terasa berbeda): ' . implode('; ', $prev) . "\n" : '')
         . "\nAturan naskah:\n"
         . "- Scene pertama = hook 1 kalimat pendek (maks. 14 kata) sesuai judul yang dipilih.\n"
@@ -324,12 +439,13 @@ function nar_script(array $c, array $set, callable $stage, string $cancelFlag, a
         'tone' => ['type' => 'STRING', 'enum' => array_values(array_diff(array_keys(TTS_STYLES), ['auto', 'whispers']))],
         'scenes' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT', 'properties' => [
             'text' => ['type' => 'STRING'], 'visual' => ['type' => 'STRING'], 'query' => ['type' => 'STRING'], 'query2' => ['type' => 'STRING'],
-            'callout' => ['type' => 'STRING'], 'facts' => ['type' => 'ARRAY', 'items' => ['type' => 'INTEGER']],
-        ], 'required' => ['text', 'visual', 'query', 'query2', 'callout', 'facts']]],
+            'callout' => ['type' => 'STRING'], 'facts' => ['type' => 'ARRAY', 'items' => ['type' => 'INTEGER']], 'asset' => ['type' => 'STRING'],
+        ], 'required' => ['text', 'visual', 'query', 'query2', 'callout', 'facts', 'asset']]],
     ], 'required' => ['title', 'headline', 'caption', 'hashtags', 'search', 'tone', 'scenes']];
     $stage('Menulis naskah narasi…', 4);
-    [$s] = gemini_generate([['text' => $prompt]], $schema, $cancelFlag, fn($x) => $stage('Naskah: ' . $x, 4));
+    [$s] = gemini_generate([['text' => $prompt], ...$uaParts], $schema, $cancelFlag, fn($x) => $stage('Naskah: ' . $x, 4));
     $scenes = [];
+    $usedU = [];
     foreach ($s['scenes'] ?? [] as $k => $sc) {
         $text = trim(preg_replace('/\s+/u', ' ', (string) ($sc['text'] ?? '')));
         if ($text === '') {
@@ -339,7 +455,14 @@ function nar_script(array $c, array $set, callable $stage, string $cancelFlag, a
         $scenes[] = ['text' => $text, 'visual' => mb_substr(trim((string) ($sc['visual'] ?? '')), 0, 200),
             'query' => $q !== '' ? $q : mb_substr($c['topic'], 0, 80), 'query2' => trim(mb_substr((string) ($sc['query2'] ?? ''), 0, 90)),
             'callout' => $k > 0 ? mb_substr(trim((string) ($sc['callout'] ?? '')), 0, 30) : '',
-            'facts' => array_values(array_filter(array_map('intval', (array) ($sc['facts'] ?? [])), fn($n) => $n >= 1 && $n <= count($research['facts'] ?? [])))];
+            'facts' => array_values(array_filter(array_map('intval', (array) ($sc['facts'] ?? [])), fn($n) => $n >= 1 && $n <= count($research['facts'] ?? []))),
+            'asset' => ''];
+        // Bahan user: "U2" → aid (sekali per bahan)
+        if (preg_match('/^U(\d+)$/i', trim((string) ($sc['asset'] ?? '')), $m) && isset($assets[$m[1] - 1]) && !isset($usedU[$m[1]])) {
+            $usedU[$m[1]] = true;
+            $scenes[count($scenes) - 1]['asset'] = $assets[$m[1] - 1]['aid'];
+            $scenes[count($scenes) - 1]['callout'] = '';
+        }
     }
     if ($research) {
         $stage('Mengecek fakta naskah…', 8);
@@ -387,8 +510,8 @@ function nar_factcheck(array $scenes, array $research, string $lang): array
     }
     foreach ((array) $r['checks'] as $x) {
         $k = (int) ($x['s'] ?? 0) - 1;
-        if (!isset($scenes[$k])) {
-            continue;
+        if (!isset($scenes[$k]) || !empty($scenes[$k]['asset'])) {
+            continue;   // kalimat bahan user: isinya dari user sendiri (tidak ada di riset Google)
         }
         $t = trim(preg_replace('/\s+/u', ' ', (string) ($x['text'] ?? '')));
         if (($x['action'] ?? '') === 'drop' || ($x['action'] ?? '') === 'fix' && $t === '') {
@@ -890,6 +1013,231 @@ function nar_verify_batch(array $items, string $topic): array
 /* ---------- Rakit ---------- */
 
 /** Job narasi_build: satu video narasi → room + proyek editor. */
+/* ---------- Bahan user di video & cek footage sebelum dirender ---------- */
+
+/** Bahan user sebagai "kandidat footage" (id ua_<aid>). */
+function nar_asset_cand(string $cid, array $a): array
+{
+    return ['id' => 'ua_' . $a['aid'], 'title' => $a['name'], 'dur' => $a['kind'] === 'video' ? (float) $a['dur'] : 9999.0, 'channel' => 'Bahan sendiri',
+        'file' => nar_asset_file($cid, $a), 'kind' => $a['kind'], 'w' => $a['w'], 'h' => $a['h'], 'aid' => $a['aid'], 'url' => ''];
+}
+
+/**
+ * Render bahan user ke kanvas W×H: gambar / video tampil UTUH (tidak terpotong), diperkecil proporsional dengan sedikit ruang di tepi,
+ * di atas latar blur dari bahan itu sendiri. Bahan yang bentuknya sudah sama dengan kanvas → penuh layar.
+ */
+function nar_render_asset(array $cand, float $start, int $frames, int $fps, int $W, int $H, string $out, string $cancelFlag): void
+{
+    $len = $frames / $fps;
+    $same = abs(($cand['w'] / max(1, $cand['h'])) / ($W / $H) - 1) < 0.03;
+    [$fw, $fh] = $same ? [$W, $H] : [(int) (round($W * 0.9 / 2) * 2), (int) (round($H * 0.88 / 2) * 2)];
+    if ($cand['kind'] === 'image') {
+        $in = '-loop 1 -framerate ' . $fps . ' -t ' . sprintf('%.3f', $len + 1) . ' -i ' . escapeshellarg($cand['file']);
+    } else {
+        $start = max(0, min($start, $cand['dur'] - $len));
+        $in = '-ss ' . sprintf('%.3f', $start) . ' -i ' . escapeshellarg($cand['file']);
+    }
+    $fg = "scale=$fw:$fh:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1";
+    $vf = $same ? "[0:v]fps=$fps,$fg,pad=$W:$H:(ow-iw)/2:(oh-ih)/2,setsar=1[c]"
+        : "[0:v]fps=$fps,split[a][b];[a]scale=$W:$H:force_original_aspect_ratio=increase,crop=$W:$H,boxblur=40:3,eq=brightness=-0.22:saturation=0.85[bg];"
+            . "[b]$fg"."[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[c]";
+    [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error ' . $in
+        . ' -filter_complex ' . escapeshellarg("$vf;[c]format=yuv420p,tpad=stop_mode=clone:stop_duration=60,trim=end_frame={$frames}[v]")
+        . " -map '[v]' -an -frames:v $frames -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps " . escapeshellarg($out), fn() => null, $cancelFlag, 300);
+    if ($code !== 0 || !is_file($out)) {
+        throw new RuntimeException('Gagal menyiapkan bahan "' . $cand['title'] . '": ' . error_from($tail));
+    }
+}
+
+function nar_work_dir(string $id): string
+{
+    return STORAGE_DIR . "/narasi_work/$id";
+}
+
+/** Link sumber potongan (YouTube di detik itu / halaman Magnific). */
+function nar_src_link(array $cand, float $start): string
+{
+    if (($cand['url'] ?? '') !== '') {
+        return $cand['url'];
+    }
+    return str_starts_with($cand['id'], 'ua_') ? '' : "https://www.youtube.com/watch?v={$cand['id']}&t=" . (int) floor($start) . 's';
+}
+
+function nar_src_thumb(array $cand): string
+{
+    return $cand['thumb'] ?? (preg_match('/^[\w-]{11}$/', $cand['id']) ? "https://i.ytimg.com/vi/{$cand['id']}/mqdefault.jpg" : '');
+}
+
+/** Data untuk layar "Cek footage": tiap potongan + pilihan saat ini + alternatif (momen lain yang ditemukan AI). */
+function nar_review_payload(array $st, string $cid, string $id, string $tmpDir): array
+{
+    $pub = campaign_pub_dir($cid);
+    $out = [];
+    foreach ($st['slots'] as $k => $sl) {
+        $m = $st['pick'][$k] ?? null;
+        $has = $m && array_key_exists($k, $st['score']) && (str_starts_with($m['vid'], 'ua_') || is_file("$tmpDir/seg$k.mp4"));
+        $sc = $has ? ($st['score'][$k] ?? null) : null;
+        $thumb = '';
+        if ($has && is_file("$tmpDir/seg$k.jpg")) {
+            copy("$tmpDir/seg$k.jpg", "$pub/rv_{$id}_$k.jpg");
+            @chmod("$pub/rv_{$id}_$k.jpg", 0666);
+            $thumb = "previews/campaign/$cid/rv_{$id}_$k.jpg?" . time();
+        }
+        $alts = [];
+        $seen = [$has ? $m['vid'] . '@' . round($m['start']) : ''];
+        $cand = array_filter($st['moments'], fn($x) => $x['score'] >= NAR_MIN_SCORE && abs($x['scene'] - $sl['scene']) <= 1);
+        usort($cand, fn($x, $y) => (($y['scene'] === $sl['scene']) * 3 + $y['score']) <=> (($x['scene'] === $sl['scene']) * 3 + $x['score']));
+        foreach ($cand as $x) {
+            $key = $x['vid'] . '@' . round($x['start']);
+            if (in_array($key, $seen, true) || !isset($st['cands'][$x['vid']])) {
+                continue;
+            }
+            $seen[] = $key;
+            $cv = $st['cands'][$x['vid']];
+            $alts[] = ['vid' => $x['vid'], 'start' => round($x['start'], 2), 'score' => $x['score'], 'title' => $cv['title'], 'channel' => $cv['channel'] ?? '',
+                'url' => nar_src_link($cv, $x['start']), 'thumb' => nar_src_thumb($cv)];
+            if (count($alts) >= 6) {
+                break;
+            }
+        }
+        $cv = $has ? $st['cands'][$m['vid']] : null;
+        $out[] = ['k' => $k, 'scene' => $sl['scene'], 'text' => $st['scenes'][$sl['scene']]['text'], 'a' => round($sl['a'], 2), 'b' => round($sl['b'], 2),
+            'len' => round($st['slen'][$k], 2), 'asset' => $sl['asset'] ?? '',
+            'pick' => $has ? ['vid' => $m['vid'], 'start' => round($m['start'], 2), 'title' => $cv['title'], 'channel' => $cv['channel'] ?? '',
+                'url' => nar_src_link($cv, $m['start']), 'user' => str_starts_with($m['vid'], 'ua_'), 'aid' => $cv['aid'] ?? ''] : null,
+            'score' => $sc, 'thumb' => $thumb, 'alts' => $alts];
+    }
+    return $out;
+}
+
+/** Simpan hasil tahap 1 (voice over, potongan, data) lalu tunggu dicek user. */
+function nar_review_save(string $id, string $cid, string $tmpDir, array $st): void
+{
+    foreach (glob(STORAGE_DIR . '/narasi_work/*', GLOB_ONLYDIR) ?: [] as $old) {
+        if (filemtime($old) < time() - 7 * 86400) {
+            rrmdir($old);   // tidak pernah dilanjutkan seminggu
+        }
+    }
+    $dir = nar_work_dir($id);
+    rrmdir($dir);
+    @mkdir($dir, 0777, true);
+    @chmod($dir, 0777);
+    foreach (['vo.wav', ...array_map('basename', glob("$tmpDir/seg*.{mp4,jpg}", GLOB_BRACE) ?: [])] as $f) {
+        if (is_file("$tmpDir/$f")) {
+            copy("$tmpDir/$f", "$dir/$f");
+        }
+    }
+    $review = nar_review_payload($st, $cid, $id, $tmpDir);
+    file_put_contents("$dir/state.json", json_encode($st, JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR));
+    file_put_contents("$dir/review.json", json_encode($review, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+    @chmod("$dir/state.json", 0666);
+    @chmod("$dir/review.json", 0666);
+    update_job($id, ['status' => 'review', 'stage' => 'Menunggu kamu mengecek footage', 'progress' => 90]);
+}
+
+function nar_review_get(string $id): ?array
+{
+    $r = json_decode((string) @file_get_contents(nar_work_dir($id) . '/review.json'), true);
+    return is_array($r) ? $r : null;
+}
+
+/** Tahap 2: ambil lagi hasil tahap 1 ke folder kerja. */
+function nar_review_restore(string $id, string $tmpDir): array
+{
+    $dir = nar_work_dir($id);
+    $st = json_decode((string) @file_get_contents("$dir/state.json"), true);
+    if (!is_array($st) || !is_file("$dir/vo.wav")) {
+        throw new RuntimeException('Data hasil cek footage sudah tidak ada (lebih dari seminggu). Buat versi baru.');
+    }
+    foreach (glob("$dir/*.{mp4,jpg,wav}", GLOB_BRACE) ?: [] as $f) {
+        copy($f, "$tmpDir/" . basename($f));
+    }
+    // json_decode: kunci angka tetap, tapi pastikan tipe array
+    foreach (['pick', 'score', 'tried', 'slen'] as $k) {
+        $st[$k] = (array) ($st[$k] ?? []);
+    }
+    return $st;
+}
+
+/**
+ * Pilihan user di layar Cek footage → diterapkan sebelum merakit. Per potongan k:
+ *   keep (default) · auto (tolak: dicarikan otomatis, potongan ini tidak dipakai di mana pun) · alt {vid, start} (momen lain dari daftar)
+ *   · url {url, t} (link YouTube sendiri + detik) · asset {aid} (bahan sendiri).
+ * Mengembalikan bagian video yang ditolak [vid => [[a, b], …]].
+ */
+function nar_apply_decisions(array $dec, array &$st, string $tmpDir, string $cancelFlag, callable $stage, array $c): array
+{
+    $banned = [];
+    $want = [];
+    foreach ($dec as $k => $d) {
+        $k = (int) $k;
+        if (!isset($st['slots'][$k]) || !is_array($d)) {
+            continue;
+        }
+        $cur = $st['pick'][$k] ?? null;
+        $len = (float) $st['slen'][$k];
+        switch ($d['act'] ?? 'keep') {
+            case 'auto':
+                if ($cur && !str_starts_with($cur['vid'], 'ua_')) {
+                    $banned[$cur['vid']][] = [(float) $cur['start'], (float) $cur['start'] + $len];
+                    $st['tried'][$k][] = $cur['vid'] . '@' . $cur['start'];
+                }
+                unset($st['pick'][$k], $st['score'][$k]);
+                @unlink("$tmpDir/seg$k.mp4");
+                break;
+            case 'alt':
+                $vid = (string) ($d['vid'] ?? '');
+                if (isset($st['cands'][$vid]) && !str_starts_with($vid, 'ua_')) {
+                    $want[$k] = [$vid, max(0, (float) ($d['start'] ?? 0))];
+                }
+                break;
+            case 'url':
+                if (!preg_match('~(?:youtu\.be/|[?&]v=|/shorts/|/live/|/embed/)([\w-]{11})~', (string) ($d['url'] ?? ''), $m)) {
+                    break;
+                }
+                $vid = $m[1];
+                if (!isset($st['cands'][$vid])) {
+                    [$code, $tail] = run(ytdlp_cmd() . ' -J --no-playlist --no-warnings --socket-timeout 20 -- ' . escapeshellarg("https://www.youtube.com/watch?v=$vid"),
+                        fn() => null, $cancelFlag, 90);
+                    $j = json_decode(implode("\n", $tail), true);
+                    if ($code !== 0 || !is_array($j) || empty($j['duration'])) {
+                        break;   // tidak bisa dibaca: potongan ini dicarikan otomatis
+                    }
+                    $st['cands'][$vid] = ['id' => $vid, 'title' => mb_substr((string) ($j['title'] ?? ''), 0, 120), 'dur' => (float) $j['duration'],
+                        'channel' => mb_substr((string) ($j['channel'] ?? $j['uploader'] ?? ''), 0, 80)];
+                }
+                $want[$k] = [$vid, max(0, min((float) ($d['t'] ?? 0), $st['cands'][$vid]['dur'] - 1))];
+                break;
+            case 'asset':
+                $a = current(array_filter(nar_assets($c['id']), fn($x) => $x['aid'] === ($d['aid'] ?? ''))) ?: null;
+                if ($a) {
+                    $st['cands']['ua_' . $a['aid']] = nar_asset_cand($c['id'], $a);
+                    $st['pick'][$k] = ['scene' => $st['slots'][$k]['scene'], 'vid' => 'ua_' . $a['aid'], 'start' => 0, 'score' => 10, 'clean' => true];
+                    $st['score'][$k] = 10;
+                }
+                break;
+        }
+    }
+    if ($want) {
+        $cmds = [];
+        foreach ($want as $k => [$vid, $a]) {
+            @unlink("$tmpDir/seg$k.mp4");
+            $cmds[$k] = nar_download_cmd($vid, $a, (float) $st['slen'][$k], (float) $st['cands'][$vid]['dur'], "$tmpDir/seg$k.mp4");
+        }
+        nar_parallel($cmds, 4, $cancelFlag, fn($d, $n) => $stage("Mengunduh footage pilihanmu $d/$n…", 90));
+        foreach ($want as $k => [$vid, $a]) {
+            if (nar_download_done("$tmpDir/seg$k.mp4")) {
+                // Dipilih sendiri oleh user = dianggap cocok (tidak dicek AI lagi)
+                $st['pick'][$k] = ['scene' => $st['slots'][$k]['scene'], 'vid' => $vid, 'start' => $a, 'score' => 10, 'clean' => true];
+                $st['score'][$k] = 10;
+            } else {
+                unset($st['pick'][$k], $st['score'][$k]);
+            }
+        }
+    }
+    return $banned;
+}
+
 function run_narasi_build(string $id, array $job, string $tmpDir, string $cancelFlag): void
 {
     require_once __DIR__ . '/gemini.php';
@@ -906,6 +1254,12 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         }
     };
 
+    // Tahap 2 (setelah user mengecek footage): lanjut merakit dari hasil tahap 1 yang disimpan
+    if (($job['phase'] ?? '') === 'render') {
+        nar_build_render($id, $job, $tmpDir, $cancelFlag, nar_review_restore($id, $tmpDir));
+        return;
+    }
+
     // 1. Riset fakta (Google Search) → naskah hanya dari fakta itu → cek fakta
     $stage('Riset fakta di Google…', 2);
     $research = nar_research($c['topic'], $set['lang']);
@@ -913,7 +1267,9 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         throw new RuntimeException(nar_research_error($research));
     }
     $check();
-    $sc = nar_script($c, $set, $stage, $cancelFlag, $research);
+    // Bahan dari user (poster / foto / video): ikut dinarasikan & tampil di video
+    $assets = array_map(fn($a) => $a + ['thumb' => nar_asset_dir($cid) . "/{$a['aid']}.jpg"], nar_assets($cid));
+    $sc = nar_script($c, $set, $stage, $cancelFlag, $research, $assets);
     $scenes = $sc['scenes'];
 
     // 2. Voice over & waktu tiap adegan
@@ -968,7 +1324,11 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         [$a, $b] = $times[$k];
         $len = $b - $a;
         $last = $slots ? count($slots) - 1 : -1;
-        if ($last >= 0 && $len < 2.2 && $slots[$last]['b'] - $slots[$last]['a'] + $len < 5.5) {
+        if ($s['asset'] !== '') {
+            $slots[] = ['scene' => $k, 'a' => $a, 'b' => $b, 'asset' => $s['asset']];   // bahan user: satu potongan utuh selama kalimatnya
+            continue;
+        }
+        if ($last >= 0 && $len < 2.2 && empty($slots[$last]['asset']) && $slots[$last]['b'] - $slots[$last]['a'] + $len < 5.5) {
             $slots[$last]['b'] = $b;   // kalimat pendek: shot sebelumnya berlanjut
             continue;
         }
@@ -1085,10 +1445,19 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
             }
         }
     }
-    if (!$moments) {
+    if (!$moments && count(array_filter($slots, fn($x) => !empty($x['asset']))) < count($slots)) {
         throw new RuntimeException('AI tidak menemukan potongan footage yang cocok. Coba judul / topik lain.');
     }
     $pick = nar_pick($moments, $slots);
+    // Potongan bahan user: tidak dicari / diunduh / dicek AI
+    $userSlots = [];
+    foreach ($slots as $k => $sl) {
+        if (!empty($sl['asset']) && ($a = current(array_filter($assets, fn($x) => $x['aid'] === $sl['asset'])))) {
+            $cands['ua_' . $a['aid']] = nar_asset_cand($cid, $a);
+            $pick[$k] = ['scene' => $sl['scene'], 'vid' => 'ua_' . $a['aid'], 'start' => 0, 'score' => 10, 'clean' => true];
+            $userSlots[$k] = true;
+        }
+    }
 
     // 5. Unduh potongan terpilih & render tiap slot ke kanvas 9:16 (cut to cut mengikuti kalimat)
     [$W, $H] = $set['ratio'] === '1:1' ? [1080, 1080] : [1080, 1920];
@@ -1136,7 +1505,10 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         }
         return $got;
     };
-    $score = $fetch($pick, 'seg', 60, 78);   // slot => skor (null = tidak bisa dicek); slot tanpa entri = gagal unduh
+    $score = $fetch(array_diff_key($pick, $userSlots), 'seg', 60, 78);   // slot => skor (null = tidak bisa dicek); slot tanpa entri = gagal unduh
+    foreach ($userSlots as $k => $_) {
+        $score[$k] = 10;
+    }
     $tried = [];
     foreach ($pick as $k => $m) {
         $tried[$k][] = $m['vid'] . '@' . $m['start'];
@@ -1191,6 +1563,39 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         }
     }
 
+    $st = compact('set', 'sc', 'scenes', 'research', 'voice', 'script', 'total', 'times', 'slots', 'slen', 'moments', 'cands', 'pick', 'score',
+        'tried', 'W', 'H', 'fps');
+    if ($set['review']) {
+        // Berhenti dulu: user mengecek sumber tiap potongan (link + detik), bisa mengganti / menolak / memakai bahan sendiri
+        nar_review_save($id, $cid, $tmpDir, $st);
+        return;
+    }
+    nar_build_render($id, $job, $tmpDir, $cancelFlag, $st);
+}
+
+/** Tahap 2: rakit potongan (setelah dicek user kalau mode cek footage aktif), gabung dengan voice over, jadikan room + proyek. */
+function nar_build_render(string $id, array $job, string $tmpDir, string $cancelFlag, array $st): void
+{
+    require_once __DIR__ . '/gemini.php';
+    $cid = $job['campaign_id'];
+    $c = read_campaign($cid);
+    if (!$c) {
+        throw new RuntimeException('Data video narasi tidak ditemukan.');
+    }
+    $stage = fn(string $s, int $p) => update_job($id, ['status' => 'converting', 'stage' => $s, 'progress' => $p]);
+    $check = function () use ($cancelFlag) {
+        if (file_exists($cancelFlag)) {
+            throw new Cancelled();
+        }
+    };
+    extract($st);
+    $vo = "$tmpDir/vo.wav";
+    $parts = [];
+    $sources = [];
+    $lastOk = null;
+    $banned = nar_apply_decisions($job['decisions'] ?? [], $st, $tmpDir, $cancelFlag, $stage, $c);
+    extract($st);   // pick / score / tried / cands sudah diperbarui sesuai pilihan user
+
     // 5c. Rakit tiap slot: footage yang lolos; yang tetap di bawah standar (mis. layar teks) diganti momen bagus lain yang belum terpakai,
     //     baru kalau habis menyambung potongan sebelumnya (sebentar saja)
     $usedR = [];   // [vid => [[a, b], …]] bagian video yang sudah dipakai / direncanakan untuk slot yang lolos
@@ -1209,15 +1614,26 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         $len = $frames / $fps;
         $seg = "$tmpDir/seg$k.mp4";
         $m = $pick[$k] ?? null;
+        if ($m && str_starts_with($m['vid'], 'ua_')) {
+            // Bahan user: tampil utuh & proporsional (tidak terpotong) di atas latar blur dari gambarnya sendiri
+            $out = sprintf('%s/s%02d.mp4', $tmpDir, $k);
+            nar_render_asset($cands[$m['vid']], (float) $m['start'], $frames, $fps, $W, $H, $out, $cancelFlag);
+            $parts[] = $out;
+            $sources[] = ['scene' => $sl['scene'], 'text' => $scenes[$sl['scene']]['text'], 'vid' => $m['vid'], 'title' => $cands[$m['vid']]['title'],
+                'url' => '', 'channel' => 'Bahan sendiri', 'start' => round((float) $m['start'], 2), 'len' => round($len, 2), 'score' => null,
+                'fallback' => false, 'user' => true];
+            [$lastOk, $contRun] = [null, 0.0];
+            continue;
+        }
         $ok = $m && array_key_exists($k, $score) && is_file($seg) && (($score[$k] ?? 6) >= 5 || !$lastOk);
         if (!$ok) {
             // Momen bagus lain yang belum terpakai (adegan mana saja, diutamakan adegan ini & tetangganya), dicek dulu frame-nya.
             // Lebih baik daripada terus menyambung video sebelumnya (dulu: satu video bisa jalan 40+ detik termasuk intro / logo / wawancara).
-            $pool = array_filter($moments, function ($x) use ($usedR, $tried, $k, $len) {
+            $pool = array_filter($moments, function ($x) use ($usedR, $tried, $k, $len, $banned) {
                 if ($x['score'] < NAR_MIN_SCORE || !$x['clean'] && $x['score'] < 8 || in_array($x['vid'] . '@' . $x['start'], $tried[$k] ?? [], true)) {
                     return false;
                 }
-                foreach ($usedR[$x['vid']] ?? [] as [$a, $b]) {
+                foreach ([...($usedR[$x['vid']] ?? []), ...($banned[$x['vid']] ?? [])] as [$a, $b]) {
                     if ($x['start'] < $b + 0.3 && $x['start'] + $len > $a - 0.3) {
                         return false;
                     }
@@ -1388,4 +1804,9 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         return $c;
     });
     update_job($id, ['status' => 'done', 'stage' => 'Selesai', 'progress' => 100, 'analysis_id' => $aid, 'duration' => $dur, 'clips' => 1]);
+    // Data tahap cek footage tidak dibutuhkan lagi
+    rrmdir(nar_work_dir($id));
+    foreach (glob(CAMPAIGN_PUB . "/$cid/rv_{$id}_*.jpg") ?: [] as $f) {
+        @unlink($f);
+    }
 }
