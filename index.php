@@ -207,6 +207,39 @@ ensure_dirs();
   .ts-row .msg { grid-column: 2 / -1; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -2px; }
   .ts-row.bad .msg { color: var(--err); }
   .ts-acts { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+  .ts-tabs { display: flex; margin-bottom: 12px; }
+  .ts-tabs button { flex: 1; padding: 6px 12px; }
+  /* Cari dari file clip: posisi clip client dicari di video lewat suaranya */
+  .cm { display: grid; gap: 8px; margin-bottom: 12px; }
+  .cm-drop { display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px dashed var(--border-2, var(--border)); border-radius: 12px;
+    background: var(--surface-2); cursor: pointer; transition: border-color .15s, background .15s; }
+  .cm-drop:hover, .cm-drop.over { border-color: rgba(61, 139, 255, .6); background: rgba(30, 112, 240, .08); }
+  .cm-drop input { display: none; }
+  .cm-drop > .i { width: 22px; height: 22px; flex: none; color: var(--accent-fg, #3d8bff); }
+  .cm-drop b { display: block; font-size: 13px; }
+  .cm-drop small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+  .cm-drive { display: flex; gap: 8px; }
+  .cm-drive .input { flex: 1; min-width: 0; height: 34px; font-size: 13px; }
+  .cm-list { display: grid; gap: 6px; }
+  .cm-list:empty { display: none; }
+  .cm-f { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 28px; align-items: center; gap: 8px; padding: 7px 8px 7px 10px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--surface); font-size: 12.5px; }
+  .cm-f .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); justify-self: center; }
+  .cm-f.busy .dot { background: #3d8bff; animation: cmPulse 1s ease-in-out infinite; }
+  .cm-f.done .dot { background: var(--ok, #2fbf71); }
+  .cm-f.err .dot { background: var(--err, #ff6b6b); }
+  .cm-f .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cm-f .st { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cm-f.done .st { color: var(--text-2, var(--text)); }
+  .cm-f.err .st { color: var(--err, #ff6b6b); white-space: normal; text-align: right; max-width: 260px; }
+  .cm-f .x { width: 26px; height: 26px; padding: 0; display: grid; place-items: center; }
+  .cm-f .x .i { width: 13px; height: 13px; }
+  .cm-sum { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 10px;
+    background: rgba(47, 191, 113, .08); border: 1px solid rgba(47, 191, 113, .3); font-size: 12.5px; }
+  .cm-sum span { display: flex; align-items: center; gap: 6px; }
+  .cm-sum .i { width: 14px; height: 14px; color: var(--ok, #2fbf71); }
+  .cm-hint { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+  @keyframes cmPulse { 50% { opacity: .35; } }
   .ts-paste { margin-top: 10px; }
   .ts-paste textarea { width: 100%; min-height: 96px; padding: 9px 12px; font: inherit; font-size: 13px; line-height: 1.5; resize: vertical; border-radius: 9px; }
   .ts-pacts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
@@ -618,8 +651,22 @@ ensure_dirs();
       <div class="ts-ht"><b>Clip dari timestamp</b><small>Sudah punya daftar menitnya? Clip dipotong persis di situ, AI tinggal menulis judul, hook, & caption.</small></div>
       <button type="button" class="tgl" id="ts-on" aria-pressed="false" aria-label="Aktifkan clip dari timestamp"><i></i></button></div>
     <div class="ts-box" id="ts" hidden>
+      <div class="seg ts-tabs" role="tablist">
+        <button type="button" role="tab" data-ts-tab="type" class="on">Ketik timestamp</button>
+        <button type="button" role="tab" data-ts-tab="find">Cari dari file clip</button>
+      </div>
+      <div class="cm" id="cm" hidden>
+        <label class="cm-drop" id="cm-drop">
+          <input type="file" id="cm-file" multiple accept="video/*,audio/*,.mkv,.mov">
+          <?= icon('upload') ?><span><b>Pilih atau seret file clip ke sini</b><small>Clip mentah yang dipotong dari video ini (MP4, MOV, MP3, dll). Bisa banyak sekaligus.</small></span>
+        </label>
+        <div class="cm-drive"><input class="input" id="cm-link" autocomplete="off" placeholder="Atau tempel link Google Drive (file / folder)">
+          <button type="button" class="btn sm" id="cm-link-go">Tambah</button></div>
+        <div class="cm-list" id="cm-list"></div>
+        <p class="cm-hint">BisaClip mencari posisi tiap clip di video ini lewat suaranya, lalu menit awal–akhirnya masuk ke daftar di bawah. Link Drive harus diset "Siapa saja yang memiliki link".</p>
+      </div>
       <div class="ts-rows" id="ts-rows"></div>
-      <div class="ts-acts">
+      <div class="ts-acts" id="ts-acts">
         <button type="button" class="btn sm" id="ts-add"><?= icon('plus') ?> Tambah clip</button>
         <button type="button" class="lnk-btn" id="ts-paste-open"><?= icon('paste') ?> Tempel daftar timestamp</button>
       </div>
@@ -957,7 +1004,7 @@ function renderModal() {
 
 /* ---------- Clip dari timestamp: potongan ditentukan user, AI hanya menulis judul/hook/caption ---------- */
 const TS_MAX = 75;
-const tsCfg = { on: store.get('clip-ts') === '1', rows: [] };
+const tsCfg = { on: store.get('clip-ts') === '1', rows: [], tab: store.get('clip-ts-tab') === 'find' ? 'find' : 'type' };
 // "1:02:30", "02:15", "2.15" (titik sebagai pemisah menit), atau detik saja "135"
 function tsParse(v) {
   v = String(v || '').trim().replace(/[.,](?=\d{2}(?:\D|$))/g, ':').replace(',', '.');
@@ -991,14 +1038,22 @@ function renderTs() {
   $('brand').hidden = tsCfg.on || !brandCfg.enabled;
   $('concept-label').textContent = tsCfg.on ? 'Konteks tambahan untuk AI' : 'Konsep clip';
   if (!tsCfg.on) return;
-  if (!tsCfg.rows.length) tsCfg.rows.push({ s: '', e: '', note: '' });
+  const find = tsCfg.tab === 'find';
+  document.querySelectorAll('[data-ts-tab]').forEach(b => { b.classList.toggle('on', b.dataset.tsTab === tsCfg.tab); b.setAttribute('aria-selected', b.dataset.tsTab === tsCfg.tab); });
+  $('cm').hidden = !find;
+  $('ts-acts').hidden = find;
+  if (find) $('ts-paste-box').hidden = true;
+  // Tab file clip: daftar hanya berisi hasil pencarian (tanpa baris kosong)
+  if (find) tsCfg.rows = tsCfg.rows.filter(r => r.s.trim() || r.e.trim() || r.note.trim());
+  else if (!tsCfg.rows.length) tsCfg.rows.push({ s: '', e: '', note: '' });
+  if (find) cmRender();
   setHTML($('ts-rows'), tsCfg.rows.map((r, i) => `<div class="ts-row" data-ts="${i}">
       <span class="no">Clip ${i + 1}</span>
       <input class="input" data-k="s" value="${esc(r.s)}" placeholder="00:00" inputmode="numeric" aria-label="Clip ${i + 1} mulai">
       <span class="sep">–</span>
       <input class="input" data-k="e" value="${esc(r.e)}" placeholder="00:00" inputmode="numeric" aria-label="Clip ${i + 1} selesai">
       <input class="input ts-note" data-k="note" value="${esc(r.note)}" maxlength="200" placeholder="Topik / catatan (opsional)" aria-label="Clip ${i + 1} catatan">
-      <button type="button" class="btn sm ghost danger x" data-ts-del="${i}" title="Hapus clip ${i + 1}" aria-label="Hapus clip ${i + 1}" ${tsCfg.rows.length < 2 ? 'disabled' : ''}>${ic('x')}</button>
+      <button type="button" class="btn sm ghost danger x" data-ts-del="${i}" title="Hapus clip ${i + 1}" aria-label="Hapus clip ${i + 1}" ${tsCfg.rows.length < 2 && tsCfg.tab !== 'find' ? 'disabled' : ''}>${ic('x')}</button>
       <span class="msg"></span></div>`).join(''));
   $('ts-add').disabled = tsCfg.rows.length >= TS_MAX;
   tsValidate();
@@ -1098,6 +1153,133 @@ $('ts-paste-go').onclick = () => {
   toast(`${rows.length} clip dimasukkan`);
 };
 
+/* ---------- Cari dari file clip: posisi clip mentah client dicari di video ini lewat suaranya ---------- */
+// Sesi di server (storage/clipmatch/<sid>), satu per halaman. Hasil tiap file masuk ke daftar timestamp (baris ber-cm = fid).
+const cm = { sid: [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join(''),
+  files: [], up: [], url: '', timer: null, placed: new Set() };
+const CM_BUSY = ['queued', 'downloading', 'matching'];
+// Detik → "12:04.6" (awal dibulatkan ke bawah, akhir ke atas, per 0,1 dtk)
+const cmFmt = (t, up) => { t = (up ? Math.ceil(t * 10) : Math.floor(t * 10)) / 10;
+  const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = (t % 60).toFixed(1).padStart(4, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`; };
+const cmName = n => n.replace(/\.(mp4|mov|m4v|mkv|webm|avi|mp3|m4a|wav|aac)$/i, '').replace(/^\s*\d+\s*[.)\-_]\s*/, '').trim();
+function cmStatus(f) {
+  if (f.status === 'uploading' || f.status === 'ready') return 'Menunggu…';
+  if (f.status === 'queued') return 'Antre';
+  if (f.status === 'downloading') return 'Mengunduh dari Drive…';
+  if (f.status === 'matching') return 'Mencari posisinya…';
+  if (f.status === 'nomatch') return 'Tidak ditemukan di video ini';
+  if (f.status === 'error') return f.error || 'Gagal';
+  return f.ranges.map(r => `${tsFmt(r.src[0])}–${tsFmt(r.src[1])}`).join(', ');
+}
+function cmRender() {
+  const up = cm.up.map(u => `<div class="cm-f busy"><span class="dot"></span><span class="nm">${esc(u.name)}</span><span class="st">Mengunggah ${Math.round(u.pct)}%</span><span></span></div>`);
+  const busyMsg = cm.files.some(f => CM_BUSY.includes(f.status)) && !cm.files.some(f => ['downloading', 'matching'].includes(f.status)) && cm.stage ? cm.stage : '';
+  // Semua selesai & cukup banyak: daftar file diringkas jadi satu baris (hasilnya sudah ada di daftar timestamp di bawah)
+  const bad = cm.files.filter(f => ['nomatch', 'error'].includes(f.status)), idle = !up.length && !cm.files.some(f => f.status !== 'done' && !bad.includes(f));
+  let list = cm.files;
+  if (idle && cm.files.length > 3 && !cm.open) {
+    list = bad;
+    up.push(`<div class="cm-sum"><span>${ic('check')} ${cm.files.length - bad.length} dari ${cm.files.length} file clip ketemu posisinya</span>
+      <button type="button" class="lnk-btn" data-cm-open>Lihat file</button></div>`);
+  } else if (idle && cm.files.length > 3) {
+    up.push(`<div class="cm-sum"><span>${cm.files.length} file clip</span><button type="button" class="lnk-btn" data-cm-open>Ringkas</button></div>`);
+  }
+  setHTML($('cm-list'), up.join('') + list.map(f => {
+    const cls = f.status === 'done' ? 'done' : ['nomatch', 'error'].includes(f.status) ? 'err' : 'busy';
+    return `<div class="cm-f ${cls}" title="${esc(f.name)}"><span class="dot"></span><span class="nm">${esc(f.name)}</span>
+      <span class="st">${esc(f.status === 'queued' && busyMsg && f === cm.files.find(x => x.status === 'queued') ? busyMsg : cmStatus(f))}</span>
+      <button type="button" class="btn sm ghost x" data-cm-del="${f.fid}" title="Hapus" aria-label="Hapus ${esc(f.name)}">${ic('x')}</button></div>`;
+  }).join(''));
+}
+// Hasil yang selesai → baris timestamp (sekali per file; hapus file = barisnya ikut dihapus)
+function cmPlace() {
+  let added = 0;
+  for (const f of cm.files) {
+    if (f.status !== 'done' || cm.placed.has(f.fid)) continue;
+    cm.placed.add(f.fid);
+    const rs = f.ranges.filter(r => r.src[1] - r.src[0] >= 3), base = cmName(f.name);
+    rs.forEach((r, i) => tsCfg.rows.push({ s: cmFmt(r.src[0]), e: cmFmt(r.src[1], true), note: base + (rs.length > 1 ? ` (bagian ${i + 1})` : ''), cm: f.fid }));
+    added += rs.length;
+  }
+  if (!added) return;
+  // Baris kosong dibuang; urut sesuai urutan file
+  const order = new Map(cm.files.map((f, i) => [f.fid, i]));
+  tsCfg.rows = tsCfg.rows.filter(r => r.s.trim() || r.e.trim() || r.note.trim())
+    .sort((a, b) => (a.cm ? order.get(a.cm) ?? 1e9 : -1) - (b.cm ? order.get(b.cm) ?? 1e9 : -1)).slice(0, TS_MAX);
+  renderTs();
+}
+function cmApply(d) {
+  cm.files = d.files || [];
+  cm.stage = d.stage || '';
+  cmPlace();
+  if (tsCfg.on && tsCfg.tab === 'find') cmRender();
+  clearTimeout(cm.timer);
+  if (cm.files.some(f => CM_BUSY.includes(f.status))) cm.timer = setTimeout(cmPoll, 2000);
+}
+async function cmPoll() {
+  try { cmApply(await api('clipmatch_status', null, '&sid=' + cm.sid)); }
+  catch { cm.timer = setTimeout(cmPoll, 4000); }
+}
+async function cmStart() {
+  if (!video?.url) return;
+  cm.url = video.url;
+  try { cmApply(await api('clipmatch_start', { sid: cm.sid, url: video.url })); } catch (e) { toast(e.message); }
+}
+async function cmUpload(list) {
+  const files = [...list].filter(f => /^(video|audio)\//.test(f.type) || /\.(mp4|mov|m4v|mkv|webm|avi|mp3|m4a|wav|aac)$/i.test(f.name));
+  if (!files.length) return toast('Pilih file video atau audio.');
+  const ups = files.map(f => ({ name: f.name, pct: 0 }));
+  cm.up.push(...ups);
+  cmRender();
+  // Diunggah bergantian (2 sekaligus); tiap file yang selesai langsung dicari
+  const queue = files.map((f, i) => [f, ups[i]]);
+  await Promise.all([0, 1].map(async () => {
+    for (let it; (it = queue.shift());) {
+      const [f, u] = it;
+      try { await uploadChunked('api.php?action=clipmatch_upload', f, { sid: cm.sid }, p => { u.pct = p; cmRender(); }); }
+      catch (e) { toast(`${f.name}: ${e.message}`); }
+      cm.up.splice(cm.up.indexOf(u), 1);
+      await cmStart();
+    }
+  }));
+}
+document.querySelectorAll('[data-ts-tab]').forEach(b => b.onclick = () => {
+  tsCfg.tab = b.dataset.tsTab;
+  store.set('clip-ts-tab', tsCfg.tab);
+  renderTs();
+});
+$('cm-file').onchange = e => { cmUpload(e.target.files); e.target.value = ''; };
+const cmDrop = $('cm-drop');
+cmDrop.addEventListener('dragover', e => { e.preventDefault(); cmDrop.classList.add('over'); });
+cmDrop.addEventListener('dragleave', () => cmDrop.classList.remove('over'));
+cmDrop.addEventListener('drop', e => { e.preventDefault(); cmDrop.classList.remove('over'); cmUpload(e.dataTransfer.files); });
+$('cm-link-go').onclick = async () => {
+  const link = $('cm-link').value.trim();
+  if (!link) return $('cm-link').focus();
+  const b = $('cm-link-go');
+  b.disabled = true; b.textContent = 'Membaca…';
+  try {
+    const d = await api('clipmatch_drive', { sid: cm.sid, link });
+    $('cm-link').value = '';
+    cmApply(d);
+    toast(d.added ? `${d.added} file dari Google Drive ditambahkan` : 'File itu sudah ada di daftar');
+    await cmStart();
+  } catch (e) { toast(e.message); }
+  finally { b.disabled = false; b.textContent = 'Tambah'; }
+};
+$('cm-link').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('cm-link-go').click(); } });
+$('cm-list').addEventListener('click', async e => {
+  if (e.target.closest('[data-cm-open]')) { cm.open = !cm.open; return cmRender(); }
+  const b = e.target.closest('[data-cm-del]');
+  if (!b) return;
+  const fid = b.dataset.cmDel;
+  tsCfg.rows = tsCfg.rows.filter(r => r.cm !== fid);
+  cm.placed.delete(fid);
+  try { cmApply(await api('clipmatch_remove', { sid: cm.sid, fid })); } catch (err) { toast(err.message); }
+  renderTs();
+});
+
 // Panel kiri: ringkasan video yang akan di-clip
 function renderSide() {
   const v = video, q = v.qualities?.[0];
@@ -1128,6 +1310,12 @@ async function openModal() {
     Object.assign(clipCfg, { min: PRESETS[clipCfg.preset].min, max: PRESETS[clipCfg.preset].max });
   }
   $('c-min').value = clipCfg.min; $('c-max').value = clipCfg.max;
+  // File clip yang sudah ditambahkan untuk video lain: hasil lama dibuang, posisinya dicari ulang di video ini
+  if (cm.files.length && cm.url && cm.url !== video.url) {
+    tsCfg.rows = tsCfg.rows.filter(r => !r.cm);
+    cm.placed.clear();
+    cmStart();
+  }
   renderModal();
   loadBrands();
   $('clip-modal').hidden = false;

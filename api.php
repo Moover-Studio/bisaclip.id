@@ -2755,6 +2755,148 @@ switch ($action) {
         write_media_library($pid, $lib);
         respond(['media' => $lib]);
 
+    case 'clipmatch_upload':
+        // Modal Atur clip → "Cari dari file clip": file clip client diunggah per potongan (8 MB) ke sesi <sid>
+        require_once __DIR__ . '/clipmatch_lib.php';
+        $sid = (string) ($_POST['sid'] ?? '');
+        $idx = (int) ($_POST['idx'] ?? 0);
+        $total = max(1, (int) ($_POST['total'] ?? 1));
+        $chunk = $_FILES['chunk'] ?? null;
+        if (!cm_valid_sid($sid) || !$chunk || ($chunk['error'] ?? 1) !== UPLOAD_ERR_OK) {
+            respond(['error' => 'Potongan file gagal diterima.'], 400);
+        }
+        if ((int) ($_POST['size'] ?? 0) > CM_FILE_MAX) {
+            respond(['error' => 'Ukuran file clip maksimal ' . (CM_FILE_MAX >> 20) . ' MB.'], 400);
+        }
+        $name = mb_substr(basename((string) ($_POST['name'] ?? 'clip')), 0, 120);
+        $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+        if (!in_array($ext, CM_EXTS, true)) {
+            respond(['error' => 'Format file tidak didukung (pakai MP4, MOV, MKV, WEBM, MP3, M4A, atau WAV).'], 400);
+        }
+        if ($idx === 0) {
+            cm_cleanup();
+            try {
+                $fid = cm_add_file($sid, ['name' => $name, 'src' => 'upload', 'ext' => $ext, 'status' => 'uploading']);
+            } catch (RuntimeException $e) {
+                respond(['error' => $e->getMessage()], 400);
+            }
+        } else {
+            $fid = (string) ($_POST['uid'] ?? '');
+            if (!preg_match('/^[a-f0-9]{12}$/', $fid) || !isset(cm_read($sid)['files'][$fid])) {
+                respond(['error' => 'Unggahan tidak dikenal. Coba unggah ulang.'], 400);
+            }
+        }
+        $path = cm_dir($sid) . "/$fid.$ext";
+        file_put_contents($path, file_get_contents($chunk['tmp_name']), ($idx === 0 ? 0 : FILE_APPEND) | LOCK_EX);
+        if ($idx < $total - 1) {
+            respond(['uid' => $fid, 'ok' => true]);
+        }
+        cm_set_file($sid, $fid, ['status' => 'ready']);
+        respond(['uid' => $fid, 'fid' => $fid, 'done' => true]);
+
+    case 'clipmatch_drive':
+        // Link Google Drive (file atau folder, dibagikan "siapa saja yang memiliki link") → file clip di sesi
+        require_once __DIR__ . '/clipmatch_lib.php';
+        $sid = (string) (input()['sid'] ?? '');
+        if (!cm_valid_sid($sid)) {
+            respond(['error' => 'Sesi tidak valid. Muat ulang halaman.'], 400);
+        }
+        $p = cm_drive_parse((string) (input()['link'] ?? ''));
+        if (!$p) {
+            respond(['error' => 'Link Google Drive tidak dikenali. Tempel link file (drive.google.com/file/d/…) atau folder (drive.google.com/drive/folders/…).'], 400);
+        }
+        cm_cleanup();
+        try {
+            $items = $p[0] === 'folder' ? cm_drive_folder($p[1]) : [[$p[1], cm_drive_name($p[1])]];
+        } catch (RuntimeException $e) {
+            respond(['error' => $e->getMessage()], 400);
+        }
+        $have = array_column(cm_read($sid)['files'], 'drive_id');
+        $added = 0;
+        $skipped = 0;
+        foreach ($items as [$did, $name]) {
+            $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+            // Nama di Drive sering tanpa ekstensi; yang jelas bukan video/audio (dokumen, gambar) dilewati
+            if ($p[0] === 'folder' && preg_match('/^(pdf|docx?|xlsx?|pptx?|txt|jpe?g|png|gif|webp|heic|zip|rar|srt|psd|ai|prproj|aep)$/', $ext)) {
+                $skipped++;
+                continue;
+            }
+            if (in_array($did, $have, true)) {
+                continue;
+            }
+            try {
+                cm_add_file($sid, ['name' => mb_substr($name, 0, 120), 'src' => 'drive', 'drive_id' => $did, 'ext' => in_array($ext, CM_EXTS, true) ? $ext : 'mp4']);
+                $added++;
+            } catch (RuntimeException $e) {
+                respond(['error' => $e->getMessage()] + cm_public(cm_read($sid)), 400);
+            }
+        }
+        if (!$added && !$items) {
+            respond(['error' => 'Folder itu kosong, atau isinya tidak bisa dibaca.'], 400);
+        }
+        respond(['added' => $added, 'skipped' => $skipped] + cm_public(cm_read($sid)));
+
+    case 'clipmatch_start':
+        // Mulai cari posisi semua file yang siap, di video YouTube {url}
+        require_once __DIR__ . '/clipmatch_lib.php';
+        $sid = (string) (input()['sid'] ?? '');
+        $url = trim((string) (input()['url'] ?? ''));
+        if (!cm_valid_sid($sid) || !is_dir(cm_dir($sid))) {
+            respond(['error' => 'Tambahkan file clip dulu.'], 400);
+        }
+        if (!preg_match('~^https?://~', $url)) {
+            respond(['error' => 'Link video belum ada. Cek link video dulu.'], 400);
+        }
+        $redo = !empty(input()['redo']);
+        $s = cm_update($sid, function ($s) use ($url, $redo) {
+            $changed = $s['url'] !== $url;
+            $s['url'] = $url;
+            foreach ($s['files'] as &$f) {
+                // Siap → dicari. Link video diganti → semua dicari ulang. "Cari ulang" → yang gagal / tidak ketemu dicoba lagi.
+                if ($f['status'] === 'ready' || ($changed && in_array($f['status'], ['done', 'nomatch', 'error'], true))
+                        || ($redo && in_array($f['status'], ['nomatch', 'error'], true))) {
+                    $f['status'] = 'queued';
+                    $f['ranges'] = [];
+                    $f['error'] = '';
+                }
+            }
+            unset($f);
+            return $s;
+        });
+        if (!cm_running($s)) {
+            cm_spawn($sid);
+        }
+        respond(cm_public(cm_read($sid)));
+
+    case 'clipmatch_status':
+        require_once __DIR__ . '/clipmatch_lib.php';
+        $sid = (string) ($_GET['sid'] ?? '');
+        if (!cm_valid_sid($sid)) {
+            respond(['error' => 'Sesi tidak valid.'], 400);
+        }
+        $s = cm_read($sid);
+        // Proses latar mati di tengah jalan (mis. komputer tidur) → dijalankan lagi
+        if (!cm_running($s) && array_filter($s['files'], fn($f) => in_array($f['status'], ['queued', 'downloading', 'matching'], true))) {
+            cm_spawn($sid);
+        }
+        respond(cm_public($s));
+
+    case 'clipmatch_remove':
+        require_once __DIR__ . '/clipmatch_lib.php';
+        $sid = (string) (input()['sid'] ?? '');
+        $fid = (string) (input()['fid'] ?? '');
+        if (!cm_valid_sid($sid) || !preg_match('/^[a-f0-9]{12}$/', $fid)) {
+            respond(['error' => 'File tidak dikenal.'], 400);
+        }
+        $s = cm_update($sid, function ($s) use ($fid) {
+            unset($s['files'][$fid]);
+            return $s;
+        });
+        foreach (glob(cm_dir($sid) . "/$fid.*") ?: [] as $f) {
+            @unlink($f);
+        }
+        respond(cm_public($s));
+
     case 'media_video_chunk':
         // Video footage / panel Split mix diunggah per potongan (maks. VIDEO_UPLOAD_MAX). id proyek = masuk pustaka Media.
         $idx = (int) ($_POST['idx'] ?? 0);
