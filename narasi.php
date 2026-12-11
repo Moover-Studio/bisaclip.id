@@ -186,16 +186,9 @@ ensure_dirs();
   .track i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .28), transparent); animation: sh 1.6s linear infinite; }
   @keyframes sh { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
   .pg-tm { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .pg-steps { list-style: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 18px 0 0; padding: 0; }
-  .pg-steps li { display: grid; gap: 7px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
-  .pg-steps li::before { content: ""; height: 3px; border-radius: 3px; background: var(--border-strong); }
-  .pg-steps li.done { color: var(--text-2); }
-  .pg-steps li.done::before { background: #5B9BFF; }
-  .pg-steps li.on { color: var(--text); }
-  .pg-steps li.on::before { background: linear-gradient(90deg, #5B9BFF 50%, var(--border-strong) 50%) 0 0 / 200% 100%; animation: stp 1.4s linear infinite; }
-  @keyframes stp { from { background-position: 100% 0; } to { background-position: 0 0; } }
-  .pg-steps li.err { color: #ff8a80; }
-  .pg-steps li.err::before { background: #e5484d; }
+  .track { position: relative; }
+  .track .tk { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--surface-2, #16181d); z-index: 1; }
+  .pg-tm .stg { color: var(--text-2); font-weight: 600; }
   .pg-foot { margin-top: 12px; font-size: 12px; color: var(--muted); }
   /* Selesai */
   .done-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 20px; padding: 14px 16px; border-radius: 14px; background: rgba(31, 157, 92, .08); border: 1px solid rgba(31, 157, 92, .3); }
@@ -352,7 +345,6 @@ ensure_dirs();
     .rs { position: static; }
     .prog-top { grid-template-columns: auto minmax(0, 1fr); }
     .prog-acts { grid-column: 1 / -1; }
-    .pg-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 12px; }
     .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 </style>
@@ -828,9 +820,8 @@ function paintProg() {
   const queued = b.status === 'queued';
   $('prog').innerHTML = progTop(c, b) + `<div class="pg">
       <div class="pg-row"><div class="pg-now"><b>${queued ? 'Menunggu giliran' : PHASES[at][2]}</b><small>${queued ? '' : esc(b.stage || '')}</small></div><span class="pg-pct">${pct}%</span></div>
-      <div class="track"><i style="width:${pct}%"></i></div>
-      <div class="pg-tm"><span>${fmtMin(el)}</span><span>sisa ± ${Math.ceil(rem / 60)} menit</span></div>
-      <ol class="pg-steps">${PHASES.map(([, , t], i) => `<li class="${i < at ? 'done' : i === at && !queued ? 'on' : ''}">${t}</li>`).join('')}</ol></div>
+      <div class="track" title="${PHASES.map(([, , t], i) => `${i + 1}. ${t}`).join(' · ')}"><i style="width:${pct}%"></i>${PHASES.slice(1).map(([a]) => `<span class="tk" style="left:${a}%"></span>`).join('')}</div>
+      <div class="pg-tm"><span>${queued ? '' : `<span class="stg">Tahap ${at + 1} dari ${PHASES.length}</span> · `}${fmtMin(el)}</span><span>sisa ± ${Math.ceil(rem / 60)} menit</span></div></div>
     <div class="pg-foot">Berjalan di latar belakang, halaman boleh ditutup.</div>`;
 }
 $('prog').onclick = async e => {

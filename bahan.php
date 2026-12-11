@@ -24,23 +24,42 @@ ensure_dirs();
   .nhead p { margin: 0; max-width: 580px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 
   /* Profil */
-  .profs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 14px; }
-  .pf { display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface);
+  /* Pemilih profil */
+  .profs { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+  .ptabs { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .pt { display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 8px; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--text-2);
+    font: inherit; text-align: left; cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s, color .15s; }
+  .pt:hover { background: var(--surface-2); color: var(--text); }
+  .pt.on { background: var(--surface-3); border-color: var(--border-strong); color: var(--text); box-shadow: 0 1px 0 rgba(255, 255, 255, .04) inset, 0 4px 14px rgba(0, 0, 0, .25); }
+  .pt b { display: block; font-size: 13px; font-weight: 650; line-height: 1.2; }
+  .pt small { display: block; margin-top: 1px; font-size: 11px; color: var(--muted); }
+  .av { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; font-size: 13px; font-weight: 750; color: #fff;
+    background: linear-gradient(135deg, hsl(var(--h) 70% 58%), hsl(calc(var(--h) + 40) 70% 44%)); box-shadow: 0 0 0 1px rgba(255, 255, 255, .1) inset; }
+  .av.lg { width: 44px; height: 44px; border-radius: 12px; font-size: 18px; }
+  .pt:not(.on) .av { opacity: .75; }
+  .pt-add { display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 14px; border-radius: 12px; border: 1px dashed var(--border-strong); background: none;
     color: var(--text-2); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-  .pf:hover { border-color: var(--border-strong); color: var(--text); }
-  .pf.on { border-color: #5B9BFF; background: var(--accent-soft); color: #fff; }
-  .pf.add { border-style: dashed; color: var(--muted); }
-  .pf .i { width: 13px; height: 13px; }
+  .pt-add:hover { border-color: #5B9BFF; color: #fff; background: var(--accent-soft); }
+  .pt-add .i { width: 14px; height: 14px; }
 
-  .pcard { padding: 16px 18px; margin-bottom: 16px; }
-  .ptop { display: flex; align-items: flex-start; gap: 14px; }
-  .ptop .grow { flex: 1; min-width: 0; }
-  .ptop h2 { margin: 0 0 4px; font-size: 17px; }
-  .ptop .desc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
-  .ptop .meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  /* Kartu profil aktif */
+  .pcard { padding: 0; margin-bottom: 16px; overflow: hidden; }
+  .ph { display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px; }
+  .ph .grow { flex: 1; min-width: 0; }
+  .ph h2 { margin: 2px 0 3px; font-size: 16px; }
+  .ph .desc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .pact { display: flex; gap: 6px; flex: none; }
+  .pspec { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.6fr); border-top: 1px solid var(--border); background: rgba(255, 255, 255, .015); }
+  .pspec > div { display: flex; align-items: center; gap: 10px; padding: 12px 16px; min-width: 0; }
+  .pspec > div + div { border-left: 1px solid var(--border); }
+  .pspec .ico { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--surface-2); color: #8fb8ff; }
+  .pspec .ico .i, .pspec .ico .pfi { width: 14px; height: 14px; }
+  .pspec small { display: block; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .pspec b { display: block; margin-top: 1px; font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pspec .refs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
   .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 11.5px; color: var(--text-2); }
   .tag.ref { color: #9cc3ff; border-color: rgba(91, 155, 255, .35); }
-  .pact { display: flex; gap: 6px; flex: none; }
+  @media (max-width: 900px) { .pspec { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pspec > div:nth-child(odd) { border-left: 0; } .pspec > div { border-top: 1px solid var(--border); } .pspec > div:last-child { grid-column: 1 / -1; } }
 
   /* Form profil */
   .pform { display: grid; gap: 14px; }
@@ -61,7 +80,41 @@ ensure_dirs();
   .seg.full { display: flex; }
   .seg.full button { flex: 1; }
   .seg button.on { background: var(--surface-3); color: var(--text); }
-  .fact { display: flex; justify-content: flex-end; gap: 8px; }
+.fact { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+
+  /* Modal profil */
+  .pm { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 16px; background: rgba(4, 6, 10, .62); backdrop-filter: blur(5px); animation: pmf .15s ease; }
+  .pm[hidden] { display: none; }
+  .pm-box { width: min(520px, 100%); max-height: calc(100vh - 40px); display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border-strong, var(--border));
+    border-radius: 16px; box-shadow: 0 30px 80px rgba(0, 0, 0, .55); animation: pmu .18s ease; overflow: hidden; }
+  .pm-h { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--border); }
+  .pm-h .av { width: 34px; height: 34px; border-radius: 10px; }
+  .pm-h h2 { margin: 0; font-size: 15px; flex: 1; }
+  .pm-h small { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--muted); }
+  .pm-x { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 0; background: none; color: var(--muted); cursor: pointer; }
+  .pm-x:hover { color: var(--text); background: var(--surface-2); }
+  .pm-x .i { width: 15px; height: 15px; }
+  .pm .pform { display: flex; flex-direction: column; gap: 0; min-height: 0; }
+  .pm-body { display: grid; gap: 14px; padding: 16px 18px 18px; overflow: auto; }
+  .pm .fl > span { font-size: 12px; }
+  .pm .fl > span em { display: block; margin-top: 1px; font-size: 11.5px; }
+  .pm .input { padding: 9px 12px; font-size: 13px; border-radius: 9px; }
+  .pm select.input { padding: 8px 34px 8px 11px; }
+  .pm .fl textarea { min-height: 64px; font-size: 13px; }
+  .pm .tags-in { padding: 5px 6px; border-radius: 9px; }
+  .pm .tags-in input { font-size: 13px; padding: 3px 4px; }
+  .pm .fsec { display: flex; align-items: center; gap: 10px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
+  .pm .fsec::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+  .pm .fgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .pm .fhint { margin: -4px 0 0; font-size: 11.5px; color: var(--muted); line-height: 1.45; }
+  .pm .fact { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--border); background: rgba(255, 255, 255, .015); }
+  @keyframes pmf { from { opacity: 0; } }
+  @keyframes pmu { from { opacity: 0; transform: translateY(8px) scale(.985); } }
+  .seg.wrap2 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; border-radius: 12px; }
+  .seg.wrap2 button { border-radius: 9px; }
+  .pempty { padding: 26px; text-align: center; }
+  .pempty b { display: block; font-size: 15px; margin-bottom: 4px; }
+  .pempty p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
 
   /* Toolbar hasil */
   .bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 4px 0 12px; }
@@ -133,7 +186,9 @@ ensure_dirs();
   .selbar .thumbs { display: flex; }
   .selbar .thumbs img { width: 40px; height: 24px; object-fit: cover; border-radius: 5px; border: 2px solid #1a1d21; margin-left: -8px; }
   .selbar .thumbs img:first-child { margin-left: 0; }
-  @media (max-width: 720px) { .frow { grid-template-columns: 1fr; } .ptop { flex-direction: column; } }
+  @media (max-width: 720px) { .frow { grid-template-columns: 1fr; } }
+  .reup-h { margin: 12px 0 8px; font-size: 12px; color: var(--muted); }
+  .reup-h svg { width: 12px; height: 12px; vertical-align: -2px; }
 </style>
 </head>
 <body>
@@ -154,6 +209,7 @@ ensure_dirs();
   <div class="profs" id="profs"></div>
   <div id="pbox"></div>
   <div id="main"></div>
+  <div class="pm" id="pmodal" hidden><div class="pm-box" role="dialog" aria-modal="true" aria-labelledby="pm-title" id="pm-body"></div></div>
 </div>
 
 <div class="selbar" id="selbar" hidden>
@@ -166,8 +222,10 @@ ensure_dirs();
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
 <script>
 const LANGS = [['en', 'Inggris'], ['id', 'Indonesia'], ['any', 'Semua']];
-const DURS = [[10, '10 mnt+'], [20, '20 mnt+'], [30, '30 mnt+'], [60, '1 jam+']];
-const AGES = [[7, '1 minggu'], [14, '2 minggu'], [30, '1 bulan'], [90, '3 bulan'], [180, '6 bulan'], [365, '1 tahun'], [0, 'Semua']];
+const DURS = [[10, '10 mnt+'], [20, '20 mnt+'], [30, '30 mnt+'], [40, '40 mnt+'], [60, '1 jam+']];
+const AGES = [[1, '1 hari'], [2, '2 hari'], [3, '3 hari'], [7, '1 minggu'], [14, '2 minggu'], [30, '1 bulan'], [90, '3 bulan'], [180, '6 bulan'], [365, '1 tahun'], [0, 'Semua']];
+const SUBS = [[0, 'Semua'], [1000, '1 rb+'], [10000, '10 rb+'], [100000, '100 rb+'], [300000, '300 rb+'], [500000, '500 rb+'], [750000, '750 rb+'], [1000000, '1 jt+']];
+const fmtSubs = n => n == null || n < 0 ? '' : (n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace('.', ',') + ' jt' : n >= 1e3 ? Math.round(n / 1e3) + ' rb' : n) + ' subscriber';
 const S = { profiles: [], id: '', view: null, edit: null, busy: false, sel: new Map(), filter: 'all', lastSeen: 0 };
 
 const fmtViews = n => !n ? '' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace('.', ',') + ' jt views' : n >= 1e3 ? Math.round(n / 1e3) + ' rb views' : n + ' views';
@@ -180,6 +238,10 @@ const fmtAge = ts => {
 };
 const fmtDay = ts => ts ? new Date(ts * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 const prof = () => S.profiles.find(p => p.id === S.id);
+// Warna avatar per urutan profil (sudut emas → tiap profil jelas beda warnanya)
+const hue = id => { const i = S.profiles.findIndex(p => p.id === id); return ((i < 0 ? S.profiles.length : i) * 137 + 215) % 360; };
+const avatar = (p, cls = '') => `<span class="av ${cls}" style="--h:${hue(p.id)}">${esc((String(p.name || '?').trim()[0] || '?').toUpperCase())}</span>`;
+const profSub = p => `${Object.fromEntries(LANGS)[p.lang] || ''} · ${p.min_dur} mnt+ · ${p.max_age ? '≤ ' + Object.fromEntries(AGES)[p.max_age] : 'semua umur'}`;
 
 async function load(id = S.id) {
   try {
@@ -188,8 +250,8 @@ async function load(id = S.id) {
     S.id = d.id || '';
     S.view = S.id ? d : null;
     S.lastSeen = +store.get('bahan-seen-' + S.id) || 0;
-    if (!S.profiles.length) S.edit = S.edit || {};
     render();
+    if (!S.profiles.length && !S.edit) openForm({});
   } catch (e) { toast(e.message); }
 }
 
@@ -201,51 +263,77 @@ function render() {
 }
 
 function renderProfs() {
-  $('profs').innerHTML = S.profiles.map(p => `<button class="pf ${p.id === S.id && !S.edit ? 'on' : ''}" data-p="${p.id}">${esc(p.name)}</button>`).join('')
-    + `<button class="pf add ${S.edit && !S.edit.id ? 'on' : ''}" data-new>${ic('plus')} Profil baru</button>`;
+  $('profs').innerHTML = (S.profiles.length ? `<div class="ptabs" role="tablist">${S.profiles.map(p => `<button class="pt ${p.id === S.id ? 'on' : ''}" role="tab" aria-selected="${p.id === S.id}" data-p="${p.id}">
+      ${avatar(p)}<span><b>${esc(p.name)}</b><small>${esc(profSub(p))}</small></span></button>`).join('')}</div>` : '')
+    + `<button class="pt-add" data-new>${ic('plus')} Profil baru</button>`;
 }
 
 function renderPBox() {
   const p = prof();
-  if (S.edit) return renderForm();
-  if (!p) { $('pbox').innerHTML = ''; return; }
-  const L = Object.fromEntries(LANGS), A = Object.fromEntries(AGES);
-  $('pbox').innerHTML = `<div class="card pcard"><div class="ptop">
-    <div class="grow"><h2>${esc(p.name)}</h2>${p.desc ? `<p class="desc">${esc(p.desc)}</p>` : ''}
-      <div class="meta">${p.refs.map(r => `<span class="tag ref">${esc(r)}</span>`).join('')}
-        <span class="tag">Bahasa ${esc(L[p.lang])}</span><span class="tag">Durasi ${p.min_dur} mnt+</span><span class="tag">${p.max_age ? 'Upload maks. ' + ({ 7: '1 minggu', 14: '2 minggu', 30: '1 bulan', 90: '3 bulan', 180: '6 bulan', 365: '1 tahun' }[p.max_age]) + ' lalu' : 'Semua umur'}</span></div></div>
-    <div class="pact"><button class="btn sm ghost" data-edit>${ic('pencil')} Ubah</button><button class="btn sm ghost danger" data-delp title="Hapus profil">${ic('trash')}</button></div>
-  </div></div>`;
+  if (!p) { $('pbox').innerHTML = `<div class="card pempty"><b>Belum ada profil</b><p>Buat profil untuk tiap akun clip: gaya kontennya, channel referensi, dan syarat videonya.</p>
+    <button class="btn primary" data-new>${ic('plus')} Buat profil</button></div>`; return; }
+  const L = Object.fromEntries(LANGS), A = Object.fromEntries(AGES), SB = Object.fromEntries(SUBS), subs = p.min_subs ?? 10000;
+  const spec = (icon, k, v) => `<div><span class="ico">${ic(icon)}</span><div style="min-width:0"><small>${k}</small><b title="${esc(v)}">${esc(v)}</b></div></div>`;
+  $('pbox').innerHTML = `<div class="card pcard">
+    <div class="ph">${avatar(p, 'lg')}<div class="grow"><h2>${esc(p.name)}</h2>${p.desc ? `<p class="desc" title="${esc(p.desc)}">${esc(p.desc)}</p>` : ''}</div>
+      <div class="pact"><button class="btn sm ghost" data-edit>${ic('pencil')} Ubah</button><button class="btn sm ghost danger" data-delp title="Hapus profil" aria-label="Hapus profil">${ic('trash')}</button></div></div>
+    <div class="pspec">
+      ${spec('caption', 'Bahasa', L[p.lang])}
+      ${spec('film', 'Durasi', p.min_dur >= 60 ? '1 jam+' : p.min_dur + ' menit+')}
+      ${spec('calendar', 'Diunggah', p.max_age ? 'Maks. ' + A[p.max_age] + ' lalu' : 'Kapan saja')}
+      ${spec('user', 'Subscriber', subs ? SB[subs] : 'Semua')}
+      <div><span class="ico">${pfIcon('youtube')}</span><div style="min-width:0"><small>Referensi</small>
+        ${p.refs.length ? `<div class="refs">${p.refs.map(r => `<span class="tag ref">${esc(r)}</span>`).join('')}</div>` : '<b style="color:var(--muted)">Belum ada</b>'}</div></div>
+    </div></div>`;
 }
 
-function segHtml(name, opts, cur) {
-  return `<div class="seg full" data-seg="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(v) === String(cur) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+function segHtml(name, opts, cur, wrap = false) {
+  return `<div class="seg full${wrap ? ' wrap2' : ''}" data-seg="${name}">${opts.map(([v, l]) => `<button type="button" data-v="${v}" class="${String(v) === String(cur) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+}
+
+function openForm(p) {
+  S.edit = JSON.parse(JSON.stringify(p || {}));
+  renderForm();
+  $('pmodal').hidden = false;
+  document.body.style.overflow = 'hidden';
+  setTimeout(() => $('pform')?.name.focus(), 30);
+}
+function closeForm() {
+  S.edit = null;
+  $('pmodal').hidden = true;
+  document.body.style.overflow = '';
 }
 
 function renderForm() {
   const e = S.edit;
   e.refs = e.refs || [];
-  e.lang = e.lang || 'en'; e.min_dur = e.min_dur || 20; e.max_age = e.max_age ?? 365;
-  $('pbox').innerHTML = `<div class="card pcard"><form class="pform" id="pform">
-    <h2>${e.id ? 'Ubah profil' : 'Profil baru'}</h2>
+  e.lang = e.lang || 'en'; e.min_dur = e.min_dur || 20; e.max_age = e.max_age ?? 365; e.min_subs = e.min_subs ?? 10000;
+  const opt = (name, opts, cur) => `<select class="input" name="${name}">${opts.map(([v, l]) => `<option value="${v}"${String(v) === String(cur) ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  $('pm-body').innerHTML = `<div class="pm-h">${avatar({ id: e.id || '', name: e.name || '+' })}<h2 id="pm-title">${e.id ? 'Ubah profil' : 'Profil baru'}<small>${e.id ? 'Ubah gaya, referensi, atau bahasa → AI mencari ulang channel' : 'Satu profil untuk satu akun clip'}</small></h2>
+    <button type="button" class="pm-x" data-cancel aria-label="Tutup">${ic('x')}</button></div>
+    <form class="pform" id="pform"><div class="pm-body">
     <label class="fl"><span>Nama profil</span><input class="input" name="name" maxlength="60" placeholder="mis. Motivasi quote" value="${esc(e.name || '')}" autocomplete="off"></label>
-    <label class="fl"><span>Gaya konten akun</span><textarea class="input" name="desc" maxlength="600" placeholder="mis. Clip motivasi gaya quote: kalimat kuat dari podcast tentang mindset, disiplin, kegagalan, dan makna hidup.">${esc(e.desc || '')}</textarea></label>
-    <div class="fl"><span>Channel referensi <em>yang biasa kamu pakai, tekan Enter tiap nama</em></span>
+    <label class="fl"><span>Gaya konten akun</span><textarea class="input" name="desc" maxlength="600" placeholder="mis. Clip motivasi gaya quote: kalimat kuat dari podcast tentang mindset, disiplin, dan makna hidup.">${esc(e.desc || '')}</textarea></label>
+    <div class="fl"><span>Channel referensi</span>
       <div class="tags-in" id="refs">${e.refs.map((r, i) => `<span class="tag ref">${esc(r)}<button type="button" data-rmref="${i}" aria-label="Hapus">${ic('x')}</button></span>`).join('')}
-        <input id="ref-in" maxlength="80" placeholder="${e.refs.length ? '' : 'mis. The Diary Of A CEO'}" autocomplete="off"></div></div>
-    <div class="frow">
-      <div class="fl"><span>Bahasa video</span>${segHtml('lang', LANGS, e.lang)}</div>
-      <div class="fl"><span>Durasi minimal</span>${segHtml('min_dur', DURS, e.min_dur)}</div>
-      <div class="fl wide"><span>Umur video maksimal <em>diunggah paling lama</em></span>${segHtml('max_age', AGES, e.max_age)}</div>
+        <input id="ref-in" maxlength="80" placeholder="${e.refs.length ? 'Tambah…' : 'mis. The Diary Of A CEO, tekan Enter'}" autocomplete="off"></div></div>
+    <div class="fsec">Syarat video</div>
+    <div class="fgrid">
+      <label class="fl"><span>Bahasa</span>${opt('lang', LANGS, e.lang)}</label>
+      <label class="fl"><span>Durasi minimal</span>${opt('min_dur', DURS, e.min_dur)}</label>
+      <label class="fl"><span>Diunggah paling lama</span>${opt('max_age', AGES.map(([v, l]) => [v, v ? l + ' lalu' : 'Kapan saja']), e.max_age)}</label>
+      <label class="fl"><span>Subscriber minimal</span>${opt('min_subs', SUBS.map(([v, l]) => [v, v ? l + ' subscriber' : 'Semua channel']), e.min_subs)}</label>
     </div>
-    <div class="fact">${S.profiles.length ? '<button type="button" class="btn ghost" data-cancel>Batal</button>' : ''}
+    <p class="fhint">Channel kecil di bawah batas subscriber dan channel reupload tidak direkomendasikan. Channel referensimu selalu dipakai.</p>
+    </div>
+    <div class="fact"><button type="button" class="btn ghost" data-cancel>Batal</button>
       <button type="submit" class="btn primary">${ic(e.id ? 'save' : 'search')} ${e.id ? 'Simpan' : 'Simpan & cari bahan'}</button></div>
-  </form></div>`;
+  </form>`;
 }
 
 function renderMain() {
   const v = S.view;
-  if (S.edit || !v) { $('main').innerHTML = ''; return; }
+  if (!v) { $('main').innerHTML = ''; return; }
   const all = v.results || [];
   const list = S.filter === 'new' ? all.filter(r => !r.clipped) : S.filter === 'used' ? all.filter(r => r.clipped) : all;
   const nUsed = all.filter(r => r.clipped).length;
@@ -261,11 +349,13 @@ function renderMain() {
   }
   if (v.channels?.length) {
     const blk = Object.entries(v.blocked || {});
-    h += `<details class="chs"><summary>Channel dipantau (${v.channels.length})${blk.length ? ` · ${blk.length} diblokir` : ''} ${ic('chevron-down')}</summary><div class="chlist">
+    const reup = Object.entries(v.reup || {});
+    h += `<details class="chs"><summary>Channel dipantau (${v.channels.length})${blk.length ? ` · ${blk.length} diblokir` : ''}${reup.length ? ` · ${reup.length} reupload dilewati` : ''} ${ic('chevron-down')}</summary><div class="chlist">
       ${v.channels.map(c => `<span class="tag ${c.ref ? 'ref' : ''}" title="${esc(c.why)}"><a href="https://www.youtube.com/channel/${esc(c.cid)}" target="_blank" rel="noopener">${esc(c.name)}</a>
         <button data-block="${esc(c.cid)}" data-name="${esc(c.name)}" title="Blokir channel ini">${ic('ban')}</button></span>`).join('')}
       ${blk.map(([cid, n]) => `<span class="tag blk">${esc(n)}<button data-unblock="${esc(cid)}" title="Buka blokir">${ic('x')}</button></span>`).join('')}
-    </div></details>`;
+    </div>${reup.length ? `<p class="reup-h">Dilewati karena dinilai bukan channel asli (reupload / kompilasi). Klik ${ic('x')} kalau ternyata channel asli.</p><div class="chlist">
+      ${reup.map(([cid, n]) => `<span class="tag blk"><a href="https://www.youtube.com/channel/${esc(cid)}" target="_blank" rel="noopener">${esc(n)}</a><button data-unblock="${esc(cid)}" title="Bukan reupload, tampilkan lagi">${ic('x')}</button></span>`).join('')}</div>` : ''}</details>`;
   }
   if (list.length) {
     h += `<div class="grid">${list.map(card).join('')}</div>`;
@@ -286,7 +376,7 @@ function card(r) {
       <span class="bd bd-score ${sc}" title="Kecocokan menurut AI">${r.score}/10</span>
       ${r.duration ? `<span class="dur">${fmtDur(r.duration)}</span>` : ''}</div>
     <div class="body"><div class="t" title="${esc(r.title)}">${esc(r.title)}</div>
-      <div class="m"><b>${esc(r.channel)}</b>${fmtViews(r.views) ? ' · ' + fmtViews(r.views) : ''}</div>
+      <div class="m"><b title="${esc(fmtSubs(r.subs))}">${esc(r.channel)}</b>${fmtViews(r.views) ? ' · ' + fmtViews(r.views) : ''}</div>
       <div class="m up" title="${r.ts ? 'Diunggah sekitar ' + esc(fmtDay(r.ts)) : ''}">${ic('calendar')} ${r.ts ? 'Diunggah ' + esc(fmtAge(r.ts)) : 'Tanggal upload tidak diketahui'}</div>
       ${r.why ? `<div class="why">${esc(r.why)}</div>` : ''}</div>
     <div class="acts">
@@ -320,7 +410,8 @@ async function search(more = false) {
   try {
     const d = await api('bahan_search', { id: S.id, more });
     S.view = { ...S.view, ...d };
-    toast(d.added ? `${d.added} bahan baru ditemukan` : 'Belum ada bahan baru yang cocok. Coba "Channel lain".');
+    const re = (d.reupload ? ` · ${d.reupload} video reupload dilewati` : '') + (d.small ? ` · ${d.small} dari channel kecil dilewati` : '');
+    toast((d.added ? `${d.added} bahan baru ditemukan` : 'Belum ada bahan baru yang cocok. Coba "Channel lain".') + re);
   } catch (e) { toast(e.message); }
   clearInterval(tm);
   S.busy = false;
@@ -332,21 +423,27 @@ async function search(more = false) {
 $('profs').onclick = e => {
   const b = e.target.closest('button');
   if (!b || S.busy) return;
-  if (b.dataset.new !== undefined) { S.edit = {}; S.sel.clear(); return render(); }
-  S.edit = null; S.sel.clear(); S.filter = 'all';
+  if (b.dataset.new !== undefined) return openForm({});
+  S.sel.clear(); S.filter = 'all';
   store.set('bahan-profile', b.dataset.p);
   load(b.dataset.p);
 };
 
 $('pbox').addEventListener('click', async e => {
   const t = e.target;
-  if (t.closest('[data-edit]')) { S.edit = JSON.parse(JSON.stringify(prof())); return render(); }
-  if (t.closest('[data-cancel]')) { S.edit = null; return render(); }
+  if (t.closest('[data-new]')) return openForm({});
+  if (t.closest('[data-edit]')) return openForm(prof());
   if (t.closest('[data-delp]')) {
     if (!await bcConfirm({ title: `Hapus profil "${prof().name}"?`, text: 'Daftar bahan & channel yang diblokir di profil ini ikut terhapus.' })) return;
     try { await api('bahan_profile_delete', { id: S.id }); S.id = ''; load(''); } catch (err) { toast(err.message); }
     return;
   }
+});
+$('pmodal').addEventListener('mousedown', e => { if (e.target === $('pmodal')) closeForm(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('pmodal').hidden) closeForm(); });
+$('pmodal').addEventListener('click', e => {
+  const t = e.target;
+  if (t.closest('[data-cancel]')) return closeForm();
   const rm = t.closest('[data-rmref]');
   if (rm) { syncForm(); S.edit.refs.splice(+rm.dataset.rmref, 1); renderForm(); return $('ref-in').focus(); }
   const sb = t.closest('[data-seg] button');
@@ -363,11 +460,13 @@ function syncForm() {
   if (!f) return;
   S.edit.name = f.name.value;
   S.edit.desc = f.desc.value;
+  S.edit.lang = f.lang.value;
+  for (const k of ['min_dur', 'max_age', 'min_subs']) S.edit[k] = +f[k].value;
   const v = $('ref-in').value.trim();
   if (v && !S.edit.refs.some(r => r.toLowerCase() === v.toLowerCase())) S.edit.refs.push(v);
   $('ref-in').value = '';
 }
-$('pbox').addEventListener('keydown', e => {
+$('pmodal').addEventListener('keydown', e => {
   if (e.target.id !== 'ref-in') return;
   if (e.key === 'Enter' || e.key === ',') {
     e.preventDefault();
@@ -377,7 +476,7 @@ $('pbox').addEventListener('keydown', e => {
     syncForm(); S.edit.refs.pop(); renderForm(); $('ref-in').focus();
   }
 });
-$('pbox').addEventListener('submit', async e => {
+$('pmodal').addEventListener('submit', async e => {
   e.preventDefault();
   syncForm();
   const isNew = !S.edit.id;
@@ -385,7 +484,7 @@ $('pbox').addEventListener('submit', async e => {
   btn.disabled = true;
   try {
     const d = await api('bahan_profile_save', { profile: S.edit });
-    S.edit = null;
+    closeForm();
     store.set('bahan-profile', d.profile.id);
     await load(d.profile.id);
     if (isNew || !S.view?.results?.length) search();
@@ -422,7 +521,7 @@ $('main').addEventListener('click', async e => {
       S.view = { ...S.view, ...await api('bahan_block', { id: S.id, cid: (bl || ub).dataset[bl ? 'block' : 'unblock'], name: bl?.dataset.name || '', on: !!bl }) };
       for (const k of S.sel.keys()) if (!S.view.results.some(r => r.id === k)) S.sel.delete(k);
       render();
-      if (bl) toast(`${bl.dataset.name} diblokir`);
+      if (bl) toast(`${bl.dataset.name} diblokir`); else toast('Channel ditampilkan lagi');
     } catch (err) { toast(err.message); }
     return;
   }

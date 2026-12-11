@@ -5,8 +5,10 @@
 // menilai & menulis alasan singkat. Data per profil di storage/bahan/. API: bahan_* di api.php, halaman: bahan.php.
 
 const BH_LANGS = ['en', 'id', 'any'];
-const BH_DURS = [10, 20, 30, 60];          // durasi minimal (menit)
-const BH_AGES = [7, 14, 30, 90, 180, 365, 0]; // umur maksimal (hari, 0 = semua)
+const BH_DURS = [10, 20, 30, 40, 60];          // durasi minimal (menit)
+const BH_AGES = [1, 2, 3, 7, 14, 30, 90, 180, 365, 0]; // umur maksimal (hari, 0 = semua)
+const BH_SUBS = [0, 1000, 10000, 100000, 300000, 500000, 750000, 1000000];   // subscriber minimal channel sumber
+const BH_SUBS_TTL = 30 * 86400;            // jumlah subscriber channel dibaca ulang tiap 30 hari
 const BH_CH_PER_RUN = 6;                   // channel yang diambil video terbarunya per pencarian (bergiliran)
 const BH_Q_PER_RUN = 3;                    // kata kunci per pencarian (bergiliran)
 
@@ -75,6 +77,7 @@ function bh_profile_clean(array $in, ?array $cur = null): array
         'lang' => in_array($in['lang'] ?? '', BH_LANGS, true) ? $in['lang'] : 'en',
         'min_dur' => in_array((int) ($in['min_dur'] ?? 0), BH_DURS, true) ? (int) $in['min_dur'] : 20,
         'max_age' => in_array((int) ($in['max_age'] ?? -1), BH_AGES, true) ? (int) $in['max_age'] : 365,
+        'min_subs' => in_array((int) ($in['min_subs'] ?? -1), BH_SUBS, true) ? (int) $in['min_subs'] : 10000,
         'created' => $cur['created'] ?? time(),
     ];
     if ($p['name'] === '') {
@@ -245,6 +248,9 @@ function bh_plan(array $p, array $st, bool $more = false): array
         . "(mis. podcast / wawancara / ceramah / talk panjang yang banyak kalimat kuat). Jangan sebut channel yang sama dengan referensi"
         . ($known && $more ? ', dan jangan sebut channel ini: ' . implode(', ', $known) : '')
         . ($blocked ? '. Jangan sebut channel ini juga: ' . implode(', ', $blocked) : '') . ".\n"
+        . ($p['min_subs'] ?? 10000 ? 'Channel harus sudah punya audiens: minimal sekitar ' . number_format($p['min_subs'] ?? 10000, 0, ',', '.') . " subscriber. Jangan sebut channel kecil / baru.\n" : '')
+        . "HANYA channel RESMI milik acara / podcast / tokohnya sendiri (atau channel clip resmi acara itu). "
+        . "JANGAN sebut channel reupload / kompilasi / motivasi yang memotong video orang lain (mis. channel yang isinya potongan Andrew Huberman, Jordan Peterson, dll. tapi bukan milik mereka).\n"
         . "Untuk tiap channel: nama channel persis seperti di YouTube, handle @ kalau tahu, dan alasan singkat kenapa cocok.\n"
         . 'Lalu beri 12 kata kunci pencarian YouTube (dalam bahasa video bahan) untuk menemukan episode / video bahan yang cocok, '
         . 'misalnya tema yang sering jadi clip viral di gaya ini.';
@@ -287,7 +293,7 @@ function bh_search_url(string $q, int $maxAge, int $minDur): string
 {
     $f = '';
     if ($maxAge) {
-        $f .= "\x08" . chr($maxAge <= 7 ? 3 : ($maxAge <= 31 ? 4 : 5)); // 3 = minggu ini, 4 = bulan ini, 5 = tahun ini
+        $f .= "\x08" . chr($maxAge <= 1 ? 2 : ($maxAge <= 7 ? 3 : ($maxAge <= 31 ? 4 : 5))); // 2 = hari ini, 3 = minggu ini, 4 = bulan ini, 5 = tahun ini
     }
     $f .= "\x10\x01"; // hanya video
     if ($minDur >= 20) {
@@ -310,6 +316,7 @@ function bh_item(array $e, string $src, string $via, array $ch = []): ?array
         'channel_id' => (string) ($e['channel_id'] ?? $ch['cid'] ?? ''),
         'duration' => (int) ($e['duration'] ?? 0), 'views' => (int) ($e['view_count'] ?? 0), 'ts' => ($t = (int) ($e['timestamp'] ?? 0)) > 1e9 ? $t : 0,
         'thumb' => "https://i.ytimg.com/vi/$id/mqdefault.jpg", 'src' => $src, 'via' => $via,
+        'verified' => !empty($e['channel_is_verified']) || !empty($ch['verified']),
     ];
 }
 
@@ -367,10 +374,91 @@ function bh_resolve_channels(array &$chs): void
             $chs[$i]['cid'] = $best['channel_id'];
             $chs[$i]['name'] = mb_substr((string) $best['channel'], 0, 80);
             $chs[$i]['handle'] = (string) ($best['uploader_id'] ?? $chs[$i]['handle']);
+            $chs[$i]['verified'] = !empty($best['channel_is_verified']);
         } else {
             $chs[$i]['bad'] = true; // tidak ketemu di YouTube: tidak dipakai
         }
     }
+}
+
+/**
+ * Jumlah subscriber tiap channel (dibaca dari halaman channel lewat yt-dlp, paralel), disimpan di $st['subs'][cid] = [jumlah, waktu].
+ * Mengembalikan [cid => jumlah]; -1 = tidak terbaca (tidak ikut disaring).
+ */
+function bh_fill_subs(array $cids, array &$st): array
+{
+    $st['subs'] ??= [];
+    $cmds = [];
+    foreach (array_unique($cids) as $cid) {
+        if (preg_match('/^UC[A-Za-z0-9_-]{22}$/', $cid) && (($st['subs'][$cid][1] ?? 0) < time() - BH_SUBS_TTL)) {
+            $cmds[$cid] = ytdlp_cmd() . ' --flat-playlist -J --no-warnings --socket-timeout 15 --playlist-end 1 -- '
+                . escapeshellarg("https://www.youtube.com/channel/$cid/videos");
+        }
+    }
+    foreach ($cmds ? bh_parallel(array_slice($cmds, 0, 40, true), 40) : [] as $cid => $raw) {
+        $n = json_decode($raw, true)['channel_follower_count'] ?? null;
+        if (is_numeric($n)) {
+            $st['subs'][$cid] = [(int) $n, time()];
+        }
+    }
+    $out = [];
+    foreach ($cids as $cid) {
+        $out[$cid] = $st['subs'][$cid][0] ?? -1;
+    }
+    return $out;
+}
+
+/**
+ * Pastikan bahan dari SUMBER ASLI: tiap channel dinilai sekali oleh AI (lalu diingat di $st['src']):
+ *   ok = channel milik acara / podcast / tokohnya sendiri (termasuk channel clip resmi acara, atau acara yang mengundang tamu itu);
+ *   re = reupload / kompilasi / channel motivasi / fan page yang memotong konten orang lain.
+ * Kalau AI tidak yakin: channel terverifikasi dianggap asli, yang tidak terverifikasi dibuang.
+ * $chans: [cid => ['name' => , 'verified' => bool, 'titles' => [...]]]. Mengembalikan [cid => 'ok'|'re'].
+ */
+function bh_check_sources(array $chans, array &$st, array $trusted = []): array
+{
+    $st['src'] ??= [];
+    $ask = [];
+    foreach ($chans as $cid => $c) {
+        if (isset($trusted[$cid])) {
+            $st['src'][$cid] = 'ok';
+        } elseif (!isset($st['src'][$cid])) {
+            $ask[$cid] = $c;
+        }
+    }
+    if ($ask) {
+        $ids = array_keys($ask);
+        $lines = [];
+        foreach ($ids as $i => $cid) {
+            $c = $ask[$cid];
+            $lines[] = "$i. {$c['name']}" . ($c['verified'] ? ' (terverifikasi)' : ' (tidak terverifikasi)')
+                . ' — contoh judul: ' . implode(' | ', array_slice(array_map(fn($t) => mb_substr($t, 0, 90), $c['titles']), 0, 3));
+        }
+        $r = gemini_quick("Tentukan apakah tiap channel YouTube di bawah ini SUMBER ASLI kontennya atau REUPLOADER.\n"
+            . "ok = channel resmi milik podcast / acara / tokoh itu sendiri, channel clip resmi acara itu, media yang memproduksi wawancaranya, "
+            . "atau acara lain yang memang mengundang tokoh itu sebagai tamu (mis. Andrew Huberman jadi tamu di podcast Chris Williamson = ok).\n"
+            . "re = channel yang memotong / mengompilasi / mengunggah ulang video orang lain: channel motivasi, quotes, fan page, kompilasi, "
+            . "\"best of\", channel AI voice-over, terjemahan / subtitle ulang (mis. \"Inspire With Selva\" yang mengunggah potongan Andrew Huberman = re).\n"
+            . "unsure = benar-benar tidak tahu.\n\n" . implode("\n", $lines),
+            ['type' => 'OBJECT', 'properties' => ['items' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT', 'properties' => [
+                'i' => ['type' => 'INTEGER'], 'v' => ['type' => 'STRING', 'enum' => ['ok', 're', 'unsure']]], 'required' => ['i', 'v']]]],
+             'required' => ['items']], 0.1);
+        if (!$r) {
+            throw new RuntimeException('AI sedang sibuk, coba lagi sebentar.');
+        }
+        $got = [];
+        foreach ((array) $r['items'] as $x) {
+            $cid = $ids[(int) ($x['i'] ?? -1)] ?? null;
+            if ($cid !== null) {
+                $got[$cid] = (string) $x['v'];
+            }
+        }
+        foreach ($ask as $cid => $c) {
+            $v = $got[$cid] ?? 'unsure';
+            $st['src'][$cid] = $v === 'unsure' ? ($c['verified'] ? 'ok' : 're') : $v;
+        }
+    }
+    return array_intersect_key($st['src'], $chans);
 }
 
 /**
@@ -390,8 +478,42 @@ function bh_search(string $pid, bool $moreChannels = false): array
     }
     $chs = &$st['plan']['channels'];
     bh_resolve_channels($chs);
+    $refIds = [];
+    $planSrc = [];
+    foreach ($chs as $c) {
+        if (!empty($c['cid'])) {
+            if (!empty($c['ref'])) {
+                $refIds[$c['cid']] = true;   // referensi pilihan user selalu dipercaya
+            }
+            $planSrc[$c['cid']] = ['name' => $c['name'], 'verified' => !empty($c['verified']), 'titles' => [$c['why'] ?? '']];
+        }
+    }
+    // Channel yang disarankan AI tapi audiensnya masih kecil tidak dipantau (referensi user tetap dipakai)
+    $minSubs = (int) ($p['min_subs'] ?? 10000);
+    $subs = bh_fill_subs(array_keys(array_diff_key($planSrc, $refIds)), $st);
+    foreach ($chs as &$c) {
+        if (!empty($c['cid']) && empty($c['ref'])) {
+            $c['subs'] = $subs[$c['cid']] ?? -1;
+            if ($minSubs && $c['subs'] >= 0 && $c['subs'] < $minSubs) {
+                $c['bad'] = true;
+                $c['small'] = true;
+            } elseif (!empty($c['small'])) {
+                unset($c['bad'], $c['small']);
+            }
+        }
+    }
+    unset($c);
+    $planSrc = array_filter($planSrc, fn($k) => isset($refIds[$k]) || !($minSubs && ($subs[$k] ?? -1) >= 0 && $subs[$k] < $minSubs), ARRAY_FILTER_USE_KEY);
+    $verdict = bh_check_sources($planSrc, $st, $refIds);
+    foreach ($chs as &$c) {
+        if (!empty($c['cid']) && ($verdict[$c['cid']] ?? 'ok') === 're') {
+            $c['bad'] = true;
+            $c['reup'] = true;
+        }
+    }
+    unset($c);
     $blockedIds = array_keys($st['blocked']);
-    $usable = array_keys(array_filter($chs, fn($c) => !empty($c['cid']) && !in_array($c['cid'], $blockedIds, true)));
+    $usable = array_keys(array_filter($chs, fn($c) => !empty($c['cid']) && empty($c['bad']) && !in_array($c['cid'], $blockedIds, true)));
     if (!$usable && !$st['plan']['queries']) {
         throw new RuntimeException('Channel yang disarankan AI tidak ditemukan di YouTube. Coba ubah gaya / referensi, lalu cari lagi.');
     }
@@ -441,6 +563,50 @@ function bh_search(string $pid, bool $moreChannels = false): array
                 continue; // maks. 5 kandidat per channel supaya bervariasi
             }
             $cands[$it['id']] = $it;
+        }
+    }
+    // Audiens minimal: channel dari hasil pencarian yang subscribernya di bawah batas profil dibuang (referensi user dikecualikan)
+    $cidList = array_values(array_unique(array_filter(array_column($cands, 'channel_id'))));
+    $oldCids = array_values(array_unique(array_filter(array_column($st['results'], 'channel_id'))));
+    $subs = bh_fill_subs(array_values(array_unique([...$cidList, ...$oldCids])), $st);
+    $small = 0;
+    foreach ($cands as $id => $c) {
+        $n = $subs[$c['channel_id']] ?? -1;
+        $cands[$id]['subs'] = $n;
+        if ($minSubs && !isset($refIds[$c['channel_id']]) && $n >= 0 && $n < $minSubs) {
+            $st['seen'][$id] = time();
+            unset($cands[$id]);
+            $small++;
+        }
+    }
+    // Sumber asli saja: channel dari hasil pencarian kata kunci dinilai dulu (sekali per channel), reuploader dibuang
+    $srcCh = [];
+    foreach ($cands as $c) {
+        if ($c['channel_id'] !== '') {
+            $srcCh[$c['channel_id']] ??= ['name' => $c['channel'], 'verified' => $c['verified'], 'titles' => []];
+            $srcCh[$c['channel_id']]['titles'][] = $c['title'];
+        }
+    }
+    // Bahan lama (dari sebelum pengecekan sumber) ikut dinilai, supaya reuploader lama juga hilang dari daftar
+    foreach ($st['results'] as $c) {
+        if (($c['channel_id'] ?? '') !== '' && !isset($st['src'][$c['channel_id']])) {
+            $srcCh[$c['channel_id']] ??= ['name' => $c['channel'], 'verified' => !empty($c['verified']), 'titles' => []];
+            $srcCh[$c['channel_id']]['titles'][] = $c['title'];
+        }
+    }
+    $trust = $refIds;
+    foreach ($chs as $c) {
+        if (!empty($c['cid']) && empty($c['bad'])) {
+            $trust[$c['cid']] = true;
+        }
+    }
+    $verdict = $srcCh ? bh_check_sources($srcCh, $st, $trust) : [];
+    $dropped = 0;
+    foreach ($cands as $id => $c) {
+        if ($c['channel_id'] === '' || ($verdict[$c['channel_id']] ?? 're') !== 'ok') {
+            $st['seen'][$id] = time();
+            unset($cands[$id]);
+            $dropped++;
         }
     }
     $cands = array_values($cands);
@@ -501,7 +667,7 @@ function bh_search(string $pid, bool $moreChannels = false): array
     $st['last'] = time();
     unset($chs);
     bh_state_save($pid, $st);
-    return ['added' => count($new), 'checked' => count($cands)];
+    return ['added' => count($new), 'checked' => count($cands) + $dropped + $small, 'reupload' => $dropped, 'small' => $small];
 }
 
 /** Data untuk halaman: profil + hasil (tandai yang sudah di-clip) + channel yang dipantau. */
@@ -511,16 +677,32 @@ function bh_view(string $pid): array
     $clipped = bh_clipped_ids();
     // Batas umur profil berlaku juga untuk bahan lama (mis. setelah batasnya diperketat)
     $age = (int) (bh_profile($pid)['max_age'] ?? 0);
+    $minSubs = (int) (bh_profile($pid)['min_subs'] ?? 10000);
+    $refIds = [];
+    foreach ($st['plan']['channels'] ?? [] as $c) {
+        if (!empty($c['ref']) && !empty($c['cid'])) {
+            $refIds[$c['cid']] = true;
+        }
+    }
     $minTs = $age ? time() - $age * 86400 : 0;
     $res = [];
     foreach ($st['results'] as $r) {
-        if (!isset($st['hidden'][$r['id']]) && !in_array($r['channel_id'], array_keys($st['blocked']), true) && (!$minTs || !$r['ts'] || $r['ts'] >= $minTs)) {
-            $res[] = $r + ['clipped' => isset($clipped[$r['id']])];
+        if (!isset($st['hidden'][$r['id']]) && !in_array($r['channel_id'], array_keys($st['blocked']), true) && (!$minTs || !$r['ts'] || $r['ts'] >= $minTs)
+            && ($st['src'][$r['channel_id']] ?? 'ok') !== 're'
+            && !($minSubs && !isset($refIds[$r['channel_id']]) && ($st['subs'][$r['channel_id']][0] ?? -1) >= 0 && $st['subs'][$r['channel_id']][0] < $minSubs)) {
+            $res[] = ['subs' => $st['subs'][$r['channel_id']][0] ?? -1] + $r + ['clipped' => isset($clipped[$r['id']])];
         }
     }
     $chs = array_values(array_map(fn($c) => ['name' => $c['name'], 'handle' => $c['handle'] ?? '', 'cid' => $c['cid'] ?? '', 'why' => $c['why'] ?? '', 'ref' => !empty($c['ref'])],
-        array_filter($st['plan']['channels'] ?? [], fn($c) => !empty($c['cid']) && !isset($st['blocked'][$c['cid']]))));
-    return ['results' => $res, 'channels' => $chs, 'queries' => $st['plan']['queries'] ?? [], 'blocked' => $st['blocked'],
+        array_filter($st['plan']['channels'] ?? [], fn($c) => !empty($c['cid']) && empty($c['bad']) && !isset($st['blocked'][$c['cid']]))));
+    // Channel yang dilewati karena dinilai reupload (bisa dipulihkan user kalau AI salah)
+    $reup = [];
+    foreach ([...$st['results'], ...array_map(fn($c) => ['channel_id' => $c['cid'] ?? '', 'channel' => $c['name']], $st['plan']['channels'] ?? [])] as $r) {
+        if (($r['channel_id'] ?? '') !== '' && ($st['src'][$r['channel_id']] ?? '') === 're' && !isset($st['blocked'][$r['channel_id']])) {
+            $reup[$r['channel_id']] = $r['channel'];
+        }
+    }
+    return ['results' => $res, 'channels' => $chs, 'queries' => $st['plan']['queries'] ?? [], 'blocked' => $st['blocked'], 'reup' => $reup,
         'hidden' => count($st['hidden']), 'last' => $st['last']];
 }
 
@@ -542,6 +724,14 @@ function bh_block(string $pid, string $cid, string $name, bool $on): void
         $st['blocked'][$cid] = mb_substr($name, 0, 80);
     } else {
         unset($st['blocked'][$cid]);
+        if (($st['src'][$cid] ?? '') === 're') {
+            $st['src'][$cid] = 'ok';   // user menyatakan channel ini bukan reupload
+            foreach ($st['plan']['channels'] ?? [] as $i => $c) {
+                if (($c['cid'] ?? '') === $cid && !empty($c['reup'])) {
+                    unset($st['plan']['channels'][$i]['bad'], $st['plan']['channels'][$i]['reup']);
+                }
+            }
+        }
     }
     bh_state_save($pid, $st);
 }
