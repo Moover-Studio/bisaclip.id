@@ -49,7 +49,7 @@ ensure_dirs();
   .ph h2 { margin: 2px 0 3px; font-size: 16px; }
   .ph .desc { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .pact { display: flex; gap: 6px; flex: none; }
-  .pspec { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.6fr); border-top: 1px solid var(--border); background: rgba(255, 255, 255, .015); }
+  .pspec { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) minmax(0, 1.6fr); border-top: 1px solid var(--border); background: rgba(255, 255, 255, .015); }
   .pspec > div { display: flex; align-items: center; gap: 10px; padding: 12px 16px; min-width: 0; }
   .pspec > div + div { border-left: 1px solid var(--border); }
   .pspec .ico { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--surface-2); color: #8fb8ff; }
@@ -59,6 +59,7 @@ ensure_dirs();
   .pspec .refs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
   .tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 11.5px; color: var(--text-2); }
   .tag.ref { color: #9cc3ff; border-color: rgba(91, 155, 255, .35); }
+  .tag.kw { color: #f0c36b; border-color: rgba(240, 195, 107, .35); }
   @media (max-width: 900px) { .pspec { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pspec > div:nth-child(odd) { border-left: 0; } .pspec > div { border-top: 1px solid var(--border); } .pspec > div:last-child { grid-column: 1 / -1; } }
 
   /* Form profil */
@@ -101,6 +102,8 @@ ensure_dirs();
   .pm .input { padding: 9px 12px; font-size: 13px; border-radius: 9px; }
   .pm select.input { padding: 8px 34px 8px 11px; }
   .pm .fl textarea { min-height: 64px; font-size: 13px; }
+  .pm .fl textarea.ex-in { min-height: 58px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; overflow-x: auto; }
+  .refs .tag .i { width: 11px; height: 11px; vertical-align: -1px; }
   .pm .tags-in { padding: 5px 6px; border-radius: 9px; }
   .pm .tags-in input { font-size: 13px; padding: 3px 4px; }
   .pm .fsec { display: flex; align-items: center; gap: 10px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
@@ -154,6 +157,9 @@ ensure_dirs();
   .vc .badges { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; }
   .bd { padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: .02em; background: rgba(0, 0, 0, .72); color: #fff; }
   .bd.new { background: #3d8bff; }
+  .bd.sh { background: #ff3d5a; color: #fff; }
+  .pm .fgrid .wide2 { grid-column: 1 / -1; }
+  .pm select.input:disabled { opacity: .45; cursor: not-allowed; }
   .bd.used { background: rgba(60, 207, 127, .9); color: #062; }
   .vc .bd-score { position: absolute; left: 8px; bottom: 8px; }
   .vc .bd-score.hi { background: rgba(60, 207, 127, .92); color: #04220f; }
@@ -224,6 +230,13 @@ ensure_dirs();
 const LANGS = [['en', 'Inggris'], ['id', 'Indonesia'], ['any', 'Semua']];
 const DURS = [[10, '10 mnt+'], [20, '20 mnt+'], [30, '30 mnt+'], [40, '40 mnt+'], [60, '1 jam+']];
 const AGES = [[1, '1 hari'], [2, '2 hari'], [3, '3 hari'], [7, '1 minggu'], [14, '2 minggu'], [30, '1 bulan'], [90, '3 bulan'], [180, '6 bulan'], [365, '1 tahun'], [0, 'Semua']];
+const BH_SRCS = [['asli', 'Channel asli saja'], ['clipper', 'Boleh channel clipper']];
+const srcNote = s => s === 'clipper'
+  ? 'Channel clipper / fan ikut dicari, sekecil apa pun channelnya, asal videonya memenuhi batas views. Video AI voice-over & slideshow tetap dibuang.'
+  : 'Hanya channel resmi acara / tokohnya. Channel reupload dan channel kecil di bawah batas subscriber dilewati. Channel referensimu selalu dipakai.';
+const BH_FMTS = [['long', 'Video panjang'], ['shorts', 'Shorts saja'], ['any', 'Panjang + Shorts']];
+const durTxt = p => (p.format || 'long') === 'shorts' ? 'Shorts' : (p.min_dur >= 60 ? '1 jam+' : p.min_dur + ' mnt+') + ((p.format || 'long') === 'any' ? ' + Shorts' : '');
+const VIEWS = [[0, 'Semua'], [1000, '1 rb+'], [10000, '10 rb+'], [50000, '50 rb+'], [100000, '100 rb+'], [500000, '500 rb+'], [1000000, '1 jt+']];
 const SUBS = [[0, 'Semua'], [1000, '1 rb+'], [10000, '10 rb+'], [100000, '100 rb+'], [300000, '300 rb+'], [500000, '500 rb+'], [750000, '750 rb+'], [1000000, '1 jt+']];
 const fmtSubs = n => n == null || n < 0 ? '' : (n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace('.', ',') + ' jt' : n >= 1e3 ? Math.round(n / 1e3) + ' rb' : n) + ' subscriber';
 const S = { profiles: [], id: '', view: null, edit: null, busy: false, sel: new Map(), filter: 'all', lastSeen: 0 };
@@ -241,7 +254,7 @@ const prof = () => S.profiles.find(p => p.id === S.id);
 // Warna avatar per urutan profil (sudut emas → tiap profil jelas beda warnanya)
 const hue = id => { const i = S.profiles.findIndex(p => p.id === id); return ((i < 0 ? S.profiles.length : i) * 137 + 215) % 360; };
 const avatar = (p, cls = '') => `<span class="av ${cls}" style="--h:${hue(p.id)}">${esc((String(p.name || '?').trim()[0] || '?').toUpperCase())}</span>`;
-const profSub = p => `${Object.fromEntries(LANGS)[p.lang] || ''} · ${p.min_dur} mnt+ · ${p.max_age ? '≤ ' + Object.fromEntries(AGES)[p.max_age] : 'semua umur'}`;
+const profSub = p => `${Object.fromEntries(LANGS)[p.lang] || ''} · ${durTxt(p)} · ${p.max_age ? '≤ ' + Object.fromEntries(AGES)[p.max_age] : 'semua umur'}`;
 
 async function load(id = S.id) {
   try {
@@ -279,11 +292,12 @@ function renderPBox() {
       <div class="pact"><button class="btn sm ghost" data-edit>${ic('pencil')} Ubah</button><button class="btn sm ghost danger" data-delp title="Hapus profil" aria-label="Hapus profil">${ic('trash')}</button></div></div>
     <div class="pspec">
       ${spec('caption', 'Bahasa', L[p.lang])}
-      ${spec('film', 'Durasi', p.min_dur >= 60 ? '1 jam+' : p.min_dur + ' menit+')}
+      ${spec('film', 'Format', durTxt(p))}
       ${spec('calendar', 'Diunggah', p.max_age ? 'Maks. ' + A[p.max_age] + ' lalu' : 'Kapan saja')}
-      ${spec('user', 'Subscriber', subs ? SB[subs] : 'Semua')}
+      ${p.source === 'clipper' ? spec('eye', 'Views', p.min_views ? Object.fromEntries(VIEWS)[p.min_views] : 'Semua') : spec('user', 'Subscriber', subs ? SB[subs] : 'Semua')}
+      ${spec('scissors', 'Sumber', p.source === 'clipper' ? 'Asli + clipper' : 'Channel asli')}
       <div><span class="ico">${pfIcon('youtube')}</span><div style="min-width:0"><small>Referensi</small>
-        ${p.refs.length ? `<div class="refs">${p.refs.map(r => `<span class="tag ref">${esc(r)}</span>`).join('')}</div>` : '<b style="color:var(--muted)">Belum ada</b>'}</div></div>
+        ${p.refs.length || (p.examples || []).length || (p.keywords || []).length ? `<div class="refs">${(p.keywords || []).map(r => `<span class="tag kw">${esc(r)}</span>`).join('')}${p.refs.map(r => `<span class="tag ref">${esc(r)}</span>`).join('')}${(p.examples || []).length ? `<span class="tag ref">${ic('play')} ${p.examples.length} contoh video</span>` : ''}</div>` : '<b style="color:var(--muted)">Belum ada</b>'}</div></div>
     </div></div>`;
 }
 
@@ -292,6 +306,7 @@ function segHtml(name, opts, cur, wrap = false) {
 }
 
 function openForm(p) {
+  S.srcTouched = false;
   S.edit = JSON.parse(JSON.stringify(p || {}));
   renderForm();
   $('pmodal').hidden = false;
@@ -307,24 +322,33 @@ function closeForm() {
 function renderForm() {
   const e = S.edit;
   e.refs = e.refs || [];
-  e.lang = e.lang || 'en'; e.min_dur = e.min_dur || 20; e.max_age = e.max_age ?? 365; e.min_subs = e.min_subs ?? 10000;
+  e.lang = e.lang || 'en'; e.min_dur = e.min_dur || 20; e.max_age = e.max_age ?? 365; e.min_subs = e.min_subs ?? 10000; e.format = e.format || 'long'; e.source = e.source || 'asli'; e.min_views = e.min_views ?? 10000; e.examples = e.examples || []; e.keywords = e.keywords || [];
   const opt = (name, opts, cur) => `<select class="input" name="${name}">${opts.map(([v, l]) => `<option value="${v}"${String(v) === String(cur) ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
   $('pm-body').innerHTML = `<div class="pm-h">${avatar({ id: e.id || '', name: e.name || '+' })}<h2 id="pm-title">${e.id ? 'Ubah profil' : 'Profil baru'}<small>${e.id ? 'Ubah gaya, referensi, atau bahasa → AI mencari ulang channel' : 'Satu profil untuk satu akun clip'}</small></h2>
     <button type="button" class="pm-x" data-cancel aria-label="Tutup">${ic('x')}</button></div>
     <form class="pform" id="pform"><div class="pm-body">
     <label class="fl"><span>Nama profil</span><input class="input" name="name" maxlength="60" placeholder="mis. Motivasi quote" value="${esc(e.name || '')}" autocomplete="off"></label>
     <label class="fl"><span>Gaya konten akun</span><textarea class="input" name="desc" maxlength="600" placeholder="mis. Clip motivasi gaya quote: kalimat kuat dari podcast tentang mindset, disiplin, dan makna hidup.">${esc(e.desc || '')}</textarea></label>
-    <div class="fl"><span>Channel referensi</span>
-      <div class="tags-in" id="refs">${e.refs.map((r, i) => `<span class="tag ref">${esc(r)}<button type="button" data-rmref="${i}" aria-label="Hapus">${ic('x')}</button></span>`).join('')}
-        <input id="ref-in" maxlength="80" placeholder="${e.refs.length ? 'Tambah…' : 'mis. The Diary Of A CEO, tekan Enter'}" autocomplete="off"></div></div>
+    <div class="fl"><span>Channel referensi <em>opsional</em></span>
+      <div class="tags-in" id="refs" data-tags="refs">${e.refs.map((r, i) => `<span class="tag ref">${esc(r)}<button type="button" data-rmtag="refs:${i}" aria-label="Hapus">${ic('x')}</button></span>`).join('')}
+        <input id="ref-in" data-tagin="refs" maxlength="80" placeholder="${e.refs.length ? 'Tambah…' : 'Boleh dikosongkan. mis. The Diary Of A CEO, tekan Enter'}" autocomplete="off"></div></div>
+    <div class="fl"><span>Kata kunci <em>opsional · bantu AI paham maksudmu, mis. kompilasi core moment dr tirta, aloy, raditya dika</em></span>
+      <div class="tags-in" id="kws" data-tags="keywords">${e.keywords.map((r, i) => `<span class="tag kw">${esc(r)}<button type="button" data-rmtag="keywords:${i}" aria-label="Hapus">${ic('x')}</button></span>`).join('')}
+        <input id="kw-in" data-tagin="keywords" maxlength="80" placeholder="${e.keywords.length ? 'Tambah…' : 'Ketik kata kunci, tekan Enter'}" autocomplete="off"></div></div>
+    <label class="fl"><span>Contoh video <em>opsional · paling akurat: tempel link video yang persis seperti bahan yang kamu cari, satu per baris</em></span>
+      <textarea class="input ex-in" name="examples" spellcheck="false" placeholder="https://www.youtube.com/shorts/…&#10;https://www.youtube.com/watch?v=…">${esc((e.examples || []).map(id => (typeof id === 'string' && id.length === 11 ? 'https://www.youtube.com/shorts/' + id : id)).join('\n'))}</textarea></label>
     <div class="fsec">Syarat video</div>
     <div class="fgrid">
+      <label class="fl"><span>Format video</span>${opt('format', BH_FMTS, e.format)}</label>
+      <label class="fl"><span>Durasi minimal <em data-durnote>${e.format === 'shorts' ? 'tidak dipakai untuk Shorts' : e.format === 'any' ? 'untuk video panjang' : ''}</em></span>${opt('min_dur', DURS, e.min_dur).replace('<select', e.format === 'shorts' ? '<select disabled' : '<select')}</label>
       <label class="fl"><span>Bahasa</span>${opt('lang', LANGS, e.lang)}</label>
-      <label class="fl"><span>Durasi minimal</span>${opt('min_dur', DURS, e.min_dur)}</label>
+      <label class="fl"><span>Sumber channel</span>${opt('source', BH_SRCS, e.source)}</label>
       <label class="fl"><span>Diunggah paling lama</span>${opt('max_age', AGES.map(([v, l]) => [v, v ? l + ' lalu' : 'Kapan saja']), e.max_age)}</label>
-      <label class="fl"><span>Subscriber minimal</span>${opt('min_subs', SUBS.map(([v, l]) => [v, v ? l + ' subscriber' : 'Semua channel']), e.min_subs)}</label>
+      ${e.source === 'clipper'
+        ? `<label class="fl"><span>Views minimal <em>per video · channel clipper boleh kecil</em></span>${opt('min_views', VIEWS.map(([v, l]) => [v, v ? l + ' views' : 'Semua video']), e.min_views)}</label>`
+        : `<label class="fl"><span>Subscriber minimal</span>${opt('min_subs', SUBS.map(([v, l]) => [v, v ? l + ' subscriber' : 'Semua channel']), e.min_subs)}</label>`}
     </div>
-    <p class="fhint">Channel kecil di bawah batas subscriber dan channel reupload tidak direkomendasikan. Channel referensimu selalu dipakai.</p>
+    <p class="fhint" data-srcnote>${srcNote(e.source)}</p>
     </div>
     <div class="fact"><button type="button" class="btn ghost" data-cancel>Batal</button>
       <button type="submit" class="btn primary">${ic(e.id ? 'save' : 'search')} ${e.id ? 'Simpan' : 'Simpan & cari bahan'}</button></div>
@@ -372,7 +396,7 @@ function card(r) {
   const fresh = r.at > S.lastSeen && !r.clipped;
   return `<div class="vc ${on ? 'on' : ''}" data-v="${r.id}" role="checkbox" aria-checked="${on}" tabindex="0">
     <div class="th"><img src="${esc(r.thumb)}" alt="" loading="lazy"><span class="ck">${ic('check')}</span>
-      <div class="badges">${r.clipped ? '<span class="bd used">Sudah di-clip</span>' : fresh ? '<span class="bd new">Baru</span>' : ''}</div>
+      <div class="badges">${r.clipped ? '<span class="bd used">Sudah di-clip</span>' : fresh ? '<span class="bd new">Baru</span>' : ''}${r.short ? '<span class="bd sh">Shorts</span>' : ''}</div>
       <span class="bd bd-score ${sc}" title="Kecocokan menurut AI">${r.score}/10</span>
       ${r.duration ? `<span class="dur">${fmtDur(r.duration)}</span>` : ''}</div>
     <div class="body"><div class="t" title="${esc(r.title)}">${esc(r.title)}</div>
@@ -380,8 +404,8 @@ function card(r) {
       <div class="m up" title="${r.ts ? 'Diunggah sekitar ' + esc(fmtDay(r.ts)) : ''}">${ic('calendar')} ${r.ts ? 'Diunggah ' + esc(fmtAge(r.ts)) : 'Tanggal upload tidak diketahui'}</div>
       ${r.why ? `<div class="why">${esc(r.why)}</div>` : ''}</div>
     <div class="acts">
-      <a class="btn sm ghost" href="${esc(r.url)}" target="_blank" rel="noopener" title="Tonton di YouTube" data-stop>${ic('external')}</a>
-      <button class="btn sm ghost" data-copy="${esc(r.url)}" title="Salin link">${ic('copy')}</button>
+      <a class="btn sm ghost" href="${esc(r.short ? 'https://www.youtube.com/shorts/' + r.id : r.url)}" target="_blank" rel="noopener" title="Tonton di YouTube" data-stop>${ic('external')}</a>
+      <button class="btn sm ghost" data-copy="${esc(r.short ? 'https://www.youtube.com/shorts/' + r.id : r.url)}" title="Salin link">${ic('copy')}</button>
       <span class="sp"></span>
       ${r.channel_id ? `<button class="btn sm ghost" data-block="${esc(r.channel_id)}" data-name="${esc(r.channel)}" title="Jangan tampilkan channel ini lagi">${ic('ban')}</button>` : ''}
       <button class="btn sm ghost" data-hide="${r.id}" title="Sembunyikan video ini">${ic('eye-off')}</button>
@@ -410,7 +434,7 @@ async function search(more = false) {
   try {
     const d = await api('bahan_search', { id: S.id, more });
     S.view = { ...S.view, ...d };
-    const re = (d.reupload ? ` · ${d.reupload} video reupload dilewati` : '') + (d.small ? ` · ${d.small} dari channel kecil dilewati` : '');
+    const re = (d.reupload ? ` · ${d.reupload} video reupload dilewati` : '') + (d.small ? ` · ${d.small} dari channel kecil dilewati` : '') + (d.lowviews ? ` · ${d.lowviews} video sepi views dilewati` : '');
     toast((d.added ? `${d.added} bahan baru ditemukan` : 'Belum ada bahan baru yang cocok. Coba "Channel lain".') + re);
   } catch (e) { toast(e.message); }
   clearInterval(tm);
@@ -441,11 +465,21 @@ $('pbox').addEventListener('click', async e => {
 });
 $('pmodal').addEventListener('mousedown', e => { if (e.target === $('pmodal')) closeForm(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('pmodal').hidden) closeForm(); });
+$('pmodal').addEventListener('change', e => {
+  const f = $('pform');
+  if (e.target.name === 'source') { S.srcTouched = true; syncForm(); renderForm(); return; }
+  if (e.target.name !== 'format') return;
+  const v = e.target.value;
+  // Profil baru: Shorts biasanya dari clipper, jadi sumber clipper disarankan
+  if (!S.edit.id && v === 'shorts' && !S.srcTouched && f.source.value !== 'clipper') { f.source.value = 'clipper'; syncForm(); renderForm(); return; }
+  f.min_dur.disabled = v === 'shorts';
+  f.querySelector('[data-durnote]').textContent = v === 'shorts' ? 'tidak dipakai untuk Shorts' : v === 'any' ? 'untuk video panjang' : '';
+});
 $('pmodal').addEventListener('click', e => {
   const t = e.target;
   if (t.closest('[data-cancel]')) return closeForm();
-  const rm = t.closest('[data-rmref]');
-  if (rm) { syncForm(); S.edit.refs.splice(+rm.dataset.rmref, 1); renderForm(); return $('ref-in').focus(); }
+  const rm = t.closest('[data-rmtag]');
+  if (rm) { const [k, i] = rm.dataset.rmtag.split(':'); syncForm(); S.edit[k].splice(+i, 1); renderForm(); return tagIn(k)?.focus(); }
   const sb = t.closest('[data-seg] button');
   if (sb) {
     const name = sb.parentNode.dataset.seg;
@@ -453,7 +487,8 @@ $('pmodal').addEventListener('click', e => {
     S.edit[name] = name === 'lang' ? sb.dataset.v : +sb.dataset.v;
     sb.parentNode.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === sb));
   }
-  if (t.closest('#refs') && t.id !== 'ref-in') $('ref-in')?.focus();
+  const box = t.closest('[data-tags]');
+  if (box && !t.matches('input')) tagIn(box.dataset.tags)?.focus();
 });
 function syncForm() {
   const f = $('pform');
@@ -461,19 +496,29 @@ function syncForm() {
   S.edit.name = f.name.value;
   S.edit.desc = f.desc.value;
   S.edit.lang = f.lang.value;
-  for (const k of ['min_dur', 'max_age', 'min_subs']) S.edit[k] = +f[k].value;
-  const v = $('ref-in').value.trim();
-  if (v && !S.edit.refs.some(r => r.toLowerCase() === v.toLowerCase())) S.edit.refs.push(v);
-  $('ref-in').value = '';
+  S.edit.format = f.format.value;
+  S.edit.source = f.source.value;
+  S.edit.examples = f.examples.value.split(/\s+/).filter(Boolean);
+  if (f.min_views) S.edit.min_views = +f.min_views.value;
+  for (const k of ['min_dur', 'max_age', 'min_subs']) if (f[k]) S.edit[k] = +f[k].value;
+  for (const k of ['refs', 'keywords']) {
+    const inp = tagIn(k);
+    for (const v of inp.value.split(',').map(x => x.trim()).filter(Boolean)) {
+      if (!S.edit[k].some(r => r.toLowerCase() === v.toLowerCase())) S.edit[k].push(v);
+    }
+    inp.value = '';
+  }
 }
+function tagIn(k) { return document.querySelector(`[data-tagin="${k}"]`); }
 $('pmodal').addEventListener('keydown', e => {
-  if (e.target.id !== 'ref-in') return;
+  const k = e.target.dataset?.tagin;
+  if (!k) return;
   if (e.key === 'Enter' || e.key === ',') {
     e.preventDefault();
     if (!e.target.value.trim()) return;
-    syncForm(); renderForm(); $('ref-in').focus();
-  } else if (e.key === 'Backspace' && !e.target.value && S.edit.refs.length) {
-    syncForm(); S.edit.refs.pop(); renderForm(); $('ref-in').focus();
+    syncForm(); renderForm(); tagIn(k).focus();
+  } else if (e.key === 'Backspace' && !e.target.value && S.edit[k].length) {
+    syncForm(); S.edit[k].pop(); renderForm(); tagIn(k).focus();
   }
 });
 $('pmodal').addEventListener('submit', async e => {
