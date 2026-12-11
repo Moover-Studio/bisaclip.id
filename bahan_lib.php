@@ -11,7 +11,15 @@ const BH_DURS = [10, 20, 30, 40, 60];          // durasi minimal (menit)
 const BH_AGES = [1, 2, 3, 7, 14, 30, 90, 180, 365, 0]; // umur maksimal (hari, 0 = semua)
 const BH_SUBS = [0, 1000, 10000, 100000, 300000, 500000, 750000, 1000000];   // subscriber minimal channel sumber
 const BH_VIEWS = [0, 1000, 10000, 50000, 100000, 500000, 1000000];   // views minimal per video (mode clipper)
-const BH_EX_MAX = 20;                      // contoh video maks. per profil
+const BH_EX_MAX = 20;
+// Jenis konten Shorts: edit "[tokoh] core" / momen tunggal / Top 5 & kompilasi / semua
+const BH_KINDS = ['any', 'core', 'moment', 'top'];
+const BH_KIND_TXT = [
+    'core' => 'video EDIT "[tokoh] core": montase cepat bergaya meme yang menyambung banyak potongan khas satu tokoh (biasanya diberi musik / efek), '
+        . 'judulnya memakai pola "[tokoh] core", "[tokoh] core edit", atau "[tokoh] mentality". BUKAN video Top 5 / daftar bernomor, BUKAN satu momen tunggal',
+    'moment' => 'MOMEN TUNGGAL: satu kejadian lucu / khas tokoh, 5–30 detik, tanpa daftar Top 5 dan bukan montase / kompilasi',
+    'top' => 'video TOP 5 / KOMPILASI: beberapa momen tokoh disusun berurutan (mis. "Top 5 momen lucu X", "kompilasi X ngakak")',
+];                      // contoh video maks. per profil
 const BH_TAG_SKIP = ['shorts', 'short', 'viral', 'viralvideo', 'viralshorts', 'trending', 'trendingshorts', 'fyp', 'foryou', 'foryoupage', 'funny',
     'shortvideo', 'shortsvideo', 'masukberanda', 'core', 'meme', 'memes', 'lucu', 'ngakak', 'youtubeshorts', 'reels', 'tiktok', 'xyzbca', 'explore'];
 const BH_SUBS_TTL = 30 * 86400;            // jumlah subscriber channel dibaca ulang tiap 30 hari
@@ -145,6 +153,21 @@ function bh_example_lines(array $ex, int $max = 14): string
     return implode("\n", $l);
 }
 
+/** Judul video cocok dengan jenis konten profil? (penyaring pasti, sebelum dinilai AI) */
+function bh_kind_ok(array $it, string $kind): bool
+{
+    $title = (string) ($it['title'] ?? '');
+    // Shorts dari halaman hashtag "#Xcore" / "#Xmentality": hashtag-nya ada di deskripsi, judulnya sering tanpa kata "core"
+    $coreTag = !empty($it['coretag']);
+    $isTop = (bool) preg_match('/\btop\s*\d+|\bkompilasi\b|\bcompilation\b|\bpart\s*\d+/iu', $title);
+    return match ($kind) {
+        'core' => !$isTop && ($coreTag || (bool) preg_match('/\bcore\b|#\w*core\b|mentality/iu', $title)),
+        'moment' => !$isTop && !$coreTag && !preg_match('/\bcore\b|#\w*core\b|mentality/iu', $title),
+        'top' => $isTop,
+        default => true,
+    };
+}
+
 /** Profil dari input user (dibersihkan). */
 function bh_profile_clean(array $in, ?array $cur = null): array
 {
@@ -176,6 +199,7 @@ function bh_profile_clean(array $in, ?array $cur = null): array
         'source' => in_array($in['source'] ?? '', ['asli', 'clipper'], true) ? $in['source'] : 'asli',
         'examples' => bh_parse_examples($in['examples'] ?? []),
         'keywords' => array_slice($kws, 0, 10),
+        'kind' => in_array($in['kind'] ?? '', BH_KINDS, true) ? $in['kind'] : 'any',
         'min_views' => in_array((int) ($in['min_views'] ?? -1), BH_VIEWS, true) ? (int) $in['min_views'] : 10000,
         'created' => $cur['created'] ?? time(),
     ];
@@ -201,7 +225,7 @@ function bh_profile_save(array $in): array
     $p = bh_profile_clean($in, $cur);
     if ($cur) {
         // Gaya / referensi / bahasa berubah: channel & kata kunci dicari ulang di pencarian berikutnya
-        if ($cur['desc'] !== $p['desc'] || $cur['refs'] !== $p['refs'] || $cur['lang'] !== $p['lang'] || ($cur['format'] ?? 'long') !== $p['format'] || bh_clipper($cur) !== bh_clipper($p) || ($cur['examples'] ?? []) !== $p['examples'] || ($cur['keywords'] ?? []) !== $p['keywords']) {
+        if ($cur['desc'] !== $p['desc'] || $cur['refs'] !== $p['refs'] || $cur['lang'] !== $p['lang'] || ($cur['format'] ?? 'long') !== $p['format'] || bh_clipper($cur) !== bh_clipper($p) || ($cur['examples'] ?? []) !== $p['examples'] || ($cur['keywords'] ?? []) !== $p['keywords'] || ($cur['kind'] ?? 'any') !== $p['kind']) {
             $st = bh_state($p['id']);
             $st['plan'] = null;
             bh_state_save($p['id'], $st);
@@ -346,8 +370,8 @@ function bh_plan(array $p, array $st, bool $more = false): array
         . 'Gaya akun: ' . ($p['desc'] ?: '-') . "\n"
         . ($p['refs'] ? 'Channel yang biasa dipakai sebagai bahan: ' . implode(', ', $p['refs']) . "\n" : '')
         . (!empty($p['keywords']) ? 'KATA KUNCI dari user (ini maksud user yang paling tepat, WAJIB diikuti): ' . implode(' | ', $p['keywords']) . "\n"
-            . "Pahami kata kunci itu sebagai FORMAT konten + TOKOH / TOPIK. Contoh: \"kompilasi core moment A B\" (A dan B nama tokoh) = video pendek kompilasi momen lucu / khas (\"[tokoh] core\", \"top 5 momen lucu [tokoh]\", \"[tokoh] ngakak\") "
-            . "untuk TIAP tokoh (A dan B), yang biasanya dibuat akun clipper, bukan video resmi tokohnya. Nama tokoh bisa ditulis tanpa spasi (mis. \"radityadika\" = Raditya Dika).\n" : '')
+            . "Pahami kata kunci itu sebagai FORMAT konten + TOKOH / TOPIK. Contoh: \"kompilasi core moment A B\" (A dan B nama tokoh) = konten pendek tentang momen khas TIAP tokoh (A dan B), yang biasanya dibuat akun clipper, bukan video resmi tokohnya; "
+            . "bentuk videonya mengikuti JENIS KONTEN di bawah kalau ditentukan. Nama tokoh bisa ditulis tanpa spasi (mis. \"radityadika\" = Raditya Dika).\n" : '')
         . ($ex ? "CONTOH VIDEO yang persis dicari user (cari video LAIN yang format & isinya seperti ini, jangan menafsirkan sendiri):\n" . bh_example_lines($ex) . "\n" : '')
         . 'Bahasa video bahan: ' . bh_lang_name($p['lang']) . "\n"
         . "WAJIB cari di Google / YouTube dulu. Sebutkan 14 channel YouTube yang MASIH AKTIF upload dan isinya cocok jadi bahan clip dengan gaya itu "
@@ -366,13 +390,15 @@ function bh_plan(array $p, array $st, bool $more = false): array
                 . "Kalau gaya akun menyebut TOKOH tertentu (mis. \"dr. Tirta core\"), WAJIB sertakan channel resmi tokoh itu sendiri di urutan pertama, "
                 . "lalu channel acara / podcast tempat tokoh itu sering tampil; semua kata kunci juga harus memuat nama tokoh itu.\n")
         . "Untuk tiap channel: nama channel persis seperti di YouTube, handle @ kalau tahu, dan alasan singkat kenapa cocok.\n"
-        . (!empty($p['keywords']) ? "Kata kunci pencarian WAJIB memuat format + nama tokoh / topik dari kata kunci user, dengan variasi judul yang biasa dipakai pembuat konten sejenis "
-            . "(mis. \"X core\", \"top 5 ngakak X\", \"momen lucu X\", \"X mentality\"). Kalau ada beberapa tokoh / topik, buat kata kunci untuk SETIAP tokoh dan urutkan BERGANTIAN antar tokoh. "
+        . (($k = $p['kind'] ?? 'any') !== 'any' ? 'JENIS KONTEN yang dicari (WAJIB, jangan ditafsirkan lain): ' . BH_KIND_TXT[$k] . ".\n"
+            . ($k === 'core' ? "Kata kunci WAJIB berpola \"[nama tokoh] core\", \"[nama tokoh] core edit\", atau \"[nama tokoh] mentality\"; JANGAN pakai kata top 5 / kompilasi / momen lucu.\n" : '') : '')
+        . (!empty($p['keywords']) ? "Kata kunci pencarian WAJIB memuat format + nama tokoh / topik dari kata kunci user, dengan variasi judul yang biasa dipakai pembuat konten sejenis. Kalau ada beberapa tokoh / topik, buat kata kunci untuk SETIAP tokoh dan urutkan BERGANTIAN antar tokoh. "
             . "Channel yang disebut: akun yang rutin membuat konten seperti itu.\n" : '')
         . ($ex ? "Karena ada contoh video: channel yang disebut harus channel yang membuat video SEPERTI CONTOH (mis. clipper / akun kompilasi yang sejenis), "
             . "dan kata kunci WAJIB meniru pola judul contoh (frasa khas + nama tokoh / topik yang sama, mis. kalau contohnya \"Top 5 Ngakak X Core\" maka \"X core\", \"top 5 ngakak X\", \"momen lucu X\"), bukan topik umum.\n" : '')
         . 'Lalu beri 12 kata kunci pencarian YouTube (dalam bahasa video bahan) untuk menemukan episode / video bahan yang cocok, '
         . 'misalnya tema yang sering jadi clip viral di gaya ini. Kata kunci PENDEK: 2–4 kata, seperti yang diketik orang di kolom cari YouTube.'
+        . "\nSebutkan juga nama TOKOH yang dimaksud user (kalau ada), ditulis seperti orang biasa mengetiknya di YouTube (mis. \"dr tirta\", \"aloy\", \"raditya dika\")."
         . ($fmt !== 'long' ? "\nTerakhir, beri sampai 6 hashtag YouTube yang KHAS dipakai konten sejenis (mis. nama tokoh digabung tanpa spasi, nama acara / event), tanpa tanda #, bukan hashtag umum seperti viral / shorts / fyp / lucu." : '');
     $report = bh_grounded($prompt);
     $r = gemini_quick("Laporan:\n$report\n\nUbah laporan di atas jadi data, tanpa menambah informasi. why: Bahasa Indonesia, maks. 90 karakter.",
@@ -381,6 +407,7 @@ function bh_plan(array $p, array $st, bool $more = false): array
                 'name' => ['type' => 'STRING'], 'handle' => ['type' => 'STRING'], 'why' => ['type' => 'STRING']], 'required' => ['name', 'handle', 'why']]],
             'queries' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING']],
             'hashtags' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING']],
+            'figures' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING']],
         ], 'required' => ['channels', 'queries']], 0.2);
     if (!$r || empty($r['channels'])) {
         throw new RuntimeException('AI tidak berhasil menemukan channel. Coba lagi sebentar.');
@@ -416,6 +443,32 @@ function bh_plan(array $p, array $st, bool $more = false): array
         $qs = array_values(array_unique([...$own, ...$qs]));
     }
     // Hashtag khas dari contoh (mis. #aloy) diselipkan di depan: halaman hashtag-nya berisi Shorts sejenis
+    // Jenis "core": kata kunci pasti per tokoh ("X core", "X core edit", "X mentality", "#Xcore") di depan
+    if (($p['kind'] ?? 'any') === 'core') {
+        $core = [];
+        $figs = (array) ($r['figures'] ?? []);
+        if (!$figs) {   // AI tidak menyebut tokoh: pakai kata kunci user yang pendek (tanpa kata format)
+            foreach ($p['keywords'] ?? [] as $kw) {
+                $kw = trim(preg_replace('/\b(core|moment|momen|kompilasi|compilation|lucu|ngakak|edit|mentality|top\s*\d*)\b/iu', ' ', $kw));
+                if ($kw !== '' && count(preg_split('/\s+/u', $kw)) <= 3) {
+                    $figs[] = $kw;
+                }
+            }
+        }
+        foreach (array_slice($figs, 0, 6) as $f) {
+            $f = mb_strtolower(trim(preg_replace('/\s+/u', ' ', (string) $f)));
+            if ($f !== '' && mb_strlen($f) <= 40) {
+                $core[] = ["$f core", '#' . preg_replace('/[^\p{L}\p{N}]+/u', '', $f) . 'core', "$f core edit", "$f mentality"];
+            }
+        }
+        $mixC = [];
+        for ($i = 0; $i < 4; $i++) {
+            foreach ($core as $c) {
+                $mixC[] = $c[$i];
+            }
+        }
+        $qs = array_values(array_unique([...$mixC, ...array_filter($qs, fn($q) => preg_match('/core|mentality/iu', $q))]));
+    }
     $aiTags = [];
     foreach ((array) ($r['hashtags'] ?? []) as $t) {
         $t = mb_strtolower(preg_replace('/[^\p{L}\p{N}_]+/u', '', (string) $t));
@@ -423,7 +476,7 @@ function bh_plan(array $p, array $st, bool $more = false): array
             $aiTags[] = $t;
         }
     }
-    $tags = array_map(fn($t) => "#$t", array_slice(array_values(array_unique([...bh_example_tags($ex), ...$aiTags])), 0, 8));
+    $tags = ($p['kind'] ?? 'any') === 'core' ? [] : array_map(fn($t) => "#$t", array_slice(array_values(array_unique([...bh_example_tags($ex), ...$aiTags])), 0, 8));
     $mix = [];
     for ($i = 0; $i < max(count($qs), count($tags)); $i++) {
         array_push($mix, ...array_filter([$tags[$i] ?? null, $qs[$i] ?? null]));
@@ -511,15 +564,15 @@ function bh_fill_meta(array &$items, array &$st): void
 {
     $cmds = [];
     foreach ($items as $k => $it) {
-        if ((empty($it['duration']) || $it['channel_id'] === '') && count($cmds) < 48) {
+        if ((empty($it['duration']) || $it['channel_id'] === '' || trim((string) $it['title']) === '') && count($cmds) < 48) {
             $cmds[$k] = ytdlp_cmd() . ' --skip-download --no-warnings --socket-timeout 15 --print '
-                . escapeshellarg('%(duration)s|%(view_count)s|%(timestamp)s|%(upload_date)s|%(channel_id)s|%(channel_is_verified)s|%(channel_follower_count)s|%(channel)s')
+                . escapeshellarg('%(duration)s|%(view_count)s|%(timestamp)s|%(upload_date)s|%(channel_id)s|%(channel_is_verified)s|%(channel_follower_count)s|%(channel)s|%(title)s')
                 . ' -- ' . escapeshellarg($it['url']);
         }
     }
     foreach (array_chunk($cmds, 8, true) as $chunk) {
         foreach (bh_parallel($chunk, 40) as $k => $out) {
-            $f = explode('|', trim((string) $out), 8);
+            $f = explode('|', trim((string) $out), 9);
             if (count($f) < 8 || !preg_match('/^UC[\w-]{22}$/', $f[4])) {
                 continue;
             }
@@ -531,6 +584,9 @@ function bh_fill_meta(array &$items, array &$st): void
             $it['channel_id'] = $f[4];
             $it['verified'] = $f[5] === 'True';
             $it['channel'] = mb_substr($f[7], 0, 80);
+            if (trim((string) $it['title']) === '' && ($f[8] ?? '') !== '' && $f[8] !== 'NA') {
+                $it['title'] = mb_substr(trim($f[8]), 0, 200);
+            }
             if (ctype_digit($f[6])) {
                 $st['subs'][$f[4]] = [(int) $f[6], time()];
             }
@@ -750,11 +806,12 @@ function bh_search(string $pid, bool $moreChannels = false): array
         }
         if ($fmt !== 'long') {
             // Shorts: pencarian biasa + "#shorts" (Shorts ikut muncul) & halaman hashtag (isinya Shorts semua)
-            $cmds["q{$j}_s"] = $flat . '--playlist-end 40 --extractor-args youtube:approximate_date -- '
-                . escapeshellarg('https://www.youtube.com/results?search_query=' . rawurlencode("$q #shorts"));
+            // (dulu "$q #shorts"; YouTube kini mengembalikan 0 hasil untuk itu, jadi pencarian biasa lalu Shorts-nya diambil)
+            $cmds["q{$j}_s"] = $flat . '--playlist-end 60 --extractor-args youtube:approximate_date -- '
+                . escapeshellarg('https://www.youtube.com/results?search_query=' . rawurlencode(ltrim($q, '#')));
             $tag = preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower($q));
             if ($tag !== '' && mb_strlen($tag) <= 30 && (str_starts_with($q, '#') || !str_contains(trim($q), ' '))) {   // halaman hashtag hanya untuk hashtag / 1 kata
-                $cmds["q{$j}_h"] = $flat . '--playlist-end 20 -- ' . escapeshellarg('https://www.youtube.com/hashtag/' . rawurlencode($tag) . '/shorts');
+                $cmds["q{$j}_h"] = $flat . '--playlist-end 36 -- ' . escapeshellarg('https://www.youtube.com/hashtag/' . rawurlencode($tag) . '/shorts');
             }
         }
     }
@@ -777,6 +834,11 @@ function bh_search(string $pid, bool $moreChannels = false): array
                     continue;   // pencarian "#shorts": hanya Shorts-nya yang diambil
                 }
                 $it['short'] = true;
+                if (str_ends_with($k, '_h')) {
+                    $tg = mb_strtolower(preg_replace('/[^\p{L}\p{N}]+/u', '', $pickQ[$n]));
+                    $it['tag'] = $tg;
+                    $it['coretag'] = (bool) preg_match('/core|mentality/u', $tg);
+                }
             }
             if (!$it || isset($cands[$it['id']]) || isset($st['seen'][$it['id']]) || isset($st['hidden'][$it['id']]) || isset($clipped[$it['id']])
                 || ($it['channel_id'] !== '' && in_array($it['channel_id'], $blockedIds, true)) || ($minTs && $it['ts'] && $it['ts'] < $minTs)
@@ -810,6 +872,15 @@ function bh_search(string $pid, bool $moreChannels = false): array
             $st['seen'][$id] = time();
             unset($cands[$id]);
             $small++;
+        }
+    }
+    // Jenis konten (core / momen / top 5): judul yang jelas bukan jenisnya dibuang sebelum dinilai AI
+    $wrongKind = 0;
+    foreach (($p['kind'] ?? 'any') !== 'any' ? $cands : [] as $id => $c) {
+        if (!bh_kind_ok($c, $p['kind'])) {
+            $st['seen'][$id] = time();
+            unset($cands[$id]);
+            $wrongKind++;
         }
     }
     // Mode clipper: video dengan views di bawah batas dilewati (channel clipper sering kecil, tapi videonya harus sudah terbukti ditonton)
@@ -859,13 +930,16 @@ function bh_search(string $pid, bool $moreChannels = false): array
         $lines = [];
         foreach ($cands as $i => $c) {
             $lines[] = "$i. {$c['title']} — {$c['channel']} · " . (!empty($c['short']) ? 'Shorts ' . $c['duration'] . ' dtk' : round($c['duration'] / 60) . ' mnt')
-                . ($c['views'] ? ' · ' . number_format($c['views']) . ' views' : '') . ($c['ts'] ? ' · ' . date('M Y', $c['ts']) : '');
+                . ($c['views'] ? ' · ' . number_format($c['views']) . ' views' : '') . ($c['ts'] ? ' · ' . date('M Y', $c['ts']) : '')
+                . (!empty($c['tag']) ? " · diberi hashtag #{$c['tag']}" : '');
         }
         $r = gemini_quick("Kamu kurator bahan untuk akun clip (TikTok / Reels / Shorts).\nGaya akun: " . ($p['desc'] ?: '-') . "\n"
             . ($p['refs'] ? 'Referensi bahan yang biasa dipakai: ' . implode(', ', $p['refs']) . "\n" : '')
+            . (($k = $p['kind'] ?? 'any') !== 'any' ? 'JENIS KONTEN yang dicari: ' . BH_KIND_TXT[$k] . ". Nilai maks. 3 untuk kandidat yang jenisnya lain.\n"
+                . ($k === 'core' ? "Kandidat dengan keterangan \"diberi hashtag #…core / #…mentality\" memang diunggah pembuatnya sebagai konten core (judulnya sering hanya caption), jadi nilai berdasarkan tokohnya.\n" : '') : '')
             . (!empty($p['keywords']) ? 'KATA KUNCI dari user (maksud yang paling tepat): ' . implode(' | ', $p['keywords']) . "\n"
                 . "Nilai tinggi (8–10) hanya untuk kandidat yang format & tokoh / topiknya sesuai kata kunci itu. Nilai maks. 3 untuk video yang tokohnya cocok tapi formatnya beda "
-                . "(mis. kata kunci minta kompilasi momen lucu, tapi videonya vlog / olahraga / edukasi / promosi / opini serius).\n" : '')
+                . "(mis. vlog / olahraga / edukasi / promosi / opini serius).\n" : '')
             . ($ex ? "CONTOH VIDEO yang persis dicari user:\n" . bh_example_lines($ex, 10) . "\n"
                 . "Nilai tinggi (8–10) hanya untuk kandidat yang format & isinya SEPERTI CONTOH (judul / gaya serupa, tokoh / topik sama). "
                 . "Nilai maks. 3 untuk video yang hanya menampilkan tokoh / topiknya tapi formatnya beda dari contoh (mis. vlog, olahraga, edukasi, promosi, opini serius kalau contohnya momen lucu).\n" : '')
@@ -923,7 +997,7 @@ function bh_search(string $pid, bool $moreChannels = false): array
     $st['last'] = time();
     unset($chs);
     bh_state_save($pid, $st);
-    return ['added' => count($new), 'checked' => count($cands) + $dropped + $small + $lowViews, 'reupload' => $dropped, 'small' => $small, 'lowviews' => $lowViews];
+    return ['added' => count($new), 'checked' => count($cands) + $dropped + $small + $lowViews, 'reupload' => $dropped, 'small' => $small, 'lowviews' => $lowViews, 'wrongkind' => $wrongKind];
 }
 
 /** Data untuk halaman: profil + hasil (tandai yang sudah di-clip) + channel yang dipantau. */
@@ -935,6 +1009,7 @@ function bh_view(string $pid): array
     $age = (int) (bh_profile($pid)['max_age'] ?? 0);
     $minSubs = (int) (bh_profile($pid)['min_subs'] ?? 10000);
     $clip = bh_clipper(bh_profile($pid));
+    $kind = bh_profile($pid)['kind'] ?? 'any';
     $minViews = $clip ? (int) (bh_profile($pid)['min_views'] ?? 0) : 0;
     if ($clip) {
         $minSubs = 0;
@@ -949,7 +1024,7 @@ function bh_view(string $pid): array
     $res = [];
     foreach ($st['results'] as $r) {
         if (!isset($st['hidden'][$r['id']]) && !in_array($r['channel_id'], array_keys($st['blocked']), true) && (!$minTs || !$r['ts'] || $r['ts'] >= $minTs)
-            && ($clip || ($st['src'][$r['channel_id']] ?? 'ok') !== 're') && !($minViews && $r['views'] && $r['views'] < $minViews)
+            && ($clip || ($st['src'][$r['channel_id']] ?? 'ok') !== 're') && !($minViews && $r['views'] && $r['views'] < $minViews) && bh_kind_ok($r, $kind)
             && !($minSubs && !isset($refIds[$r['channel_id']]) && ($st['subs'][$r['channel_id']][0] ?? -1) >= 0 && $st['subs'][$r['channel_id']][0] < $minSubs)) {
             $res[] = ['subs' => $st['subs'][$r['channel_id']][0] ?? -1] + $r + ['clipped' => isset($clipped[$r['id']])];
         }

@@ -235,7 +235,8 @@ const srcNote = s => s === 'clipper'
   ? 'Channel clipper / fan ikut dicari, sekecil apa pun channelnya, asal videonya memenuhi batas views. Video AI voice-over & slideshow tetap dibuang.'
   : 'Hanya channel resmi acara / tokohnya. Channel reupload dan channel kecil di bawah batas subscriber dilewati. Channel referensimu selalu dipakai.';
 const BH_FMTS = [['long', 'Video panjang'], ['shorts', 'Shorts saja'], ['any', 'Panjang + Shorts']];
-const durTxt = p => (p.format || 'long') === 'shorts' ? 'Shorts' : (p.min_dur >= 60 ? '1 jam+' : p.min_dur + ' mnt+') + ((p.format || 'long') === 'any' ? ' + Shorts' : '');
+const durTxt = p => (p.format || 'long') === 'shorts' ? ((p.kind && p.kind !== 'any') ? 'Shorts · ' + { core: 'core edit', moment: 'momen', top: 'Top 5' }[p.kind] : 'Shorts') : (p.min_dur >= 60 ? '1 jam+' : p.min_dur + ' mnt+') + ((p.format || 'long') === 'any' ? ' + Shorts' : '');
+const KINDS = [['any', 'Semua jenis'], ['core', 'Edit "[tokoh] core"'], ['moment', 'Momen tunggal'], ['top', 'Top 5 / kompilasi']];
 const VIEWS = [[0, 'Semua'], [1000, '1 rb+'], [10000, '10 rb+'], [50000, '50 rb+'], [100000, '100 rb+'], [500000, '500 rb+'], [1000000, '1 jt+']];
 const SUBS = [[0, 'Semua'], [1000, '1 rb+'], [10000, '10 rb+'], [100000, '100 rb+'], [300000, '300 rb+'], [500000, '500 rb+'], [750000, '750 rb+'], [1000000, '1 jt+']];
 const fmtSubs = n => n == null || n < 0 ? '' : (n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace('.', ',') + ' jt' : n >= 1e3 ? Math.round(n / 1e3) + ' rb' : n) + ' subscriber';
@@ -322,7 +323,7 @@ function closeForm() {
 function renderForm() {
   const e = S.edit;
   e.refs = e.refs || [];
-  e.lang = e.lang || 'en'; e.min_dur = e.min_dur || 20; e.max_age = e.max_age ?? 365; e.min_subs = e.min_subs ?? 10000; e.format = e.format || 'long'; e.source = e.source || 'asli'; e.min_views = e.min_views ?? 10000; e.examples = e.examples || []; e.keywords = e.keywords || [];
+  e.lang = e.lang || 'en'; e.min_dur = e.min_dur || 20; e.max_age = e.max_age ?? 365; e.min_subs = e.min_subs ?? 10000; e.format = e.format || 'long'; e.source = e.source || 'asli'; e.min_views = e.min_views ?? 10000; e.examples = e.examples || []; e.keywords = e.keywords || []; e.kind = e.kind || 'any';
   const opt = (name, opts, cur) => `<select class="input" name="${name}">${opts.map(([v, l]) => `<option value="${v}"${String(v) === String(cur) ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
   $('pm-body').innerHTML = `<div class="pm-h">${avatar({ id: e.id || '', name: e.name || '+' })}<h2 id="pm-title">${e.id ? 'Ubah profil' : 'Profil baru'}<small>${e.id ? 'Ubah gaya, referensi, atau bahasa → AI mencari ulang channel' : 'Satu profil untuk satu akun clip'}</small></h2>
     <button type="button" class="pm-x" data-cancel aria-label="Tutup">${ic('x')}</button></div>
@@ -341,6 +342,7 @@ function renderForm() {
     <div class="fgrid">
       <label class="fl"><span>Format video</span>${opt('format', BH_FMTS, e.format)}</label>
       <label class="fl"><span>Durasi minimal <em data-durnote>${e.format === 'shorts' ? 'tidak dipakai untuk Shorts' : e.format === 'any' ? 'untuk video panjang' : ''}</em></span>${opt('min_dur', DURS, e.min_dur).replace('<select', e.format === 'shorts' ? '<select disabled' : '<select')}</label>
+      ${e.format !== 'long' ? `<label class="fl wide2"><span>Jenis konten <em>untuk Shorts · judul yang jelas beda jenisnya langsung dilewati</em></span>${opt('kind', KINDS, e.kind)}</label>` : ''}
       <label class="fl"><span>Bahasa</span>${opt('lang', LANGS, e.lang)}</label>
       <label class="fl"><span>Sumber channel</span>${opt('source', BH_SRCS, e.source)}</label>
       <label class="fl"><span>Diunggah paling lama</span>${opt('max_age', AGES.map(([v, l]) => [v, v ? l + ' lalu' : 'Kapan saja']), e.max_age)}</label>
@@ -434,7 +436,7 @@ async function search(more = false) {
   try {
     const d = await api('bahan_search', { id: S.id, more });
     S.view = { ...S.view, ...d };
-    const re = (d.reupload ? ` · ${d.reupload} video reupload dilewati` : '') + (d.small ? ` · ${d.small} dari channel kecil dilewati` : '') + (d.lowviews ? ` · ${d.lowviews} video sepi views dilewati` : '');
+    const re = (d.reupload ? ` · ${d.reupload} video reupload dilewati` : '') + (d.small ? ` · ${d.small} dari channel kecil dilewati` : '') + (d.lowviews ? ` · ${d.lowviews} video sepi views dilewati` : '') + (d.wrongkind ? ` · ${d.wrongkind} beda jenis konten dilewati` : '');
     toast((d.added ? `${d.added} bahan baru ditemukan` : 'Belum ada bahan baru yang cocok. Coba "Channel lain".') + re);
   } catch (e) { toast(e.message); }
   clearInterval(tm);
@@ -472,8 +474,7 @@ $('pmodal').addEventListener('change', e => {
   const v = e.target.value;
   // Profil baru: Shorts biasanya dari clipper, jadi sumber clipper disarankan
   if (!S.edit.id && v === 'shorts' && !S.srcTouched && f.source.value !== 'clipper') { f.source.value = 'clipper'; syncForm(); renderForm(); return; }
-  f.min_dur.disabled = v === 'shorts';
-  f.querySelector('[data-durnote]').textContent = v === 'shorts' ? 'tidak dipakai untuk Shorts' : v === 'any' ? 'untuk video panjang' : '';
+  syncForm(); renderForm();
 });
 $('pmodal').addEventListener('click', e => {
   const t = e.target;
@@ -498,6 +499,7 @@ function syncForm() {
   S.edit.lang = f.lang.value;
   S.edit.format = f.format.value;
   S.edit.source = f.source.value;
+  if (f.kind) S.edit.kind = f.kind.value;
   S.edit.examples = f.examples.value.split(/\s+/).filter(Boolean);
   if (f.min_views) S.edit.min_views = +f.min_views.value;
   for (const k of ['min_dur', 'max_age', 'min_subs']) if (f[k]) S.edit[k] = +f[k].value;
