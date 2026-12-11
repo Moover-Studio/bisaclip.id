@@ -109,6 +109,9 @@ async function openRpz(it, ctx) {
   /* Pemilih akun per platform: baris per platform (akun terpilih + foto profil), klik → daftar yang bisa dicari.
      Cocok untuk puluhan akun: cari nama / @username, ↑ ↓ Enter, Esc; "Jangan posting ke …" = lewati platform itu. */
   const initials = a => esc((a.name || a.username || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase() || '?');
+  // Beberapa akun Repliz (kantor, pribadi, …): tiap akun media sosial diberi label akun Repliz pemiliknya
+  const multiKey = new Set(info.accounts.map(a => a.kid)).size > 1;
+  const kTag = a => multiKey && a.klabel ? `<span class="rz-ktag">${esc(a.klabel)}</span>` : '';
   const avatar = (a, cls = 'rz-av') => `<span class="${cls}">${a.picture ? `<img src="${esc(a.picture)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<i>${initials(a)}</i></span>`;
   function paintAccounts() {
     $m('[data-accts]').innerHTML = types.map(ty => {
@@ -118,7 +121,7 @@ async function openRpz(it, ctx) {
         <div class="rz-acct-btn" title="Satu clip hanya untuk satu akun per platform">${head}<span class="rz-acct-v"><em>Sudah dijadwalkan ke ${esc(usedBy[ty].name)}</em></span></div></div>`;
       return `<div class="rz-acct${a ? '' : ' none'}">
         <button type="button" class="rz-acct-btn" data-pick="${ty}" aria-haspopup="listbox">${head}
-          <span class="rz-acct-v">${a ? `${avatar(a)}<b>${esc(a.name || a.username)}</b>${a.username ? `<em>@${esc(a.username.replace(/^@/, ''))}</em>` : ''}` : '<em>Tidak diposting</em>'}</span>
+          <span class="rz-acct-v">${a ? `${avatar(a)}<b>${esc(a.name || a.username)}</b>${a.username ? `<em>@${esc(a.username.replace(/^@/, ''))}</em>` : ''}${kTag(a)}` : '<em>Tidak diposting</em>'}</span>
           <span class="rz-caret">▾</span></button></div>`;
     }).join('');
   }
@@ -140,11 +143,11 @@ async function openRpz(it, ctx) {
     let hi = 0;
     const paint = () => {
       const q = pop.querySelector('.rz-pop-q').value.trim().toLowerCase();
-      const items = [{ id: '', none: true }, ...list.filter(a => !q || `${a.name} ${a.username}`.toLowerCase().includes(q))];
+      const items = [{ id: '', none: true }, ...list.filter(a => !q || `${a.name} ${a.username} ${a.klabel || ''}`.toLowerCase().includes(q))];
       hi = Math.min(hi, items.length - 1);
       pop.querySelector('.rz-pop-list').innerHTML = items.map((a, i) => a.none
         ? `<button type="button" class="rz-opt rz-opt-none${i === hi ? ' hi' : ''}" data-opt="" role="option"><span class="rz-av"><i>–</i></span><b>Jangan posting ke ${RPZ_NAME[ty] || ty}</b>${!st.acc[ty] ? '<span class="rz-ok">✓</span>' : ''}</button>`
-        : `<button type="button" class="rz-opt${i === hi ? ' hi' : ''}" data-opt="${a.id}" role="option">${avatar(a)}<span class="rz-opt-t"><b>${esc(a.name || a.username)}</b>${a.username ? `<em>@${esc(a.username.replace(/^@/, ''))}</em>` : ''}</span>${st.acc[ty] === a.id ? '<span class="rz-ok">✓</span>' : ''}</button>`).join('')
+        : `<button type="button" class="rz-opt${i === hi ? ' hi' : ''}" data-opt="${a.id}" role="option">${avatar(a)}<span class="rz-opt-t"><b>${esc(a.name || a.username)}</b>${a.username ? `<em>@${esc(a.username.replace(/^@/, ''))}</em>` : ''}</span>${kTag(a)}${st.acc[ty] === a.id ? '<span class="rz-ok">✓</span>' : ''}</button>`).join('')
         + (items.length === 1 && q ? `<div class="rz-pop-empty">Tidak ada akun "${esc(q)}"</div>` : '');
       pop.querySelector('.rz-opt.hi')?.scrollIntoView({ block: 'nearest' });
       return items;

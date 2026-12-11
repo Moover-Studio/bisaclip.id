@@ -4,7 +4,10 @@
 // Tampilan: wizard 4 langkah (Topik → Judul → Pengaturan → Proses) + riwayat video narasi.
 require __DIR__ . '/config.php';
 require_once __DIR__ . '/editor_lib.php';
+require_once __DIR__ . '/narasi_styles.php';
 require_local();
+$styles = nar_styles_public();
+$h = fn($v) => htmlspecialchars((string) $v, ENT_QUOTES);
 ensure_dirs();
 ?>
 <!doctype html>
@@ -22,7 +25,7 @@ ensure_dirs();
   .nhead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin: 6px 2px 22px; }
   .eyebrow { font-size: 11.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #7cc4ff; }
   .nhead h1 { margin: 6px 0 6px; font-size: 26px; letter-spacing: -.015em; }
-  .nhead p { margin: 0; max-width: 620px; font-size: 13.5px; line-height: 1.55; color: var(--muted); }
+  .nhead p { margin: 0; max-width: 560px; font-size: 13px; line-height: 1.5; color: var(--muted); }
 
   /* Stepper */
   .stepper { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 18px; }
@@ -33,7 +36,6 @@ ensure_dirs();
   .st .no .i { width: 15px; height: 15px; stroke-width: 2.6; }
   .st .lb { display: grid; line-height: 1.2; white-space: nowrap; }
   .st .lb b { font-size: 13px; font-weight: 700; color: inherit; }
-  .st .lb small { font-size: 11px; color: var(--muted); }
   .st.on { color: var(--text); }
   .st.on .no { border-color: #5B9BFF; background: var(--accent); color: #fff; box-shadow: 0 0 0 4px rgba(61, 139, 255, .18); }
   .st.done { color: var(--text-2); cursor: pointer; }
@@ -43,8 +45,8 @@ ensure_dirs();
   /* Panel langkah */
   .panel { padding: 24px 26px; }
   .panel[hidden] { display: none; }
-  .ph { margin-bottom: 16px; }
-  .ph h2 { margin: 0 0 4px; font-size: 18px; }
+  .ph { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+  .ph h2 { margin: 0; font-size: 18px; letter-spacing: -.01em; }
   .ph p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
   .pf { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
   .pf .sp { flex: 1; }
@@ -66,22 +68,43 @@ ensure_dirs();
   .idea b { font-size: 13px; font-weight: 600; line-height: 1.4; }
   .idea small { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
 
-  /* 2. Judul */
-  .chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 8px 6px 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12.5px; color: var(--text-2); }
-  .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chip button { border: 0; background: none; color: var(--accent-fg); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 2px 6px; }
-  .titles { display: grid; gap: 9px; margin-top: 14px; }
-  .tt { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); cursor: pointer; transition: border-color .15s, background .15s; }
+  /* 2. Judul + riset fakta */
+  .chip { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 5px 6px 5px 12px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 12.5px; color: var(--text-2); }
+  .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+  .chip button { border: 0; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; padding: 3px 10px; }
+  .chip button:hover { color: var(--text); }
+  .tgrid { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; align-items: start; }
+  .titles { display: grid; gap: 8px; }
+  .tt { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 12px; padding: 13px 15px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface-2); cursor: pointer; transition: border-color .15s, background .15s; }
   .tt:hover { border-color: var(--border-strong); }
   .tt.on { border-color: #5B9BFF; background: var(--accent-soft); }
-  .tt input { margin: 2px 0 0; width: 17px; height: 17px; accent-color: #5B9BFF; }
-  .tt b { display: block; font-size: 15px; line-height: 1.35; }
-  .tt .tag { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 999px; background: rgba(61, 139, 255, .14); color: var(--accent-fg); font-size: 11px; font-weight: 700; }
-  .tt span.o { display: block; margin-top: 5px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
-  .own { margin-top: 14px; }
+  .tt input { position: absolute; opacity: 0; pointer-events: none; }
+  .tt .n { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 8px; background: var(--surface-3); font-size: 12px; font-weight: 800; color: var(--muted); }
+  .tt.on .n { background: #5B9BFF; color: #fff; }
+  .tt b { display: block; font-size: 14.5px; line-height: 1.4; }
+  .tt .o { display: flex; align-items: baseline; gap: 8px; margin-top: 5px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .tt .tag { flex: none; padding: 1px 7px; border-radius: 6px; background: rgba(61, 139, 255, .14); color: var(--accent-fg); font-size: 10.5px; font-weight: 700; letter-spacing: .02em; }
+  .tt .o span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tt.on .o span:last-child { white-space: normal; }
+  .own { margin-top: 12px; }
   .own .input { width: 100%; height: 40px; font-size: 13.5px; }
-  .skel { height: 70px; border-radius: 14px; background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)) 0 0 / 200% 100%; animation: sk 1.2s linear infinite; }
+  .skel { height: 64px; border-radius: 13px; background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2)) 0 0 / 200% 100%; animation: sk 1.2s linear infinite; }
   @keyframes sk { to { background-position: -200% 0; } }
+  .rs { position: sticky; top: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); overflow: hidden; }
+  .rs:empty { display: none; }
+  .rs-h { display: flex; align-items: center; gap: 10px; padding: 13px 14px; border-bottom: 1px solid var(--border); }
+  .rs-h .ico { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 9px; background: rgba(46, 204, 113, .14); color: #4cd38a; }
+  .rs-h .ico .i { width: 15px; height: 15px; stroke-width: 2.6; }
+  .rs-h b { display: block; font-size: 13.5px; }
+  .rs-h small { display: block; font-size: 11.5px; color: var(--muted); }
+  .rs-facts { list-style: none; margin: 0; padding: 6px 0; max-height: 380px; overflow-y: auto; counter-reset: f; }
+  .rs-facts li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; padding: 7px 14px; font-size: 12.5px; line-height: 1.5; color: var(--text-2); counter-increment: f; }
+  .rs-facts li::before { content: counter(f); font-size: 11px; font-weight: 700; color: var(--muted); text-align: right; padding-top: 1px; font-variant-numeric: tabular-nums; }
+  .rs-facts li small { display: block; margin-top: 2px; font-size: 11px; color: var(--muted); }
+  .rs-src { display: flex; flex-wrap: wrap; gap: 5px; padding: 11px 14px 13px; border-top: 1px solid var(--border); }
+  .rs-src a { padding: 2px 8px; border-radius: 6px; background: var(--surface-3); color: var(--text-2); font-size: 11px; text-decoration: none; }
+  .rs-src a:hover { color: var(--accent-fg); }
+  .rs-note { padding: 0 14px 12px; font-size: 11px; color: var(--muted); line-height: 1.45; }
 
   /* 3. Pengaturan */
   .setgrid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 22px; align-items: start; }
@@ -103,8 +126,36 @@ ensure_dirs();
   .shape i { display: block; border: 2px solid currentColor; border-radius: 4px; opacity: .8; }
   .shape.on { border-color: #5B9BFF; background: var(--accent-soft); color: var(--accent-fg); }
   .shape small { font-weight: 500; font-size: 10.5px; color: var(--muted); }
+  /* Style video: kartu dengan video contoh (diputar otomatis tanpa suara) */
+  .styles { display: grid; grid-template-columns: repeat(auto-fill, minmax(178px, 1fr)); gap: 12px; }
+  .sty { display: grid; grid-template-rows: auto 1fr; padding: 0; border: 1.5px solid var(--border); border-radius: 14px; background: var(--surface-2); color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
+  .sty:hover { border-color: var(--border-strong); }
+  .sty.on { border-color: #5B9BFF; box-shadow: 0 0 0 3px rgba(91, 155, 255, .18); }
+  .sty .pv { position: relative; height: 290px; background: #000; overflow: hidden; }
+  .sty .pv video, .sty .pv img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .sty .pv .ck { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%; display: none; place-items: center; background: #5B9BFF; color: #fff; }
+  .sty.on .pv .ck { display: grid; }
+  .sty .pv .ck .i { width: 14px; height: 14px; }
+  .sty .bd { padding: 10px 12px 12px; display: grid; gap: 5px; align-content: start; }
+  .sty .bd b { font-size: 13.5px; }
+  .sty .bd p { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+  .sty .tg { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+  .sty .tg span { font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: rgba(255,255,255,.06); color: var(--text-2); }
   .switch-row { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-2); cursor: pointer; }
-  .switch-row input { width: 17px; height: 17px; accent-color: #5B9BFF; }
+  .switch-row input { width: 17px; height: 17px; accent-color: #5B9BFF; flex: none; }
+  .safe-g .switch-row { align-items: flex-start; }
+  .safe-g .switch-row input { margin-top: 2px; }
+  .safe-g .switch-row b { display: block; color: var(--text); font-size: 13.5px; }
+  .safe-g .switch-row small { display: block; margin-top: 3px; font-size: 12px; line-height: 1.5; color: var(--muted); }
+  .safe-note { display: grid; gap: 6px; margin-top: 10px; }
+  .safe-note:empty { display: none; }
+  .safe-note p { margin: 0; padding: 8px 11px; border-radius: 9px; font-size: 12px; line-height: 1.45; background: var(--warn-soft); color: #f5c77e; }
+  .safe-note p.ok { background: var(--ok-soft); color: #8fe3b4; }
+  .cred { margin-top: 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); }
+  .cred-h { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; color: var(--text-2); }
+  .cred-h .grow { flex: 1; }
+  .cred p { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; }
+  .tag.safe { background: var(--ok-soft); color: #8fe3b4; border-color: rgba(60, 207, 127, .3); }
   .sum { position: sticky; top: 14px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
   .sum h4 { margin: 0 0 12px; font-size: 13px; }
   .sum dl { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 7px 10px; margin: 0; font-size: 12.5px; }
@@ -114,66 +165,78 @@ ensure_dirs();
   .sum .est b { color: var(--text-2); }
 
   /* 4. Proses */
-  .prog-top { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; align-items: center; }
-  .prog-th { width: 120px; aspect-ratio: 1; border-radius: 14px; background: var(--surface-2) center / cover; display: grid; place-items: center; color: var(--muted); border: 1px solid var(--border); }
-  .prog-th.v916 { aspect-ratio: 9 / 16; width: 84px; }
-  .prog-th .i { width: 30px; height: 30px; }
-  .prog-h b { display: block; font-size: 18px; line-height: 1.35; }
-  .prog-h small { display: block; margin-top: 4px; font-size: 12.5px; color: var(--muted); }
-  .prog-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  .prog-meta span { padding: 3px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); font-size: 11.5px; color: var(--text-2); }
-  .bigbar { margin-top: 22px; }
-  .bigbar .row { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 8px; }
-  .bigbar .pct { font-size: 30px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1; }
-  .bigbar .tm { font-size: 12.5px; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; line-height: 1.45; }
-  .bigbar .track { height: 10px; border-radius: 10px; background: var(--surface-3); overflow: hidden; }
-  .bigbar .track i { display: block; height: 100%; border-radius: 10px; background: linear-gradient(90deg, #2f6fe0, #5B9BFF); transition: width .6s ease; position: relative; overflow: hidden; }
-  .bigbar .track i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .28), transparent); animation: sh 1.6s linear infinite; }
+  .prog-top { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; }
+  .prog-th { width: 72px; aspect-ratio: 1; border-radius: 12px; background: var(--surface-2) center / cover; display: grid; place-items: center; color: var(--muted); border: 1px solid var(--border); }
+  .prog-th.v916 { aspect-ratio: 9 / 16; width: 54px; }
+  .prog-th .i { width: 22px; height: 22px; }
+  .prog-h b { display: block; font-size: 17px; line-height: 1.35; letter-spacing: -.01em; }
+  .prog-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 5px; font-size: 12px; color: var(--muted); }
+  .prog-meta span + span::before { content: ""; display: inline-block; width: 3px; height: 3px; margin: 0 12px 2px -6px; border-radius: 50%; background: currentColor; opacity: .6; vertical-align: middle; }
+  .prog-acts { display: flex; gap: 6px; }
+  .icon-btn { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; }
+  .icon-btn .i { width: 16px; height: 16px; }
+  .icon-btn.rm:hover { background: var(--err); border-color: transparent; color: #fff; }
+  .pg { margin-top: 20px; padding: 18px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+  .pg-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }
+  .pg-now b { display: block; font-size: 15px; }
+  .pg-now small { display: block; margin-top: 3px; font-size: 12.5px; color: #8fb8ff; min-height: 18px; }
+  .pg-pct { font-size: 28px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1; }
+  .track { height: 6px; margin-top: 14px; border-radius: 6px; background: var(--surface-3); overflow: hidden; }
+  .track i { display: block; height: 100%; border-radius: 6px; background: linear-gradient(90deg, #2f6fe0, #5B9BFF); transition: width .6s ease; position: relative; overflow: hidden; }
+  .track i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .28), transparent); animation: sh 1.6s linear infinite; }
   @keyframes sh { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-  .bigbar.done .track i { background: #1f9d5c; }
-  .bigbar.done .track i::after, .bigbar.err .track i::after { display: none; }
-  .bigbar.err .track i { background: #e5484d; }
-  .phases { margin-top: 22px; }
-  .phase { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 9px 0; position: relative; }
-  .phase:not(:last-child)::before { content: ""; position: absolute; left: 13px; top: 37px; bottom: -8px; width: 2px; background: var(--border); }
-  .phase.done:not(:last-child)::before { background: rgba(61, 139, 255, .45); }
-  .phase .dot { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; border: 1.5px solid var(--border-strong); background: var(--surface); color: var(--muted); font-size: 12px; font-weight: 700; }
-  .phase .dot .i { width: 14px; height: 14px; stroke-width: 2.8; }
-  .phase .dot .spin { width: 14px; height: 14px; }
-  .phase.done .dot { border-color: transparent; background: var(--accent-soft); color: var(--accent-fg); }
-  .phase.on .dot { border-color: #5B9BFF; color: #8fb8ff; box-shadow: 0 0 0 4px rgba(61, 139, 255, .15); }
-  .phase.err .dot { border-color: #e5484d; color: #ff8a80; }
-  .phase b { display: block; font-size: 13.5px; color: var(--text-2); line-height: 1.4; margin-top: 4px; }
-  .phase.on b { color: var(--text); }
-  .phase.wait b { color: var(--muted); font-weight: 500; }
-  .phase small { display: block; margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.45; }
-  .phase.on small { color: #8fb8ff; }
-  .phase.err small { color: #ff8a80; }
-  .phase .ok { font-size: 11.5px; color: var(--muted); margin-top: 6px; }
-  .phase.on .ok { color: #8fb8ff; }
-  .result { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; padding: 16px; border-radius: 14px; background: rgba(31, 157, 92, .1); border: 1px solid rgba(31, 157, 92, .3); align-items: center; }
-  .result.err { background: rgba(229, 72, 77, .08); border-color: rgba(229, 72, 77, .3); }
-  .result .tx { flex: 1; min-width: 220px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
-  .result .tx b { display: block; font-size: 14px; color: var(--text); }
-  .result .btn { height: 38px; }
-  .src { margin-top: 16px; }
-  .facts { margin: 14px 0 4px; padding: 12px 14px; border: 1px solid rgba(46, 204, 113, .28); border-radius: 12px; background: rgba(46, 204, 113, .05); }
-  .facts summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-2); }
-  .facts summary small { font-weight: 500; color: var(--muted); }
-  .facts ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 5px; font-size: 12.5px; color: var(--text-2); line-height: 1.45; max-height: 260px; overflow-y: auto; }
-  .facts ol small { color: var(--muted); }
-  .facts .srcs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  .facts .srcs a { padding: 2px 9px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--accent-fg); font-size: 11.5px; text-decoration: none; }
+  .pg-tm { display: flex; justify-content: space-between; gap: 10px; margin-top: 8px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .pg-steps { list-style: none; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 18px 0 0; padding: 0; }
+  .pg-steps li { display: grid; gap: 7px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .pg-steps li::before { content: ""; height: 3px; border-radius: 3px; background: var(--border-strong); }
+  .pg-steps li.done { color: var(--text-2); }
+  .pg-steps li.done::before { background: #5B9BFF; }
+  .pg-steps li.on { color: var(--text); }
+  .pg-steps li.on::before { background: linear-gradient(90deg, #5B9BFF 50%, var(--border-strong) 50%) 0 0 / 200% 100%; animation: stp 1.4s linear infinite; }
+  @keyframes stp { from { background-position: 100% 0; } to { background-position: 0 0; } }
+  .pg-steps li.err { color: #ff8a80; }
+  .pg-steps li.err::before { background: #e5484d; }
+  .pg-foot { margin-top: 12px; font-size: 12px; color: var(--muted); }
+  /* Selesai */
+  .done-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 20px; padding: 14px 16px; border-radius: 14px; background: rgba(31, 157, 92, .08); border: 1px solid rgba(31, 157, 92, .3); }
+  .done-bar.err { background: rgba(229, 72, 77, .07); border-color: rgba(229, 72, 77, .32); }
+  .done-bar .st-ico { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 50%; background: #1f9d5c; color: #fff; }
+  .done-bar.err .st-ico { background: #e5484d; }
+  .done-bar .st-ico .i { width: 17px; height: 17px; stroke-width: 2.8; }
+  .done-bar .tx { flex: 1; min-width: 200px; }
+  .done-bar .tx b { display: block; font-size: 14.5px; }
+  .done-bar .tx small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); line-height: 1.45; word-break: break-word; }
+  .done-bar .btn { height: 38px; }
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .stats div { padding: 11px 13px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+  .stats b { display: block; font-size: 17px; font-variant-numeric: tabular-nums; }
+  .stats small { font-size: 11.5px; color: var(--muted); }
+  .tabs { display: flex; gap: 4px; margin-top: 22px; border-bottom: 1px solid var(--border); }
+  .tabs button { position: relative; padding: 9px 12px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+  .tabs button em { font-style: normal; margin-left: 5px; padding: 0 6px; border-radius: 6px; background: var(--surface-3); font-size: 11px; }
+  .tabs button.on { color: var(--text); }
+  .tabs button.on::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; border-radius: 2px; background: #5B9BFF; }
+  .tabp { margin-top: 4px; }
+  .tabp .rs { position: static; border: 0; background: none; }
+  .tabp .rs-h { display: none; }
+  .tabp .rs-facts { max-height: none; padding: 8px 0; }
+  .tabp .rs-facts li { padding-left: 0; padding-right: 0; }
+  .tabp .rs-src { padding-left: 0; padding-right: 0; }
+  .fl { list-style: none; margin: 0; padding: 0; }
+  .fl li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+  .fl li:last-child { border-bottom: 0; }
+  .fl .n { font-size: 11px; font-weight: 700; color: var(--muted); text-align: right; padding-top: 2px; font-variant-numeric: tabular-nums; }
+  .fl p { margin: 0; color: var(--text-2); line-height: 1.45; }
+  .fl a { display: inline-block; margin-top: 3px; color: var(--accent-fg); text-decoration: none; font-size: 12px; overflow-wrap: anywhere; }
+  .fl a:hover { text-decoration: underline; }
+  .fl .k { padding: 1px 7px; border-radius: 6px; background: var(--surface-3); font-size: 10.5px; font-weight: 700; color: var(--text-2); white-space: nowrap; }
+  .fl .k.fb { background: rgba(255, 179, 64, .14); color: #ffc266; }
   .rs-err { margin-top: 14px; padding: 13px 15px; border: 1px solid rgba(255, 107, 107, .35); border-radius: 12px; background: rgba(255, 107, 107, .06); font-size: 13px; line-height: 1.5; }
   .rs-err:empty { display: none; }
   .rs-err b { display: block; margin-bottom: 4px; }
   .rs-err .sug { display: grid; gap: 6px; margin-top: 10px; }
   .rs-err .sug button { padding: 8px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
   .rs-err .sug button:hover { border-color: #5B9BFF; }
-  .src summary { cursor: pointer; font-size: 13px; color: var(--text-2); font-weight: 600; }
-  .src ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 6px; font-size: 12px; color: var(--muted); max-height: 280px; overflow-y: auto; }
-  .src a { color: var(--accent-fg); }
-  .note { margin-top: 18px; font-size: 11.5px; color: var(--muted); line-height: 1.55; }
 
   /* Bahan sendiri (poster / foto / video) */
   .ua-drop { display: flex; align-items: center; gap: 12px; padding: 13px 14px; border: 1px dashed var(--border-strong); border-radius: 12px; background: rgba(255, 255, 255, .015); cursor: pointer; transition: border-color .15s, background .15s; }
@@ -198,6 +261,7 @@ ensure_dirs();
   .rv-h b { display: block; font-size: 15px; }
   .rv-h p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); max-width: 600px; }
   .rv-h .cnt { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .rv-hr { display: grid; justify-items: end; gap: 8px; }
   .rv-list { display: grid; gap: 10px; margin-top: 14px; }
   .rv { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 14px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
   .rv.warn { border-color: rgba(255, 179, 64, .45); }
@@ -239,6 +303,9 @@ ensure_dirs();
   .ua-pick button i { display: block; width: 100%; aspect-ratio: 1; border-radius: 7px; background: #000 center / contain no-repeat; }
   .ua-pick button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ua-pick .ua-drop { width: 92px; flex-direction: column; justify-content: center; text-align: center; padding: 8px; gap: 4px; font-size: 11px; }
+  .rv-err { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; padding: 11px 13px; border-radius: 10px; background: rgba(255,90,90,.08); border: 1px solid rgba(255,90,90,.35); font-size: 13px; line-height: 1.5; }
+  .rv-err svg { flex: none; width: 16px; height: 16px; margin-top: 2px; color: #ff7a7a; }
+  .rv-err small { display: block; margin-top: 4px; color: var(--muted, #9aa); word-break: break-word; }
   .rv-go { position: sticky; bottom: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: 0 10px 30px rgba(0, 0, 0, .35); }
   .rv-go .tx { flex: 1; min-width: 200px; font-size: 12.5px; color: var(--text-2); }
   .rv-go .btn { height: 40px; }
@@ -246,38 +313,47 @@ ensure_dirs();
 
   /* Riwayat */
   .hist { margin-top: 34px; }
-  .hist-h { display: flex; align-items: baseline; justify-content: space-between; margin: 0 2px 12px; }
+  .hist-h { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 2px 12px; }
   .hist-h h2 { margin: 0; font-size: 16px; }
-  .hist-h small { font-size: 12px; color: var(--muted); }
-  .hgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
-  .hc { display: grid; grid-template-rows: auto 1fr; overflow: hidden; padding: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; transition: border-color .15s, transform .15s; }
-  .hc:hover { border-color: rgba(61, 139, 255, .5); transform: translateY(-2px); }
+  .hist-h small { margin-left: 8px; font-size: 12px; font-weight: 500; color: var(--muted); }
+  .hf { display: flex; gap: 4px; }
+  .hf button { padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .hf button.on { border-color: transparent; background: var(--surface-3); color: var(--text); }
+  .hgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 12px; }
+  .hc { position: relative; display: grid; grid-template-rows: auto 1fr; overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); cursor: pointer; transition: border-color .15s, transform .15s; outline: none; }
+  .hc:hover, .hc:focus-visible { border-color: rgba(61, 139, 255, .5); transform: translateY(-2px); }
   .hc.sel { border-color: #5B9BFF; }
   .hc .th { position: relative; aspect-ratio: 16 / 10; background: var(--surface-2) center / cover; display: grid; place-items: center; color: var(--muted); }
-  .hc .th .i { width: 26px; height: 26px; }
-  .hc .badge { position: absolute; left: 8px; top: 8px; padding: 3px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: rgba(0, 0, 0, .65); color: #fff; }
-  .hc .badge.run { background: rgba(30, 112, 240, .95); }
-  .hc .badge.ok { background: rgba(31, 157, 92, .95); }
-  .hc .badge.err { background: rgba(229, 72, 77, .95); }
-  .hc .badge.rev { background: rgba(255, 166, 0, .95); color: #1a1100; }
-  .hc .mini { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, .15); }
+  .hc .th .i { width: 24px; height: 24px; }
+  .hc .badge { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; background: rgba(0, 0, 0, .65); color: #fff; backdrop-filter: blur(4px); }
+  .hc .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .hc .badge.run { color: #8fb8ff; }
+  .hc .badge.ok { color: #4cd38a; }
+  .hc .badge.err { color: #ff8a80; }
+  .hc .badge.rev { color: #ffc266; }
+  .hc .mini { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .15); }
   .hc .mini i { display: block; height: 100%; background: #5B9BFF; }
-  .hc .bd { padding: 11px 12px 12px; }
+  .hc .bd { padding: 10px 12px 12px; }
   .hc .bd b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; line-height: 1.35; }
   .hc .bd small { display: block; margin-top: 5px; font-size: 11.5px; color: var(--muted); }
   .empty { padding: 26px; text-align: center; font-size: 13px; color: var(--muted); border: 1px dashed var(--border); border-radius: 14px; }
+  .hgrid .empty { grid-column: 1 / -1; }
 
   @media (max-width: 760px) {
     .stepper { grid-template-columns: repeat(4, auto); justify-content: space-between; }
     .st .lb { display: none; }
     .st.on .lb { display: grid; }
-    .st .lb small { display: none; }
     .panel { padding: 18px 16px; }
     .ideas { grid-template-columns: 1fr; }
     .setgrid { grid-template-columns: 1fr; }
     .sum { position: static; }
     .opt { grid-template-columns: 1fr; gap: 6px; }
-    .prog-top { grid-template-columns: 1fr; }
+    .tgrid { grid-template-columns: 1fr; }
+    .rs { position: static; }
+    .prog-top { grid-template-columns: auto minmax(0, 1fr); }
+    .prog-acts { grid-column: 1 / -1; }
+    .pg-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 12px; }
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
 </style>
 </head>
@@ -291,8 +367,8 @@ ensure_dirs();
   <div class="nhead">
     <div>
       <div class="eyebrow">Clip narasi</div>
-      <h1>Video narasi dari footage YouTube</h1>
-      <p>AI menulis narasi dari topikmu, membuat voice over, lalu mencari potongan footage YouTube yang cocok untuk tiap kalimat dan merakitnya cut to cut.</p>
+      <h1>Video narasi berbasis fakta</h1>
+      <p>Topik diriset di Google, naskah ditulis dari fakta, lalu footage dicari per kalimat.</p>
     </div>
     <button class="btn" id="new-btn" type="button" hidden><?= icon('plus') ?> Video baru</button>
   </div>
@@ -301,43 +377,56 @@ ensure_dirs();
 
   <!-- 1. Topik -->
   <section class="card panel" data-step="1">
-    <div class="ph"><h2>Mau bahas topik apa?</h2><p>Tulis topiknya sejelas mungkin: peristiwa, fenomena, sejarah, sains, bisnis, dll. Topik yang punya banyak liputan / footage nyata hasilnya paling bagus.</p></div>
-    <label class="lbl" for="topic">Topik</label>
-    <textarea class="input topic-in" id="topic" maxlength="400" placeholder="Contoh: China membasmi wabah belalang pakai pasukan bebek"></textarea>
+    <div class="ph"><h2>Topik video</h2></div>
+    <textarea class="input topic-in" id="topic" maxlength="400" aria-label="Topik" placeholder="Contoh: China membasmi wabah belalang pakai pasukan bebek"></textarea>
     <div class="count" id="topic-count">0 / 400</div>
     <div class="ideabox">
-      <label class="lbl" for="hint">Belum ada ide?</label>
-      <div class="row"><input class="input" id="hint" maxlength="120" placeholder="Tema (opsional), mis. sejarah, teknologi, hewan, bisnis">
+      <label class="lbl" for="hint">Butuh ide?</label>
+      <div class="row"><input class="input" id="hint" maxlength="120" placeholder="Tema (opsional): sejarah, teknologi, bisnis…">
         <button class="btn" id="ideas-go" type="button"><?= icon('sparkles') ?> Cari ide topik</button></div>
       <div class="ideas" id="ideas"></div>
     </div>
     <div class="rs-err" id="rs-err"></div>
-    <div class="pf"><span class="sp"></span><button class="btn primary" id="to2" type="button">Riset fakta & olah jadi judul <?= icon('arrow-right') ?></button></div>
+    <div class="pf"><span class="sp"></span><button class="btn primary" id="to2" type="button">Riset & buat judul <?= icon('arrow-right') ?></button></div>
   </section>
 
   <!-- 2. Judul -->
   <section class="card panel" data-step="2" hidden>
-    <div class="ph"><h2>Pilih judul hook</h2><p>Judul menentukan arah cerita & kalimat pembuka video. Pilih yang paling bikin penasaran, atau tulis sendiri.</p></div>
-    <div class="chip"><span id="topic-chip"></span><button type="button" data-go="1">Ubah</button></div>
-    <div id="facts-box"></div>
-    <div class="titles" id="titles"></div>
-    <div class="own"><label class="lbl" for="title-edit">Atau tulis / ubah judul</label><input class="input" id="title-edit" maxlength="100" placeholder="Judul hook versimu"></div>
+    <div class="ph"><h2>Pilih judul</h2><div class="chip"><span id="topic-chip"></span><button type="button" data-go="1">Ubah topik</button></div></div>
+    <div class="tgrid">
+      <div><div class="titles" id="titles"></div>
+        <div class="own"><label class="lbl" for="title-edit">Edit judul</label><input class="input" id="title-edit" maxlength="100" placeholder="Judul hook versimu"></div></div>
+      <aside class="rs" id="facts-box"></aside>
+    </div>
     <div class="pf"><button class="btn ghost" type="button" data-go="1"><?= icon('arrow-left') ?> Kembali</button>
       <button class="btn ghost" id="titles-more" type="button"><?= icon('refresh') ?> Judul lain</button><span class="sp"></span>
-      <button class="btn primary" id="to3" type="button">Lanjut ke pengaturan <?= icon('arrow-right') ?></button></div>
+      <button class="btn primary" id="to3" type="button">Lanjut <?= icon('arrow-right') ?></button></div>
   </section>
 
   <!-- 3. Pengaturan -->
   <section class="card panel" data-step="3" hidden>
-    <div class="ph"><h2>Atur video</h2><p>Semua pengaturan ini masih bisa diubah lagi di editor Clip Studio setelah video jadi.</p></div>
+    <div class="ph"><h2>Pengaturan</h2></div>
     <div class="setgrid">
       <div>
+        <div class="grp"><h3><?= icon('sparkles') ?> Style video</h3>
+          <div class="styles" id="o-style"><?php foreach ($styles as $st): ?>
+            <button type="button" class="sty" data-v="<?= $h($st['id']) ?>">
+              <div class="pv"><?php if ($st['video']): ?><video src="<?= $h($st['video']) ?>" poster="<?= $h($st['poster']) ?>" muted loop playsinline autoplay preload="metadata"></video><?php endif ?>
+                <span class="ck"><?= icon('check') ?></span></div>
+              <div class="bd"><b><?= $h($st['name']) ?></b><p><?= $h($st['desc']) ?></p>
+                <div class="tg"><?php foreach ($st['tags'] as $t): ?><span><?= $h($t) ?></span><?php endforeach ?></div></div>
+            </button><?php endforeach ?></div>
+        </div>
         <div class="grp"><h3><?= icon('film') ?> Format</h3>
           <div class="opt"><label>Durasi</label><div class="pills" id="o-dur"><?php foreach ([30 => '30 dtk', 60 => '1 mnt', 90 => '1,5 mnt', 120 => '2 mnt', 150 => '2,5 mnt'] as $d => $n): ?><button type="button" class="pill" data-v="<?= $d ?>"><?= $n ?></button><?php endforeach ?></div></div>
           <div class="opt"><label>Bentuk</label><div class="shapes" id="o-ratio">
             <button type="button" class="shape" data-v="1:1"><i style="width:30px;height:30px"></i>1:1 persegi<small>Footage tidak banyak terpotong</small></button>
-            <button type="button" class="shape" data-v="full"><i style="width:20px;height:34px"></i>9:16 penuh<small>Layar penuh, lebih ter-zoom</small></button></div></div>
-          <div class="opt"><label>Footage</label><div class="pills" id="o-fit"><button type="button" class="pill" data-v="crop">Penuhi bingkai</button><button type="button" class="pill" data-v="blur">Utuh + latar blur</button></div></div>
+            <button type="button" class="shape" data-v="full"><i style="width:20px;height:34px"></i>9:16 penuh<small>Gaya short / reel, footage dipotong mengikuti subjek</small></button></div></div>
+          <div class="opt" id="o-fit-row"><label>Footage</label><div class="pills" id="o-fit"><button type="button" class="pill" data-v="crop">Penuhi bingkai</button><button type="button" class="pill" data-v="blur">Utuh + latar blur</button></div></div>
+        </div>
+        <div class="grp safe-g"><h3><?= icon('lock') ?> Hak cipta</h3>
+          <label class="switch-row"><input type="checkbox" id="o-safe"> <span><b>Aman hak cipta</b><small>Footage hanya dari sumber yang boleh dipakai ulang: YouTube Creative Commons, Magnific, foto Wikimedia, dan bahan sendiri. Kredit sumber ditulis otomatis di caption.</small></span></label>
+          <div class="safe-note" id="safe-note"></div>
         </div>
         <div class="grp"><h3><?= icon('volume') ?> Suara & audio</h3>
           <div class="opt"><label>Bahasa</label><div class="pills" id="o-lang"><button type="button" class="pill" data-v="id">Indonesia</button><button type="button" class="pill" data-v="en">English</button></div></div>
@@ -347,14 +436,14 @@ ensure_dirs();
         </div>
         <div class="grp"><h3><?= icon('image') ?> Bahan sendiri <span style="font-weight:500;color:var(--muted)">(opsional)</span></h3>
           <label class="ua-drop" id="ua-drop"><input type="file" id="ua-file" multiple accept="image/jpeg,image/png,image/webp,video/*">
-            <?= icon('upload') ?><span><b>Tambah poster, foto, atau video</b><small>Ikut dinarasikan & ditampilkan utuh di video (tidak terpotong). Tulis keterangannya supaya narasinya tepat.</small></span></label>
+            <?= icon('upload') ?><span><b>Tambah poster, foto, atau video</b><small>Ikut dinarasikan dan tampil utuh. Isi keterangannya.</small></span></label>
           <div class="ua-list" id="ua-list"></div>
         </div>
         <div class="grp"><h3><?= icon('eye') ?> Cek footage</h3>
-          <label class="switch-row"><input type="checkbox" id="o-review"> Tampilkan sumber tiap potongan untuk dicek dulu sebelum video dirender</label>
+          <label class="switch-row"><input type="checkbox" id="o-review"> Cek sumber footage sebelum dirender</label>
         </div>
         <div class="grp"><h3><?= icon('pencil') ?> Arahan untuk AI <span style="font-weight:500;color:var(--muted)">(opsional)</span></h3>
-          <input class="input" id="o-note" maxlength="300" style="width:100%;height:38px;font-size:13px" placeholder="Mis. fokus ke dampak ekonominya, gaya bercerita santai">
+          <input class="input" id="o-note" maxlength="300" style="width:100%;height:38px;font-size:13px" placeholder="Mis. fokus ke dampak ekonominya">
         </div>
       </div>
       <aside class="sum" id="sum"></aside>
@@ -367,14 +456,14 @@ ensure_dirs();
   <section class="card panel" data-step="4" hidden id="prog"></section>
 
   <section class="hist">
-    <div class="hist-h"><h2>Riwayat video narasi</h2><small id="hist-count"></small></div>
+    <div class="hist-h"><h2>Riwayat<small id="hist-count"></small></h2><div class="hf" id="hf"></div></div>
     <div class="hgrid" id="list"><div class="empty"><span class="spin"></span></div></div>
   </section>
 </div>
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
 <script>
 const S = { step: 1, maxStep: 1, topic: '', titles: [], pick: -1, sel: null, items: [], meta: null, skew: 0, timer: null,
-  set: { dur: 150, ratio: '1:1', lang: 'id', fit: 'crop', voice: 'auto', music: '', sfx: true, note: '', review: true },
+  set: { dur: 150, ratio: '1:1', lang: 'id', fit: 'crop', voice: 'auto', music: '', sfx: true, note: '', review: true, style: 'berita', safe: true },
   draft: '', assets: [], up: [], dec: {}, rvOpen: -1, rvJob: '' };
 const hex16 = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
 S.draft = hex16();   // bahan yang diunggah sebelum video dibuat (dipindah ke video saat "Buat video")
@@ -386,11 +475,11 @@ const estMin = d => Math.round(4 + d * 0.085);   // perkiraan lama proses (menit
 const fmtMin = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return m ? `${m} mnt ${String(s % 60).padStart(2, '0')} dtk` : `${s} dtk`; };
 
 /* ---------- Stepper & navigasi ---------- */
-const STEPS = [['Topik', 'Ide video'], ['Judul', 'Hook pembuka'], ['Pengaturan', 'Durasi & bentuk'], ['Proses', 'AI merakit video']];
+const STEPS = ['Topik', 'Judul', 'Pengaturan', 'Proses'];
 function paintStepper() {
-  $('stepper').innerHTML = STEPS.map(([b, s], i) => {
+  $('stepper').innerHTML = STEPS.map((b, i) => {
     const n = i + 1, st = n === S.step ? 'on' : (S.step === 4 ? n < 4 : n <= S.maxStep && n < 4) ? 'done' : '';
-    return `<button type="button" class="st ${st}" data-to="${n}"><span class="no">${st === 'done' ? ic('check') : n}</span><span class="lb"><b>${b}</b><small>${s}</small></span></button>`;
+    return `<button type="button" class="st ${st}" data-to="${n}"><span class="no">${st === 'done' ? ic('check') : n}</span><span class="lb"><b>${b}</b></span></button>`;
   }).join('');
 }
 function go(n) {
@@ -458,17 +547,21 @@ async function makeTitles(btn) {
 }
 $('to2').onclick = () => makeTitles($('to2'));
 $('rs-err').onclick = e => { const b = e.target.closest('[data-sug]'); if (!b) return; $('topic').value = b.dataset.sug; syncCount(); $('rs-err').innerHTML = ''; $('topic').focus(); };
-const factsHtml = (rs, open) => !rs?.facts?.length ? '' : `<details class="facts"${open ? ' open' : ''}><summary>Fakta dari riset Google (${rs.facts.length}) <small>· ${esc(rs.subject || '')}</small></summary>
-  <ol>${rs.facts.map(f => `<li>${esc(f.t)}${f.src ? ` <small>(${esc(f.src)})</small>` : ''}</li>`).join('')}</ol>
-  ${rs.sources?.length ? `<div class="srcs">${rs.sources.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || 'sumber')}</a>`).join('')}</div>` : ''}</details>`;
+// Panel hasil riset: fakta bernomor (dipakai naskah) + domain sumbernya
+const factsInner = rs => !rs?.facts?.length ? '' : `<div class="rs-h"><span class="ico">${ic('check')}</span>
+    <div><b>Riset fakta</b><small>${rs.facts.length} fakta · ${rs.sources?.length || 0} sumber${rs.subject ? ' · ' + esc(rs.subject) : ''}</small></div></div>
+  <ol class="rs-facts">${rs.facts.map(f => `<li><div>${esc(f.t)}${f.src ? `<small>${esc(f.src)}</small>` : ''}</div></li>`).join('')}</ol>
+  ${rs.sources?.length ? `<div class="rs-src">${rs.sources.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc((x.title || 'sumber').replace(/^www\./, ''))}</a>`).join('')}</div>` : ''}
+  <div class="rs-note">Naskah hanya ditulis dari fakta di atas.</div>`;
+const factsHtml = rs => `<div class="rs">${factsInner(rs)}</div>`;
 $('titles-more').onclick = () => makeTitles($('titles-more'));
 
 /* ---------- 2. Judul ---------- */
 function paintTitles() {
   $('topic-chip').textContent = S.topic;
-  $('facts-box').innerHTML = factsHtml(S.research, false);
+  $('facts-box').innerHTML = factsInner(S.research);
   $('titles').innerHTML = S.titles.map((t, i) => `<label class="tt${S.pick === i ? ' on' : ''}"><input type="radio" name="tt" value="${i}" ${S.pick === i ? 'checked' : ''}>
-    <div><b>${esc(t.title)}</b><span class="tag">${esc(t.angle)}</span><span class="o">${esc(t.outline)}</span></div></label>`).join('');
+    <span class="n">${i + 1}</span><div><b>${esc(t.title)}</b><div class="o">${t.angle ? `<span class="tag">${esc(t.angle)}</span>` : ''}<span>${esc(t.outline)}</span></div></div></label>`).join('');
   $('title-edit').value = S.titles[S.pick]?.title || '';
 }
 $('titles').onchange = e => { S.pick = +e.target.value; paintTitles(); };
@@ -476,26 +569,38 @@ const chosenTitle = () => $('title-edit').value.trim() || S.titles[S.pick]?.titl
 $('to3').onclick = () => { if (!chosenTitle()) return toast('Pilih atau tulis judulnya dulu.'); go(3); };
 
 /* ---------- 3. Pengaturan ---------- */
-const groups = { 'o-dur': 'dur', 'o-ratio': 'ratio', 'o-lang': 'lang', 'o-fit': 'fit' };
+const groups = { 'o-dur': 'dur', 'o-ratio': 'ratio', 'o-lang': 'lang', 'o-fit': 'fit', 'o-style': 'style' };
+const STYLES = <?= json_encode(array_column($styles, 'name', 'id'), JSON_UNESCAPED_UNICODE) ?>;
+if (!STYLES[S.set.style]) S.set.style = 'berita';
 function paintSet() {
   for (const [id, k] of Object.entries(groups)) $(id).querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', String(S.set[k]) === b.dataset.v));
+  $('o-fit-row').hidden = S.set.ratio !== '1:1';   // 9:16 selalu penuh layar (potongan mengikuti subjek)
   $('o-voice').value = S.set.voice; $('o-music').value = S.set.music; $('o-sfx').checked = !!S.set.sfx; $('o-review').checked = !!S.set.review;
+  // Mode aman: musik library (unduhan YouTube) tidak dipakai
+  const safe = S.set.safe !== false;
+  $('o-safe').checked = safe;
+  $('o-music').disabled = safe;
+  if (safe) $('o-music').value = '';
+  $('safe-note').innerHTML = !safe ? '<p>Footage bisa dari video YouTube mana saja (liputan TV, olahraga, dll.). Video rawan kena klaim hak cipta saat diunggah.</p>'
+    : (S.meta && !S.meta.magnific ? '<p>API key Magnific belum diisi: pilihan footage jadi sedikit. Isi di Pengaturan → API key, atau tambahkan bahan sendiri.</p>' : '')
+      + '<p>Musik latar dari library dimatikan karena berasal dari unduhan YouTube. Topik yang sangat spesifik (mis. pertandingan, acara TV) akan lebih banyak memakai foto & stock footage.</p>';
   if (S.step === 3) paintSum();
 }
 function paintSum() {
   const voice = S.set.voice === 'auto' ? 'Otomatis' : S.set.voice, music = S.meta?.music.find(m => m.file === S.set.music)?.name || 'Tanpa musik';
   $('sum').innerHTML = `<h4>Ringkasan</h4><dl>
     <dt>Topik</dt><dd>${esc(S.topic)}</dd><dt>Judul</dt><dd><b>${esc(chosenTitle())}</b></dd>
-    <dt>Durasi</dt><dd>${DUR[S.set.dur]}</dd><dt>Bentuk</dt><dd>${S.set.ratio === '1:1' ? '1:1 persegi' : '9:16 penuh'}</dd>
-    <dt>Suara</dt><dd>${esc(voice)} · ${S.set.lang === 'en' ? 'English' : 'Indonesia'}</dd><dt>Musik</dt><dd>${esc(music)}</dd>
+    <dt>Style</dt><dd>${esc(STYLES[S.set.style] || '')}</dd><dt>Durasi</dt><dd>${DUR[S.set.dur]}</dd><dt>Bentuk</dt><dd>${S.set.ratio === '1:1' ? '1:1 persegi' : '9:16 penuh'}</dd>
+    <dt>Suara</dt><dd>${esc(voice)} · ${S.set.lang === 'en' ? 'English' : 'Indonesia'}</dd><dt>Musik</dt><dd>${esc(S.set.safe !== false ? 'Tanpa musik' : music)}</dd><dt>Hak cipta</dt><dd>${S.set.safe !== false ? 'Aman (sumber berlisensi)' : 'Bebas (rawan klaim)'}</dd>
     ${S.assets.length ? `<dt>Bahan</dt><dd>${S.assets.length} file sendiri</dd>` : ''}</dl>
-    <div class="est">Perkiraan proses <b>± ${estMin(S.set.dur)} menit</b>${S.set.review ? ', berhenti sebentar sebelum dirender supaya kamu bisa mengecek footage-nya' : ''}. Halaman ini boleh ditutup; prosesnya tetap berjalan dan bisa dilihat lagi di Riwayat.</div>`;
+    <div class="est">Perkiraan <b>± ${estMin(S.set.dur)} menit</b>${S.set.review ? ' + cek footage' : ''}. Halaman boleh ditutup.</div>`;
 }
 for (const [id, k] of Object.entries(groups)) $(id).onclick = e => { const b = e.target.closest('[data-v]'); if (!b) return; S.set[k] = k === 'dur' ? +b.dataset.v : b.dataset.v; saveSet(); paintSet(); };
 $('o-voice').onchange = e => { S.set.voice = e.target.value; saveSet(); paintSet(); };
 $('o-music').onchange = e => { S.set.music = e.target.value; saveSet(); paintSet(); };
 $('o-sfx').onchange = e => { S.set.sfx = e.target.checked; saveSet(); };
 $('o-review').onchange = e => { S.set.review = e.target.checked; saveSet(); };
+$('o-safe').onchange = e => { S.set.safe = e.target.checked; if (S.set.safe) S.set.music = ''; saveSet(); paintSet(); };
 
 /* ---------- Bahan sendiri (poster / foto / video) ---------- */
 const uaThumb = (owner, aid) => `api.php?action=narasi_asset_thumb&owner=${owner}&aid=${aid}`;
@@ -558,21 +663,15 @@ $('build-go').onclick = async () => {
 
 /* ---------- 4. Proses ---------- */
 // Tahap pembuatan (rentang persen sesuai narasi_lib.php)
-const PHASES = [
-  [0, 10, 'Riset fakta & menulis naskah', 'Fakta dicari di Google, naskah hanya dari fakta itu lalu dicek ulang'],
-  [10, 20, 'Membuat voice over', 'Suara narator AI, lalu waktu tiap kalimat diselaraskan'],
-  [20, 26, 'Mencari & memilah footage', 'Pencarian YouTube; kandidat yang tidak relevan dibuang'],
-  [26, 60, 'AI menonton kandidat footage', 'Menunjuk detik yang cocok dengan makna tiap kalimat'],
-  [60, 90, 'Mengunduh & memeriksa potongan', 'Hanya potongan terpilih yang diunduh; tiap potongan dicek ulang'],
-  [90, 101, 'Merakit video', 'Cut to cut mengikuti narasi + voice over, lalu jadi proyek Clip Studio'],
-];
+const PHASES = [[0, 10, 'Naskah'], [10, 20, 'Voice over'], [20, 26, 'Cari footage'], [26, 60, 'Analisis footage'], [60, 90, 'Unduh & cek'], [90, 101, 'Render']];
 const RUN = ['queued', 'converting', 'downloading', 'analyzing'];
+const ratioName = r => r === '1:1' ? '1:1' : '9:16';
 const progTop = (c, b) => `<div class="prog-top">
       <div class="prog-th${c.settings.ratio !== '1:1' ? ' v916' : ''}" style="${b.thumb ? `background-image:url('${esc(b.thumb)}')` : ''}">${b.thumb ? '' : ic('film')}</div>
-      <div class="prog-h"><b>${esc(b.title || c.title)}</b><small>${esc(c.topic)}</small>
-        <div class="prog-meta"><span>${DUR[c.settings.dur] || c.settings.dur + ' dtk'}</span><span>${c.settings.ratio === '1:1' ? '1:1 persegi' : '9:16 penuh'}</span>
-          <span>Dimulai ${new Date(b.started * 1000).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-          ${c.builds.length > 1 ? `<span>Versi ${c.builds.length}</span>` : ''}</div></div></div>`;
+      <div class="prog-h"><b>${esc(b.title || c.title)}</b>
+        <div class="prog-meta"><span>${esc(STYLES[c.settings.style] || 'Berita')}</span><span>${DUR[c.settings.dur] || c.settings.dur + ' dtk'}</span><span>${ratioName(c.settings.ratio)}</span>
+          ${c.builds.length > 1 ? `<span>Versi ${c.builds.length}</span>` : ''}<span>${fmtDate(b.started)}</span></div></div>
+      <div class="prog-acts">${RUN.includes(b.status) ? '' : `<button class="btn ghost icon-btn rm" type="button" data-del="${c.id}" title="Hapus video narasi" aria-label="Hapus video narasi">${ic('trash')}</button>`}</div></div>`;
 
 /* ---------- Cek footage sebelum dirender ---------- */
 // Tiap potongan: sumber (link YouTube di detik itu / Magnific / bahan sendiri) + skor kecocokan AI. User bisa memakai, mengganti
@@ -581,22 +680,28 @@ const tParse = v => { const p = String(v || '').trim().split(':').map(Number); r
 function rvHtml(c, b) {
   const rows = b.review, dec = S.dec;
   const warn = rows.filter(r => !dec[r.k] && (!r.pick || (r.score ?? 6) < 6)).length, chg = Object.keys(dec).length;
-  return `<div class="rv-h"><div><b>Cek footage dulu sebelum dirender</b>
-      <p>Buka link sumber tiap potongan untuk memastikan footage-nya benar & sesuai kalimatnya. Ganti dengan pilihan lain / link YouTube sendiri / bahan sendiri, atau tolak supaya dicarikan otomatis.</p></div>
-      <span class="cnt">${rows.length} potongan${warn ? ` · <b style="color:#ffc266">${warn} perlu dicek</b>` : ''}</span></div>
+  const failed = rows.filter(r => r.dl_fail && !dec[r.k] && r.alts[0]?.failed).length;
+  return `<div class="rv-h"><div><b>Cek footage sebelum render</b>
+      <p>Buka sumbernya, lalu ganti atau tolak potongan yang tidak cocok.</p></div>
+      <div class="rv-hr"><span class="cnt">${rows.length} potongan${warn ? ` · <b style="color:#ffc266">${warn} perlu dicek</b>` : ''}</span>
+        ${failed ? `<button type="button" class="btn sm" id="rv-retry">${ic('refresh')} Unduh ulang ${failed} yang gagal</button>` : ''}</div></div>
+    ${b.render_error ? `<div class="rv-err">${ic('x')}<div><b>Render sebelumnya gagal, footage-nya masih tersimpan.</b>
+      Potongan rusak otomatis diganti saat dicoba lagi.
+      <small>${esc(b.render_error)}</small></div></div>` : ''}
     <div class="rv-list">${rows.map(r => rvRow(c, r)).join('')}</div>
-    <div class="rv-go"><div class="tx">${chg ? `${chg} potongan diubah. ` : ''}Potongan lain dipakai sesuai pilihan AI.</div>
+    <div class="rv-go"><div class="tx">${chg ? `<b>${chg}</b> potongan diubah` : 'Semua potongan sesuai pilihan AI'}</div>
       <button class="btn primary" type="button" id="rv-go">${ic('film')} Lanjut render video</button></div>`;
 }
 function rvRow(c, r) {
   const d = S.dec[r.k], p = r.pick, open = S.rvOpen === r.k;
-  const scTag = !p ? '<span class="sc none">Belum ada footage cocok</span>' : p.user ? '' : r.score == null ? '' : `<span class="sc${r.score < 6 ? ' mid' : ''}">AI: cocok ${Math.round(r.score)}/10</span>`;
+  const scTag = !p ? `<span class="sc none">${r.dl_fail ? 'Gagal diunduh' : 'Belum ada footage cocok'}</span>` : p.user ? '' : r.score == null ? '' : `<span class="sc${r.score < 6 ? ' mid' : ''}">AI: cocok ${Math.round(r.score)}/10</span>`;
   const link = (url, label) => url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)} ↗</a>` : esc(label);
   let th = '', thCls = '', so = '';
   if (!d || d.act === 'keep') {
     if (p?.user) { th = uaThumb(c.id, p.aid); thCls = ' contain'; so = `Bahan sendiri: <b>${esc(p.title)}</b>`; }
-    else if (p) { th = r.thumb; so = `${link(p.url, `${p.title}${p.channel ? ' — ' + p.channel : ''}`)}<span class="tag">${/^mg_/.test(p.vid) ? 'Magnific' : 'detik ' + fmtDur(p.start)}</span>`; }
-    else so = 'AI belum menemukan footage yang cocok. Akan dicarikan otomatis, atau ganti sendiri.';
+    else if (p) { th = r.thumb; so = `${link(p.url, `${p.title}${p.channel ? ' — ' + p.channel : ''}`)}<span class="tag">${/^mg_/.test(p.vid) ? 'Magnific' : /^ph_/.test(p.vid) ? 'Foto' : 'detik ' + fmtDur(p.start)}</span>`; }
+    else so = r.dl_fail ? 'Footage pilihan AI gagal diunduh. Pilih lagi lewat Ganti, atau biarkan dicarikan otomatis saat render.'
+      : 'AI belum menemukan footage yang cocok. Akan dicarikan otomatis, atau ganti sendiri.';
   } else if (d.act === 'auto') so = 'Ditolak. Potongan ini dicarikan footage lain secara otomatis (footage ini tidak dipakai).';
   else if (d.act === 'asset') { th = uaThumb(c.id, d.aid); thCls = ' contain'; so = `Diganti bahan sendiri: <b>${esc(d.name)}</b>`; }
   else { th = d.thumb || ''; so = `Diganti: ${link(d.url, d.title || d.url)}<span class="tag">detik ${fmtDur(d.start ?? d.t ?? 0)}</span>`; }
@@ -615,7 +720,7 @@ function rvPanel(c, r) {
   const d = S.dec[r.k];
   return `<div class="rv-alt">
     ${r.alts.length ? `<h5>Momen lain yang ditemukan AI</h5><div class="alts">${r.alts.map((a, i) => `<div class="alt${d?.act === 'alt' && d.vid === a.vid && d.start === a.start ? ' on' : ''}">
-        <div class="th" style="${a.thumb ? `background-image:url('${esc(a.thumb)}')` : ''}"><em>${/^mg_/.test(a.vid) ? 'Magnific' : fmtDur(a.start)}</em></div>
+        <div class="th" style="${a.thumb ? `background-image:url('${esc(a.thumb)}')` : ''}"><em>${a.failed ? 'Pilihan AI · coba lagi' : /^mg_/.test(a.vid) ? 'Magnific' : /^ph_/.test(a.vid) ? 'Foto' : fmtDur(a.start)}</em></div>
         <b title="${esc(a.title)}">${esc(a.title)}</b>
         <span>${esc(a.channel || '')}${a.score ? ` · cocok ${Math.round(a.score)}/10` : ''}</span>
         <a href="${esc(a.url)}" target="_blank" rel="noopener">Cek di sumbernya ↗</a>
@@ -631,6 +736,13 @@ function rvPanel(c, r) {
   </div>`;
 }
 $('prog').addEventListener('click', e => {
+  if (e.target.closest('#rv-retry')) {   // semua potongan yang gagal diunduh → coba lagi pilihan AI-nya saat render
+    for (const r of lastBuild(cur()).review) {
+      const a = r.alts[0];
+      if (r.dl_fail && !S.dec[r.k] && a?.failed) S.dec[r.k] = { act: 'alt', vid: a.vid, start: a.start, title: a.title, url: a.url, thumb: a.thumb };
+    }
+    return paintProg();
+  }
   const btn = e.target.closest('[data-rv]'), row = e.target.closest('.rv[data-k]');
   if (!btn || !row) return;
   const c = cur(), b = lastBuild(c), k = +row.dataset.k, r = b.review.find(x => x.k === k), act = btn.dataset.rv;
@@ -684,28 +796,53 @@ function paintProg() {
     $('prog').innerHTML = progTop(c, b) + rvHtml(c, b);
     return;
   }
-  $('prog').innerHTML = progTop(c, b) + `
-    <div class="bigbar${done ? ' done' : ''}${err ? ' err' : ''}"><div class="row"><span class="pct">${err ? (b.status === 'cancelled' ? 'Dibatalkan' : 'Gagal') : pct + '%'}</span>
-      <span class="tm">${done ? `Selesai dalam ${fmtMin(el)}` : err ? `Berhenti setelah ${fmtMin(el)}` : b.status === 'queued' ? 'Menunggu giliran…' : `Berjalan ${fmtMin(el)}<br>perkiraan sisa ± ${Math.ceil(rem / 60)} menit`}</span></div>
-      <div class="track"><i style="width:${err ? Math.max(4, pct) : pct}%"></i></div></div>
-    <div class="phases">${PHASES.map(([, , t, d], i) => {
-      const st = done || i < at ? 'done' : i === at ? (err ? 'err' : 'on') : 'wait';
-      const sub = st === 'on' && b.stage ? esc(b.stage) : st === 'err' ? esc(b.error || 'Gagal') : esc(d);
-      return `<div class="phase ${st}"><span class="dot">${st === 'done' ? ic('check') : st === 'on' ? '<span class="spin"></span>' : st === 'err' ? ic('x') : i + 1}</span>
-        <div><b>${t}</b><small>${sub}</small></div><span class="ok">${st === 'done' ? 'Selesai' : st === 'on' ? 'Sedang berjalan' : ''}</span></div>`;
-    }).join('')}</div>
-    ${done ? `<div class="result"><div class="tx"><b>Video siap diedit</b>${fmtDur(b.dur || 0)} · ${b.scenes?.length || 0} potongan footage dari ${new Set((b.scenes || []).map(s => s.vid)).size} video.
-        Buka di Clip Studio untuk mengecek, mengedit subtitle / headline, lalu render.</div>
-        ${b.project_id ? `<a class="btn primary" href="studio?id=${encodeURIComponent(b.project_id)}">${ic('scissors')} Buka di Clip Studio</a>` : '<span class="spin"></span>'}
-        <button class="btn" type="button" data-re="${c.id}">${ic('refresh')} Buat versi lain</button></div>
-      ${factsHtml(b.research, false)}
-      ${b.scenes?.length ? `<details class="src"><summary>Sumber footage (${b.scenes.length} potongan)</summary><ol>${b.scenes.map(s => `<li>${esc(s.text || '')}<br>
-        <a href="${s.url ? esc(s.url) : `https://www.youtube.com/watch?v=${esc(s.vid)}&t=${Math.floor(s.start || 0)}s`}" target="_blank" rel="noopener">${esc(s.channel || s.title || s.vid)} · ${fmtDur(s.start || 0)}</a>${s.fallback ? ' · pengganti' : ''}</li>`).join('')}</ol></details>` : ''}`
-    : err ? `<div class="result err"><div class="tx"><b>${b.status === 'cancelled' ? 'Pembuatan dibatalkan' : 'Pembuatan video gagal'}</b>${esc(b.error || '')}</div>
-        <button class="btn primary" type="button" data-re="${c.id}">${ic('refresh')} Coba lagi</button></div>`
-    : `<div class="note">Proses berjalan di latar belakang, halaman ini boleh ditutup. Footage milik channel lain bisa terkena klaim hak cipta saat diunggah; sumber tiap potongan dicatat setelah selesai.</div>`}`;
+  const nScenes = b.scenes?.length || 0, nSrc = new Set((b.scenes || []).map(s => s.vid)).size;
+  if (done) {
+    const tab = S.tab === 'facts' && b.research?.facts?.length ? 'facts' : 'src';
+    $('prog').innerHTML = progTop(c, b) + `
+      <div class="done-bar"><span class="st-ico">${ic('check')}</span><div class="tx"><b>Video siap diedit</b><small>Cek dan edit subtitle di Clip Studio, lalu render.</small></div>
+        <button class="btn" type="button" data-re="${c.id}">${ic('refresh')} Versi lain</button>
+        ${b.project_id ? `<a class="btn primary" href="studio?id=${encodeURIComponent(b.project_id)}">${ic('scissors')} Buka di Clip Studio</a>` : '<span class="spin"></span>'}</div>
+      <div class="stats"><div><b>${fmtDur(b.dur || 0)}</b><small>Durasi</small></div><div><b>${nScenes}</b><small>Potongan</small></div>
+        <div><b>${nSrc}</b><small>Sumber footage</small></div><div><b>${b.research?.facts?.length || 0}</b><small>Fakta dipakai</small></div></div>
+      ${b.safe || b.credits ? `<div class="cred"><div class="cred-h">${b.safe ? `<span class="tag safe">${ic('lock')} Aman hak cipta</span>` : ''}<span>Kredit sumber</span><span class="grow"></span>
+        ${b.credits ? `<button class="btn sm ghost" type="button" data-copy-cred>${ic('copy')} Salin</button>` : ''}</div>
+        <p>${b.credits ? esc(b.credits) : 'Semua footage dari bahan sendiri, tidak perlu kredit.'}</p>
+        ${b.credits ? '<p style="color:var(--muted);font-size:11.5px;margin-top:6px">Sudah otomatis ada di caption clip. Jangan dihapus saat posting: lisensi Creative Commons mewajibkan kredit.</p>' : ''}</div>` : ''}
+      <div class="tabs" role="tablist"><button type="button" role="tab" class="${tab === 'src' ? 'on' : ''}" data-tab="src">Sumber footage<em>${nScenes}</em></button>
+        ${b.research?.facts?.length ? `<button type="button" role="tab" class="${tab === 'facts' ? 'on' : ''}" data-tab="facts">Fakta & sumber<em>${b.research.facts.length}</em></button>` : ''}</div>
+      <div class="tabp">${tab === 'facts' ? factsHtml(b.research) : `<ol class="fl">${(b.scenes || []).map((s, i) => {
+        const kind = s.user ? 'Bahan sendiri' : s.photo || /^ph_/.test(s.vid) ? 'Foto' : /^mg_/.test(s.vid) ? 'Magnific' : 'YouTube';
+        const href = s.url || (kind === 'YouTube' ? `https://www.youtube.com/watch?v=${s.vid}&t=${Math.floor(s.start || 0)}s` : '');
+        const lbl = `${s.channel || s.title || s.vid}${kind === 'YouTube' ? ' · ' + fmtDur(s.start || 0) : ''}`;
+        return `<li><span class="n">${i + 1}</span><div><p>${esc(s.text || '')}</p>${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(lbl)} ↗</a>` : `<span style="color:var(--muted)">${esc(lbl)}</span>`}</div>
+          <span class="k${s.fallback ? ' fb' : ''}">${s.fallback ? 'Pengganti' : kind}</span></li>`; }).join('')}</ol>`}</div>`;
+    return;
+  }
+  if (err) {
+    $('prog').innerHTML = progTop(c, b) + `<div class="done-bar err"><span class="st-ico">${ic('x')}</span>
+        <div class="tx"><b>${b.status === 'cancelled' ? 'Dibatalkan' : 'Gagal'} di tahap ${PHASES[at]?.[2] || ''}</b><small>${esc(b.error || '')}</small></div>
+        <button class="btn primary" type="button" data-re="${c.id}">${ic('refresh')} Coba lagi</button></div>`;
+    return;
+  }
+  const queued = b.status === 'queued';
+  $('prog').innerHTML = progTop(c, b) + `<div class="pg">
+      <div class="pg-row"><div class="pg-now"><b>${queued ? 'Menunggu giliran' : PHASES[at][2]}</b><small>${queued ? '' : esc(b.stage || '')}</small></div><span class="pg-pct">${pct}%</span></div>
+      <div class="track"><i style="width:${pct}%"></i></div>
+      <div class="pg-tm"><span>${fmtMin(el)}</span><span>sisa ± ${Math.ceil(rem / 60)} menit</span></div>
+      <ol class="pg-steps">${PHASES.map(([, , t], i) => `<li class="${i < at ? 'done' : i === at && !queued ? 'on' : ''}">${t}</li>`).join('')}</ol></div>
+    <div class="pg-foot">Berjalan di latar belakang, halaman boleh ditutup.</div>`;
 }
 $('prog').onclick = async e => {
+  const tb = e.target.closest('[data-tab]');
+  if (tb) { S.tab = tb.dataset.tab; return paintProg(); }
+  const dl = e.target.closest('[data-del]');
+  if (dl) return delNarasi(dl.dataset.del);
+  if (e.target.closest('[data-copy-cred]')) {
+    const txt = e.target.closest('.cred').querySelector('p').textContent;
+    try { await navigator.clipboard.writeText(txt); toast('Kredit disalin'); } catch { toast('Gagal menyalin'); }
+    return;
+  }
   const re = e.target.closest('[data-re]');
   if (!re) return;
   re.disabled = true;
@@ -713,18 +850,40 @@ $('prog').onclick = async e => {
 };
 
 /* ---------- Riwayat ---------- */
+const HF = [['all', 'Semua'], ['run', 'Proses'], ['ok', 'Siap'], ['err', 'Gagal']];
+const hState = c => { const st = (lastBuild(c) || {}).status; return RUN.includes(st) || st === 'review' ? 'run' : st === 'done' ? 'ok' : ['error', 'cancelled'].includes(st) ? 'err' : ''; };
 function paintList() {
-  $('hist-count').textContent = S.items.length ? `${S.items.length} video` : '';
-  $('list').innerHTML = S.items.length ? S.items.map(c => {
+  const f = S.hf || 'all', list = S.items.filter(c => f === 'all' || hState(c) === f);
+  $('hist-count').textContent = S.items.length ? S.items.length : '';
+  $('hf').innerHTML = S.items.length > 3 ? HF.map(([k, n]) => `<button type="button" class="${f === k ? 'on' : ''}" data-hf="${k}">${n}</button>`).join('') : '';
+  $('list').innerHTML = list.length ? list.map(c => {
     const b = lastBuild(c) || {}, run = RUN.includes(b.status), done = b.status === 'done', err = ['error', 'cancelled'].includes(b.status);
-    const badge = run ? `<span class="badge run">${b.status === 'queued' ? 'Antri' : 'Proses ' + Math.round(b.progress || 0) + '%'}</span>` : done ? '<span class="badge ok">Siap</span>'
+    const badge = run ? `<span class="badge run">${b.status === 'queued' ? 'Antri' : Math.round(b.progress || 0) + '%'}</span>` : done ? '<span class="badge ok">Siap</span>'
       : b.status === 'review' ? '<span class="badge rev">Cek footage</span>' : err ? '<span class="badge err">Gagal</span>' : '';
-    return `<button type="button" class="hc${S.sel === c.id && S.step === 4 ? ' sel' : ''}" data-c="${c.id}"><div class="th" style="${b.thumb ? `background-image:url('${esc(b.thumb)}')` : ''}">${b.thumb ? '' : ic('film')}${badge}
+    return `<div class="hc has-del${S.sel === c.id && S.step === 4 ? ' sel' : ''}" data-c="${c.id}" role="button" tabindex="0"><div class="th" style="${b.thumb ? `background-image:url('${esc(b.thumb)}')` : ''}">${b.thumb ? '' : ic('film')}${badge}
         ${run ? `<span class="mini"><i style="width:${Math.max(3, b.progress || 0)}%"></i></span>` : ''}</div>
-      <div class="bd"><b>${esc(b.title || c.title)}</b><small>${DUR[c.settings.dur] || ''} · ${c.settings.ratio === '1:1' ? '1:1' : '9:16'}${c.builds.length > 1 ? ` · ${c.builds.length} versi` : ''}</small></div></button>`;
-  }).join('') : '<div class="empty">Belum ada video narasi. Mulai dari langkah 1 di atas.</div>';
+      ${run ? '' : cardDelBtn(c.id, 'Hapus video narasi')}
+      <div class="bd"><b>${esc(b.title || c.title)}</b><small>${DUR[c.settings.dur] || ''} · ${ratioName(c.settings.ratio)}${c.builds.length > 1 ? ` · ${c.builds.length} versi` : ''}${b.started ? ' · ' + fmtDate(b.started) : ''}</small></div></div>`;
+  }).join('') : `<div class="empty">${S.items.length ? 'Tidak ada video di filter ini.' : 'Belum ada video narasi.'}</div>`;
 }
-$('list').onclick = e => { const h = e.target.closest('[data-c]'); if (!h) return; S.sel = h.dataset.c; go(4); paintList(); };
+const openCard = h => { S.sel = h.dataset.c; S.tab = 'src'; go(4); paintList(); };
+$('list').onclick = e => { const h = e.target.closest('[data-c]'); if (h && !e.target.closest('[data-card-del]')) openCard(h); };
+$('list').onkeydown = e => { const h = e.target.closest('[data-c]'); if (h && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openCard(h); } };
+$('hf').onclick = e => { const b = e.target.closest('[data-hf]'); if (b) { S.hf = b.dataset.hf; paintList(); } };
+onCardDelete($('list'), id => delNarasi(id));
+async function delNarasi(id) {
+  const c = S.items.find(x => x.id === id);
+  if (!c) return;
+  const ok = await bcConfirm({ title: 'Hapus video narasi?', text: `"${(lastBuild(c) || {}).title || c.title}" beserta semua versinya, data riset, dan bahan unggahan dihapus dari riwayat. Proyek yang sudah ada di Clip Studio tidak ikut terhapus.` });
+  if (!ok) return;
+  try {
+    await api('narasi_delete', { id });
+    S.items = S.items.filter(x => x.id !== id);
+    if (S.sel === id) { S.sel = null; go(1); }
+    paintList();
+    toast('Video narasi dihapus');
+  } catch (e) { toast(e.message); }
+}
 
 async function load() {
   clearTimeout(S.timer);

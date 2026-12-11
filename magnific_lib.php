@@ -59,19 +59,27 @@ function magnific_dur($v): float
  * Cari stock footage (rekaman nyata, bukan AI / motion graphics). Hasil: [['id' => 'mg_123', 'mid', 'title', 'dur', 'thumb', 'preview', 'url', 'premium'], …].
  * Gagal / tanpa key = [] (Clip narasi tetap jalan dengan YouTube saja).
  */
-function magnific_search(string $term, int $n = 4): array
+function magnific_search(string $term, int $n = 4, bool $vertical = false): array
 {
     if (magnific_key() === '' || trim($term) === '') {
         return [];
     }
+    // $vertical (hasil 9:16): footage 9:16 diutamakan (filter aspect_ratio hanya menaikkan urutan, jadi disaring lagi di sini);
+    // sisanya landscape 4K (bagian tengahnya tetap ±1200 px lebar setelah dipotong ke 9:16)
     [$code, $d] = magnific_http('/v1/videos', ['term' => $term, 'order' => 'relevance', 'filters' => [
         'category' => 'footage', 'ai-generated' => ['excluded' => 1], 'duration' => ['from' => 4, 'to' => 120],
-    ]]);
+    ] + ($vertical ? ['aspect_ratio' => ['9:16']] : [])]);
     if ($code !== 200 || !is_array($d['data'] ?? null)) {
         return [];
     }
+    $data = $d['data'];
+    if ($vertical) {
+        $rank = fn($v) => (($v['aspect_ratio'] ?? '') === '9:16' ? 0 : (strtolower((string) ($v['quality'] ?? '')) === '4k' ? 1 : 3));
+        $data = array_values(array_filter($data, fn($v) => $rank($v) < 3));
+        usort($data, fn($a, $b) => $rank($a) <=> $rank($b));
+    }
     $out = [];
-    foreach ($d['data'] as $v) {
+    foreach ($data as $v) {
         $thumb = (string) ($v['thumbnails'][0]['url'] ?? '');
         if (empty($v['id']) || $thumb === '' || !empty($v['is_ai_generated'])) {
             continue;
@@ -84,7 +92,8 @@ function magnific_search(string $term, int $n = 4): array
         }
         $out[] = ['id' => 'mg_' . (int) $v['id'], 'mid' => (int) $v['id'], 'title' => mb_substr((string) ($v['name'] ?? ''), 0, 120),
             'dur' => magnific_dur($v['duration'] ?? 0) ?: 10.0, 'thumb' => $thumb, 'preview' => (string) ($v['previews'][0]['url'] ?? ''),
-            'url' => (string) ($v['url'] ?? ''), 'premium' => !empty($v['premium']), 'channel' => 'Magnific · ' . mb_substr((string) ($v['author']['name'] ?? ''), 0, 40)];
+            'url' => (string) ($v['url'] ?? ''), 'premium' => !empty($v['premium']), 'channel' => 'Magnific · ' . mb_substr((string) ($v['author']['name'] ?? ''), 0, 40)]
+            + (($v['aspect_ratio'] ?? '') === '9:16' ? ['vertical' => true] : []);
         if (count($out) >= $n) {
             break;
         }
@@ -151,5 +160,9 @@ function magnific_segment_cmd(int $mid, float $a, float $b, string $out): string
     }
     return 'sh -c ' . escapeshellarg($get . escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -rw_timeout 60000000 -ss ' . sprintf('%.2f', $a)
         . ' -i ' . escapeshellarg($src) . ' -t ' . sprintf('%.2f', max(0.5, $b - $a))
-        . " -an -vf \"scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:flags=lanczos,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p\" -c:v libx264 -preset veryfast -crf 18 -movflags +faststart " . escapeshellarg($out));
+        . " -an -vf \"" . (function_exists('nar_vertical') && nar_vertical()
+            // 9:16: sisi pendek s.d. 2160 (4K landscape tidak diperkecil dulu, supaya setelah dipotong ke 9:16 tetap tajam)
+            ? "scale=w='if(gt(iw,ih),-2,min(1080,iw))':h='if(gt(iw,ih),min(2160,ih),-2)':flags=lanczos"
+            : "scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:flags=lanczos")
+        . ",scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p\" -c:v libx264 -preset veryfast -crf 18 -movflags +faststart " . escapeshellarg($out));
 }

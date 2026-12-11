@@ -29,6 +29,12 @@ ensure_dirs();
   /* Brand kit & panduan: berdampingan, bertumpuk di layar sempit */
   .cta-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
   .cta-row .camp-cta { margin: 0; }
+  .cta-row .camp-cta.wide { grid-column: 1 / -1; }
+  .bq { display: grid; gap: 8px; margin: -4px 0 14px; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); border: 1px solid rgba(91, 155, 255, .35); }
+  .bq > b { font-size: 13px; }
+  .bq > small { font-size: 12px; color: var(--text-2); }
+  .bq .bq-list { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+  .bq .bq-list img { flex: none; width: 64px; height: 36px; object-fit: cover; border-radius: 6px; }
   @media (max-width: 640px) { .cta-row { grid-template-columns: 1fr; } }
   .home-banner { display: block; width: 100%; height: auto; aspect-ratio: 24 / 5; margin: 32px 0 0; border-radius: 16px; object-fit: cover; }
   .search { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 4px; }
@@ -527,6 +533,9 @@ ensure_dirs();
     <a class="tool" href="convert.php"><span class="ic"><?= icon('refresh') ?></span><span class="tx"><b>Convert</b><small>Ubah format gambar</small></span></a>
   </div>
   <div class="cta-row">
+  <a class="camp-cta wide" href="bahan"><span class="ic"><?= icon('search') ?></span>
+    <span><b>Cari bahan clip</b><small>AI mencarikan video YouTube yang cocok untuk gaya akunmu</small></span>
+    <?= icon('arrow-right') ?></a>
   <a class="camp-cta" href="brandkit.php"><span class="ic"><?= icon('gfx') ?></span>
     <span><b>Brand kit preset</b><small>Preset editor & logo brand</small></span>
     <?= icon('arrow-right') ?></a>
@@ -647,6 +656,7 @@ ensure_dirs();
       <div class="grow"><h3 id="m-title">Atur clip</h3></div>
       <button class="btn sm ghost" id="m-close" title="Tutup (Esc)"><?= icon('x') ?></button>
     </div>
+    <div class="bq" id="bq" hidden></div>
     <div class="ts-h">
       <div class="ts-ht"><b>Clip dari timestamp</b><small>Sudah punya daftar menitnya? Clip dipotong persis di situ, AI tinggal menulis judul, hook, & caption.</small></div>
       <button type="button" class="tgl" id="ts-on" aria-pressed="false" aria-label="Aktifkan clip dari timestamp"><i></i></button></div>
@@ -751,7 +761,9 @@ const DL_SITES = {
   instagram: { name: 'Instagram', ph: 'https://www.instagram.com/reel/… atau /p/…', re: /(^|\.)instagram\.com$/ },
 };
 let urlMode = 'clip', urlSite = 'youtube';
+let bahanQueue = null; // video pilihan dari halaman Cari bahan (pengaturan clip dipakai untuk semuanya)
 function openUrl(mode, site = 'youtube') {
+  bahanQueue = null;
   urlMode = mode;
   urlSite = DL_SITES[site] ? site : 'youtube';
   const S = DL_SITES[urlSite];
@@ -1318,6 +1330,11 @@ async function openModal() {
   }
   renderModal();
   loadBrands();
+  const q = bahanQueue || [];
+  $('bq').hidden = q.length < 2;
+  if (q.length > 1) $('bq').innerHTML = `<b>${q.length} video dari Cari bahan</b><small>Pengaturan di bawah dipakai untuk semua video. Tiap video jadi room sendiri.</small>
+    <div class="bq-list">${q.map(v => `<img src="${esc(v.thumbnail)}" alt="" title="${esc(v.title)}">`).join('')}</div>`;
+  $('m-start').innerHTML = `${ic('scissors')} ${q.length > 1 ? `Mulai buat clip (${q.length} video)` : 'Mulai buat clip'}`;
   $('clip-modal').hidden = false;
   $('m-start').focus();
 }
@@ -1485,8 +1502,12 @@ $('m-start').onclick = async () => {
   const manual = tsCfg.on ? tsCfg.rows.map(r => ({ ...tsCheck(r), note: r.note.trim() })) : [];
   if (tsCfg.on && (!manual.length || manual.some(c => !c.ok))) { tsForce = true; toast('Periksa lagi timestamp clip yang ditandai merah.'); return tsValidate(); }
   if (!tsCfg.on && brandCfg.enabled && !brandCfg.name.trim()) { toast('Isi nama brand, atau matikan clip campaign brand.'); return $('br-name').focus(); }
+  const batch = bahanQueue && bahanQueue.length > 1 ? bahanQueue : null;
+  if (batch && tsCfg.on) { toast('Clip dari timestamp hanya untuk 1 video. Matikan dulu, atau pilih 1 video saja.'); return; }
   $('m-start').disabled = true;
+  if (batch) return startBatch(batch);
   try {
+    if (bahanQueue) api('bahan_used', { vids: bahanQueue.map(v => v.id) }).catch(() => {});
     const { id } = await api('analyze', { url: video.url, title: video.title, thumbnail: video.thumbnail,
       clip_min: clipCfg.min, clip_max: clipCfg.max, max_clips: clipCfg.count, style: clipCfg.style, out_lang: clipCfg.lang,
       concepts: tsCfg.on ? [] : conceptPick(clipCfg.style), concept_note: $('concept-note').value.trim(), caption_style: capStylePick(),
@@ -1501,6 +1522,27 @@ $('m-start').onclick = async () => {
     $('m-start').disabled = false;
   }
 };
+
+// Beberapa video dari Cari bahan: pengaturan yang sama, satu room per video
+async function startBatch(list) {
+  const base = { clip_min: clipCfg.min, clip_max: clipCfg.max, max_clips: clipCfg.count, style: clipCfg.style, out_lang: clipCfg.lang,
+    concepts: conceptPick(clipCfg.style), concept_note: $('concept-note').value.trim(), caption_style: capStylePick(),
+    brand: brandCfg.enabled ? { ...brandCfg, name: brandCfg.name.trim() } : null, manual_clips: [] };
+  const ids = [], failed = [];
+  for (const [i, v] of list.entries()) {
+    $('m-start').innerHTML = `<span class="spin"></span> Memulai ${i + 1}/${list.length}…`;
+    try { ids.push((await api('analyze', { ...base, url: v.url, title: v.title, thumbnail: v.thumbnail })).id); }
+    catch (err) { failed.push(`${v.title.slice(0, 40)}: ${err.message}`); }
+  }
+  api('bahan_used', { vids: list.map(v => v.id) }).catch(() => {});
+  $('m-start').disabled = false;
+  if (!ids.length) { toast(failed[0] || 'Gagal memulai'); return openModal(); }
+  bahanQueue = null;
+  closeModal();
+  loadJobs();
+  toast(failed.length ? `${ids.length} video diproses, ${failed.length} gagal: ${failed[0]}` : `${ids.length} video sedang diproses`);
+  openFlow(ids[0]);
+}
 
 /* ---------- Timeline proses buat clip (setelah "Mulai buat clip") ---------- */
 let flowId = null, flowPoll = null;
@@ -1747,6 +1789,21 @@ $('p-studio').addEventListener('click', e => {
 });
 loadJobs();
 loadProjects();
+// Datang dari Cari bahan ("Lanjut clip"): baca video pertama lalu langsung buka modal atur clip
+(async () => {
+  if (!new URLSearchParams(location.search).has('bahan')) return;
+  history.replaceState(null, '', location.pathname);
+  let q = [];
+  try { q = JSON.parse(sessionStorage.getItem('bahan-queue') || '[]'); } catch {}
+  sessionStorage.removeItem('bahan-queue');
+  if (!q.length) return;
+  toast(q.length > 1 ? `Membaca ${q.length} video…` : 'Membaca info video…');
+  try {
+    video = await api('info', { url: q[0].url });
+    bahanQueue = q;
+    openModal();
+  } catch (err) { toast(err.message); }
+})();
 // Sorotan hover mengikuti kursor (posisi relatif kartu sebagai variabel CSS --mx / --my)
 document.querySelectorAll('.act3, .camp-cta').forEach(el => el.addEventListener('pointermove', e => {
   const r = el.getBoundingClientRect();

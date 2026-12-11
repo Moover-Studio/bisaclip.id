@@ -129,6 +129,13 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys', 'export', 'drive'], tru
   @media (max-width: 640px) { .key .kf { flex-wrap: wrap; } .key .kf .input { flex-basis: 100%; } }
   .key .pill.ok { background: rgba(79, 210, 138, .14); color: #4fd28a; }
   .key .pill.no { background: rgba(245, 165, 36, .14); color: #f5a524; }
+  .rzk-list { display: grid; gap: 6px; margin-top: 12px; }
+  .rzk-list:empty { display: none; }
+  .rzk-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+  .rzk-row .input { flex: 0 1 220px; min-width: 0; height: 32px; }
+  .rzk-row .m { font-size: 12.5px; color: var(--muted); flex: 1; min-width: 0; }
+  .rzk-row .m b { color: var(--text); font-weight: 600; }
+  .rzk-nm { flex: 0 1 200px !important; }
   @media (max-width: 640px) { .act { grid-template-columns: 44px minmax(0, 1fr); } .act .btn.go { grid-column: 1 / -1; } .act details { grid-column: 1 / -1; } }
 </style>
 </head>
@@ -213,11 +220,13 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys', 'export', 'drive'], tru
           <a href="https://www.magnific.com/user/organization/api-keys" target="_blank" rel="noopener">magnific.com → API Keys</a> (login dengan akun administrator).</div>
         <div class="kf"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Tempel API key Magnific"><button class="btn primary" data-save>Simpan</button><button class="btn" data-del hidden>Hapus</button></div>
       </div>
-      <div class="key" data-key="repliz">
+      <div class="key" id="rzk">
         <div class="kh"><b>Repliz</b><span class="pill" data-st>…</span></div>
         <div class="kd">Opsional, untuk menjadwalkan clip ke TikTok, Instagram, YouTube &amp; Facebook lewat <a href="https://repliz.com" target="_blank" rel="noopener">repliz.com</a> (paket Premium / Gold).
-          Ambil di Repliz → Settings → Public API → buat Access Key &amp; Secret Key.</div>
-        <div class="kf"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Access Key" data-part="access"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Secret Key" data-part="secret"><button class="btn primary" data-save>Simpan</button><button class="btn" data-del hidden>Hapus</button></div>
+          Ambil di Repliz → Settings → Public API → buat Access Key &amp; Secret Key. Bisa lebih dari satu akun Repliz (mis. kantor &amp; pribadi):
+          akun media sosial dari semua akun Repliz muncul di dialog Jadwalkan post.</div>
+        <div class="rzk-list"></div>
+        <div class="kf rzk-add"><input class="input rzk-nm" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Nama (mis. Kantor / Pribadi)"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Access Key" data-part="access"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Secret Key" data-part="secret"><button class="btn primary" data-rz-add>Tambah</button></div>
       </div>
     </div>
   </section>
@@ -359,7 +368,8 @@ if (TAB === 'compress') api('settings').then(d => { S = d; paint(); })
 /* ---------- API key ---------- */
 async function loadKeys() {
   const d = await api('keys');
-  document.querySelectorAll('.key').forEach(el => {
+  paintRzKeys(d.repliz_keys || []);
+  document.querySelectorAll('.key[data-key]').forEach(el => {
     const v = d[el.dataset.key], st = el.querySelector('[data-st]'), def = !v && el.dataset.key === 'gemini' && d.gemini_default;
     st.className = 'pill ' + (v || def ? 'ok' : 'no');
     st.textContent = v ? 'Terpasang ' + v : def ? 'Memakai key bawaan' : 'Belum diisi';
@@ -387,7 +397,53 @@ if (TAB === 'keys') $('ytc').addEventListener('click', async e => {
   b.disabled = false;
   b.textContent = label;
 });
+// Repliz: beberapa akun (kantor, pribadi, …), masing-masing Access Key & Secret Key sendiri
+function paintRzKeys(list) {
+  const el = $('rzk'), st = el.querySelector('[data-st]');
+  st.className = 'pill ' + (list.length ? 'ok' : 'no');
+  st.textContent = list.length ? (list.length > 1 ? `${list.length} akun Repliz terpasang` : 'Terpasang ' + list[0].mask) : 'Belum diisi';
+  el.querySelector('.rzk-list').innerHTML = list.map(k => `<div class="rzk-row" data-kid="${esc(k.id)}">
+      <input class="input" value="${esc(k.label)}" maxlength="40" spellcheck="false" title="Nama akun Repliz (klik untuk mengganti)">
+      <span class="m">Key <b>${esc(k.mask)}</b>${k.active ? ` · ${k.active} jadwal berjalan` : ''}</span>
+      <button class="btn" type="button" data-rz-del>Hapus</button></div>`).join('');
+  el.querySelector('.rzk-nm').placeholder = list.length ? 'Nama akun baru (mis. Pribadi)' : 'Nama (mis. Kantor)';
+}
 if (TAB === 'keys') {
+  const rz = $('rzk');
+  rz.addEventListener('click', async e => {
+    const b = e.target.closest('[data-rz-add],[data-rz-del]');
+    if (!b || b.disabled) return;
+    const label0 = b.textContent;
+    if ('rzDel' in b.dataset) {
+      const row = b.closest('.rzk-row'), nm = row.querySelector('input').value;
+      if (!await bcConfirm({ title: `Hapus akun Repliz "${nm}"?`, text: 'Akun media sosial dari akun Repliz ini tidak muncul lagi di dialog Jadwalkan post. Postingan yang sudah tayang tidak terpengaruh.' })) return;
+      b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+      try { await api('repliz_key_remove', { id: row.dataset.kid }); toast('Akun Repliz dihapus'); await loadKeys(); }
+      catch (err) { toast(err.message); b.disabled = false; b.textContent = label0; }
+      return;
+    }
+    const [nm, ac, se] = [...rz.querySelectorAll('.rzk-add input')], empty = [ac, se].find(i => !i.value.trim());
+    if (empty) return empty.focus();
+    b.disabled = true; b.innerHTML = '<span class="spin"></span>';
+    try {
+      await api('repliz_key_add', { label: nm.value.trim(), access: ac.value.trim(), secret: se.value.trim() });
+      [nm, ac, se].forEach(i => { i.value = ''; });
+      toast('Akun Repliz valid & ditambahkan');
+      await loadKeys();
+    } catch (err) { toast(err.message); }
+    b.disabled = false; b.textContent = label0;
+  });
+  rz.addEventListener('change', async e => {
+    const row = e.target.closest('.rzk-row');
+    if (!row) return;
+    try { await api('repliz_key_label', { id: row.dataset.kid, label: e.target.value.trim() }); toast('Nama akun Repliz disimpan'); }
+    catch (err) { toast(err.message); }
+  });
+  rz.addEventListener('keydown', e => {
+    if (e.key !== 'Enter') return;
+    if (e.target.closest('.rzk-add')) rz.querySelector('[data-rz-add]').click();
+    else if (e.target.closest('.rzk-row')) e.target.blur();
+  });
   loadKeys().catch(err => toast(err.message));
   document.querySelector('.keys').addEventListener('click', async e => {
     const b = e.target.closest('[data-save],[data-del]'), el = b?.closest('.key');
@@ -408,7 +464,7 @@ if (TAB === 'keys') {
     b.textContent = label;
   });
   document.querySelector('.keys').addEventListener('keydown', e => {
-    if (e.key === 'Enter' && e.target.matches('input')) e.target.closest('.key').querySelector('[data-save]').click();
+    if (e.key === 'Enter' && e.target.matches('input') && e.target.closest('.key[data-key]')) e.target.closest('.key').querySelector('[data-save]').click();
   });
 }
 

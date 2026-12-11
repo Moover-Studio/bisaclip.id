@@ -2145,7 +2145,32 @@ switch ($action) {
             'elevenlabs' => $mask(elevenlabs_key()),
             'magnific' => $mask(trim((string) @file_get_contents(STORAGE_DIR . '/magnific.key'))),
             'repliz' => $mask((string) (repliz_key()['access'] ?? '')),
+            'repliz_keys' => array_values(array_map(fn($k) => ['id' => $k['id'], 'label' => $k['label'], 'mask' => $mask($k['access']),
+                'active' => repliz_kid_active($k['id'])], repliz_keys())),
             'youtube_cookies' => is_file(YT_COOKIES) ? date('d M Y H:i', filemtime(YT_COOKIES)) : '']);
+
+    case 'repliz_key_add':
+        // Tambah akun Repliz (kantor, pribadi, …): dicek dulu ke Repliz sebelum disimpan
+        $in = input();
+        try {
+            $kid = repliz_key_add((string) ($in['label'] ?? ''), (string) ($in['access'] ?? ''), (string) ($in['secret'] ?? ''));
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 400);
+        }
+        respond(['ok' => true, 'id' => $kid]);
+
+    case 'repliz_key_remove':
+        try {
+            repliz_key_remove((string) (input()['id'] ?? ''));
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 400);
+        }
+        respond(['ok' => true]);
+
+    case 'repliz_key_label':
+        $in = input();
+        repliz_key_label((string) ($in['id'] ?? ''), (string) ($in['label'] ?? ''));
+        respond(['ok' => true]);
 
     case 'yt_cookies_save':
         // Cookies YouTube (isi file cookies.txt format Netscape). Kosong = hapus.
@@ -4104,6 +4129,64 @@ switch ($action) {
         }
         respond(['media' => $out]);
 
+    case 'bahan_list':
+    case 'bahan_profile_save':
+    case 'bahan_profile_delete':
+    case 'bahan_search':
+    case 'bahan_hide':
+    case 'bahan_block':
+    case 'bahan_clear':
+    case 'bahan_used':
+        // Cari bahan: profil akun → daftar video YouTube yang cocok jadi bahan clip (bahan_lib.php)
+        require_once __DIR__ . '/bahan_lib.php';
+        $in = input();
+        $pid = (string) ($in['id'] ?? '');
+        if (!in_array($action, ['bahan_list', 'bahan_profile_save', 'bahan_used'], true) && !bh_profile($pid)) {
+            respond(['error' => 'Profil tidak ditemukan.'], 404);
+        }
+        $vid = (string) ($in['vid'] ?? '');
+        if (in_array($action, ['bahan_hide'], true) && !preg_match('/^[A-Za-z0-9_-]{11}$/', $vid)) {
+            respond(['error' => 'Video tidak valid.'], 400);
+        }
+        try {
+            switch ($action) {
+                case 'bahan_profile_save':
+                    $p = bh_profile_save((array) ($in['profile'] ?? []));
+                    respond(['profile' => $p, 'profiles' => bh_profiles()]);
+                case 'bahan_profile_delete':
+                    bh_profile_delete($pid);
+                    respond(['profiles' => bh_profiles()]);
+                case 'bahan_search':
+                    @set_time_limit(240);
+                    $r = bh_search($pid, !empty($in['more']));
+                    respond($r + bh_view($pid));
+                case 'bahan_hide':
+                    bh_hide($pid, $vid, !empty($in['on']));
+                    respond(['ok' => true]);
+                case 'bahan_block':
+                    $cid = (string) ($in['cid'] ?? '');
+                    if (!preg_match('/^UC[A-Za-z0-9_-]{22}$/', $cid)) {
+                        respond(['error' => 'Channel tidak valid.'], 400);
+                    }
+                    bh_block($pid, $cid, (string) ($in['name'] ?? ''), !empty($in['on']));
+                    respond(bh_view($pid));
+                case 'bahan_clear':
+                    bh_clear($pid);
+                    respond(bh_view($pid));
+                case 'bahan_used':
+                    bh_mark_used((array) ($in['vids'] ?? []));
+                    respond(['ok' => true]);
+                default:
+                    $profiles = bh_profiles();
+                    $cur = bh_profile($pid) ? $pid : ($profiles[0]['id'] ?? '');
+                    respond(['profiles' => $profiles, 'id' => $cur] + ($cur ? bh_view($cur) : []));
+            }
+        } catch (InvalidArgumentException $e) {
+            respond(['error' => $e->getMessage()], 400);
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 502);
+        }
+
     case 'narasi_ideas':
         // Clip narasi: ide topik dari AI (opsional diarahkan tema)
         require_once __DIR__ . '/narasi_lib.php';
@@ -4200,8 +4283,10 @@ switch ($action) {
                 $builds[] = ['job' => $b['job'], 'at' => $b['at'], 'status' => $j['status'] ?? 'error', 'stage' => $j['stage'] ?? '', 'progress' => $j['progress'] ?? 0,
                     'error' => $j['error'] ?? '', 'project_id' => $b['project_id'] ?? '', 'thumb' => $pr['video']['thumbnail'] ?? '',
                     'title' => $v['title'] ?? '', 'dur' => $v['dur'] ?? 0, 'scenes' => $v['scenes'] ?? [], 'research' => $v['research'] ?? null,
+                    'safe' => !empty($v['safe']), 'credits' => (string) ($v['credits'] ?? ''),
                     'started' => (int) ($j['created_at'] ?? $b['at']), 'updated' => (int) ($j['updated_at'] ?? 0),
-                    'review' => ($j['status'] ?? '') === 'review' ? nar_review_get($b['job']) : null];
+                    'review' => ($j['status'] ?? '') === 'review' ? nar_review_get($b['job']) : null,
+                    'render_error' => ($j['status'] ?? '') === 'review' ? (string) ($j['render_error'] ?? '') : ''];
             }
             $list[] = ['id' => $c['id'], 'title' => $c['title'], 'topic' => $c['topic'], 'settings' => nar_settings_clean($c['narasi_set'] ?? []),
                 'assets' => nar_assets($c['id']),
@@ -4209,7 +4294,8 @@ switch ($action) {
         }
         usort($list, fn($a, $b) => $b['updated_at'] <=> $a['updated_at']);
         respond(['now' => time(), 'items' => $list, 'music' => array_map(fn($m) => ['file' => $m['file'], 'name' => $m['name']], read_music_library()),
-            'voices' => array_map(fn($k, $v) => ['k' => $k, 'n' => "$k · {$v[0]}, {$v[1]}"], array_keys(HOOK_VOICES), HOOK_VOICES)]);
+            'voices' => array_map(fn($k, $v) => ['k' => $k, 'n' => "$k · {$v[0]}, {$v[1]}"], array_keys(HOOK_VOICES), HOOK_VOICES),
+            'magnific' => magnific_key() !== '']);
 
     case 'narasi_asset_upload':
         // Bahan sendiri (poster / foto / video) diunggah per potongan 8 MB. owner = id video narasi, atau d<draft> (langkah Pengaturan)
@@ -4300,7 +4386,7 @@ switch ($action) {
                     'url' => mb_substr((string) ($d['url'] ?? ''), 0, 300), 't' => (float) ($d['t'] ?? 0), 'aid' => mb_substr((string) ($d['aid'] ?? ''), 0, 20)];
             }
         }
-        update_job($jid, ['status' => 'queued', 'phase' => 'render', 'decisions' => $dec, 'stage' => 'Menunggu…', 'progress' => 90]);
+        update_job($jid, ['status' => 'queued', 'phase' => 'render', 'decisions' => $dec, 'stage' => 'Menunggu…', 'progress' => 90, 'render_error' => '', 'error' => '']);
         spawn_worker($jid);
         respond(['ok' => true]);
 

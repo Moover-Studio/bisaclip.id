@@ -71,12 +71,27 @@ function art_img_file(string $cid, string $imid): string
 
 function art_http(string $url, string $referer = '', int $timeout = 25, int $max = 12_000_000): array
 {
+    // Wikipedia / Wikimedia menolak (429 / 403) akses otomatis yang menyamar sebagai browser: pakai identitas alat yang jujur,
+    // dan coba ulang sebentar kalau masih dibatasi
+    $wiki = (bool) preg_match('#^https?://([a-z0-9-]+\.)*(wikipedia|wikimedia|wikidata)\.org/#i', $url);
+    for ($try = 0; ; $try++) {
+        $r = art_http_once($url, $referer, $timeout, $max, $wiki);
+        if ($r[0] !== 429 || $try >= 2) {
+            return $r;
+        }
+        sleep($wiki ? 3 + 3 * $try : 2);
+    }
+}
+
+function art_http_once(string $url, string $referer, int $timeout, int $max, bool $wiki): array
+{
     $ch = curl_init($url);
     $buf = '';
     curl_setopt_array($ch, [
         CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 6, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 12,
         CURLOPT_ENCODING => '', CURLOPT_SSL_VERIFYPEER => true,
-        CURLOPT_USERAGENT => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+        CURLOPT_USERAGENT => $wiki ? 'BisaClip/1.0 (video editing tool) PHP-curl'
+            : 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
         CURLOPT_HTTPHEADER => array_filter(['Accept: text/html,application/xhtml+xml,image/avif,image/webp,image/*,*/*;q=0.8',
             'Accept-Language: id-ID,id;q=0.9,en;q=0.8', $referer ? "Referer: $referer" : '']),
         CURLOPT_WRITEFUNCTION => function ($ch, $chunk) use (&$buf, $max) {
@@ -334,9 +349,19 @@ function run_article_fetch(string $id, array $job, string $tmpDir, string $cance
     }
     $stage = fn(string $s, int $p) => update_job($id, ['status' => 'converting', 'stage' => $s, 'progress' => $p]);
     $stage('Membuka artikel…', 5);
-    [$code, $html, $type, $final, $err] = art_http($c['url']);
+    // Wikipedia: ambil lewat API resminya (HTML artikel yang sama, tidak dibatasi seperti halaman biasa)
+    $code = 0;
+    if (preg_match('#^https?://([a-z-]+)(?:\.m)?\.wikipedia\.org/wiki/([^?\#]+)#i', $c['url'], $wm)) {
+        [$code, $html, $type, , $err] = art_http("https://{$wm[1]}.wikipedia.org/api/rest_v1/page/html/" . $wm[2]);
+        $final = "https://{$wm[1]}.wikipedia.org/wiki/{$wm[2]}";
+    }
     if ($code !== 200 || $html === '') {
-        throw new RuntimeException($err ? "Artikel tidak bisa dibuka ($err)." : "Artikel tidak bisa dibuka (kode $code). Situs mungkin memblokir akses otomatis.");
+        [$code, $html, $type, $final, $err] = art_http($c['url']);
+    }
+    if ($code !== 200 || $html === '') {
+        throw new RuntimeException($err ? "Artikel tidak bisa dibuka ($err)." : ($code === 429
+            ? 'Situs artikel sedang membatasi akses dari jaringan ini (kode 429). Tunggu beberapa menit lalu klik Baca ulang.'
+            : "Artikel tidak bisa dibuka (kode $code). Situs mungkin memblokir akses otomatis."));
     }
     [$title, $site, $text, $imgUrls] = art_parse($html, $final);
     if (mb_strlen($text) < 300) {

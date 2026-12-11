@@ -10,24 +10,36 @@ setup_env();
 @mkdir(REPLIZ_QUEUE, 0777, true);
 $lock = fopen(REPLIZ_DIR . '/send.lock', 'c');
 @chmod(REPLIZ_DIR . '/send.lock', 0666);
-if (!$lock || !flock($lock, LOCK_EX | LOCK_NB) || !repliz_key()) {
+if (!$lock || !flock($lock, LOCK_EX | LOCK_NB) || !repliz_keys()) {
     exit(0);
 }
 $saveRun = fn(array $r) => repliz_write_json(REPLIZ_DIR . '/run.json', $r + ['at' => time()]);
 $failedJobs = [];
 for ($round = 0; $round < 50; $round++) {
-    // Tiket antri dikelompokkan per job (satu file, banyak akun), yang jadwalnya paling dekat lebih dulu
+    // Tiket antri dikelompokkan per job & akun Repliz (satu file per penyimpanan akun Repliz, banyak akun media sosial),
+    // yang jadwalnya paling dekat lebih dulu
     $byJob = [];
+    $keys = repliz_keys();
     foreach (repliz_tickets() as $t) {
-        if (($t['status'] ?? '') === 'queued' && !isset($failedJobs[$t['job']])) {
-            $byJob[$t['job']][] = $t;
+        if (($t['status'] ?? '') !== 'queued') {
+            continue;
+        }
+        $g = $t['job'] . '@' . repliz_ticket_kid($t);
+        if (!isset($keys[repliz_ticket_kid($t)])) {
+            repliz_write_json(repliz_ticket_path($t['id']), ['status' => 'error', 'error' => 'Akun Repliz untuk jadwal ini sudah dihapus dari Pengaturan.', 'failed_at' => time()] + $t);
+            continue;
+        }
+        if (!isset($failedJobs[$g])) {
+            $byJob[$g][] = $t;
         }
     }
     if (!$byJob) {
         break;
     }
     uasort($byJob, fn($a, $b) => min(array_column($a, 'at')) <=> min(array_column($b, 'at')));
-    foreach ($byJob as $jid => $tickets) {
+    foreach ($byJob as $g => $tickets) {
+        [$jid, $kid] = explode('@', $g, 2);
+        repliz_use($kid);
         $job = read_job((string) $jid);
         $path = $job ? DOWNLOAD_DIR . '/' . basename((string) ($job['file'] ?? '')) : '';
         try {
@@ -38,7 +50,7 @@ for ($round = 0; $round < 50; $round++) {
             $url = repliz_upload_file((string) $jid, $path, fn(int $p) => $saveRun(['running' => true, 'job' => $jid, 'pct' => $p, 'stage' => 'upload']));
             $thumb = repliz_upload_thumb((string) $jid, $path);   // sampul bawaan: frame detik 1,5 (gagal = tanpa thumbnail)
         } catch (Throwable $e) {
-            $failedJobs[$jid] = true;
+            $failedJobs[$g] = true;
             foreach ($tickets as $t) {
                 repliz_write_json(repliz_ticket_path($t['id']), ['status' => 'error', 'error' => $e->getMessage(), 'failed_at' => time()] + $t);
             }

@@ -3048,16 +3048,23 @@ const TX_STYLE = ['font', 'size', 'weight', 'bold', 'italic', 'underline', 'spac
 let txSync = localStorage.getItem('ed_txsync') !== '0', txSnap = null;
 // Serupa = font, warna, border & latar sama (ukuran & perataan boleh beda, supaya teks yang sudah diubah satu per satu tetap ikut)
 const txSig = c => JSON.stringify(TX_STYLE.filter(k => k !== 'size' && k !== 'align').map(k => c[k] ?? null));
-const txSnapTake = () => { const c = sel.type === 'text' && E?.texts?.[sel.i]; txSnap = c ? { obj: c, st: Object.fromEntries(TX_STYLE.map(k => [k, c[k]])), sig: txSig(c) } : null; };
+// Posisi (geser teks / tombol "Ke tengah") ikut juga, tapi tidak dipakai untuk menentukan teks mana yang serupa
+const TX_SYNC = [...TX_STYLE, 'x', 'y'];
+const txSnapTake = () => { const c = sel.type === 'text' && E?.texts?.[sel.i]; txSnap = c ? { obj: c, st: Object.fromEntries(TX_SYNC.map(k => [k, c[k]])), sig: txSig(c) } : null; };
 const txSimilar = (c, sig = txSig(c)) => E.texts.filter(o => o !== c && txSig(o) === sig);
 function txPropagate() {
   const c = sel.type === 'text' && E?.texts?.[sel.i];
   if (!c || !txSnap || txSnap.obj !== c) return txSnapTake(), false;   // teks lain / hasil undo: hanya ambil acuan baru
-  const diff = TX_STYLE.filter(k => (c[k] ?? null) !== (txSnap.st[k] ?? null));
+  const diff = TX_SYNC.filter(k => (c[k] ?? null) !== (txSnap.st[k] ?? null));
   let n = 0;
   if (txSync && diff.length) {
     for (const o of txSimilar(c, txSnap.sig)) {
-      diff.forEach(k => { if (k === 'align') return; o[k] = c[k]; });   // perataan mengubah titik jangkar posisi: tidak ikut
+      diff.forEach(k => {
+        if (k === 'align') return;   // perataan mengubah titik jangkar posisi: tidak ikut
+        // x = titik jangkar sesuai perataan: hanya disamakan kalau perataannya sama (dan bukan efek dari mengganti perataan)
+        if (k === 'x' && ((o.align || 'center') !== (c.align || 'center') || diff.includes('align'))) return;
+        o[k] = c[k];
+      });
       n++;
     }
   }
@@ -7418,7 +7425,7 @@ function textEditorHtml() {
     title = 'Teks';
     tg = 'texts.' + sel.i; text = c.text; max = 200;
     const same = txSimilar(c).length;
-    if (same) toggle = `<label class="switch tx-sync" title="Ubah ukuran, font, warna, border & latar teks ini sekaligus ke ${same} teks lain yang gayanya sama"><span>Samakan ${same} teks serupa</span><input type="checkbox" data-txsync ${txSync ? 'checked' : ''}></label>`;
+    if (same) toggle = `<label class="switch tx-sync" title="Ubah posisi, ukuran, font, warna, border & latar teks ini sekaligus ke ${same} teks lain yang gayanya sama"><span>Samakan ${same} teks serupa</span><input type="checkbox" data-txsync ${txSync ? 'checked' : ''}></label>`;
     actions = `<button class="btn sm danger" data-p="text-remove" style="grid-column:1 / -1">${ic('trash')} Hapus teks</button>`;
   }
   return `<div class="card p-card"><div class="p-sec">

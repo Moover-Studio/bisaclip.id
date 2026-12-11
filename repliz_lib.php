@@ -13,18 +13,107 @@
 const REPLIZ_BASE = 'https://api.repliz.com';
 const REPLIZ_DIR = STORAGE_DIR . '/repliz';
 const REPLIZ_QUEUE = REPLIZ_DIR . '/queue';
-const REPLIZ_KEY_FILE = STORAGE_DIR . '/repliz.key';
+const REPLIZ_KEY_FILE = STORAGE_DIR . '/repliz.key';              // akun Repliz utama (id 'main')
+const REPLIZ_KEYS_FILE = STORAGE_DIR . '/repliz.keys.json';       // akun Repliz tambahan + nama tiap akun
 const REPLIZ_TYPES = ['tiktok', 'instagram', 'youtube', 'facebook'];   // platform video yang dipakai BisaClip
 
 /* ---------------- Kunci & HTTP ---------------- */
 
-/** Access Key & Secret Key Repliz (Settings → Public API di repliz.com). null = belum diisi. */
-function repliz_key(): ?array
+/*
+ * Beberapa akun Repliz (mis. kantor & pribadi): tiap akun punya Access Key & Secret Key sendiri. Akun utama ('main') tetap di
+ * storage/repliz.key (kompatibel dengan versi lama); akun tambahan di storage/repliz.keys.json. Semua fungsi Repliz bekerja
+ * dengan "akun yang sedang dipakai" (repliz_use()); tanpa repliz_use() = akun pertama. Tiket menyimpan id akun Repliz-nya ('kid').
+ */
+
+/** Semua akun Repliz: kid => ['id', 'label', 'access', 'secret'], akun utama lebih dulu. */
+function repliz_keys(): array
 {
+    $meta = json_decode((string) @file_get_contents(REPLIZ_KEYS_FILE), true) ?: [];
+    $out = [];
     $k = json_decode((string) @file_get_contents(REPLIZ_KEY_FILE), true);
-    return !empty($k['access']) && !empty($k['secret']) ? $k : null;
+    if (!empty($k['access']) && !empty($k['secret'])) {
+        $out['main'] = ['id' => 'main', 'label' => (string) ($meta['labels']['main'] ?? '') ?: 'Repliz utama', 'access' => $k['access'], 'secret' => $k['secret']];
+    }
+    foreach ((array) ($meta['extra'] ?? []) as $x) {
+        if (!empty($x['id']) && !empty($x['access']) && !empty($x['secret']) && preg_match('/^k[a-f0-9]{6}$/', (string) $x['id'])) {
+            $out[$x['id']] = ['id' => $x['id'], 'label' => (string) ($x['label'] ?? '') ?: 'Repliz', 'access' => $x['access'], 'secret' => $x['secret']];
+        }
+    }
+    return $out;
 }
 
+/** Ganti akun Repliz yang dipakai fungsi-fungsi berikutnya. Hasil: akun sebelumnya (untuk dikembalikan). */
+function repliz_use(?string $kid): ?string
+{
+    $prev = $GLOBALS['REPLIZ_KID'] ?? null;
+    $GLOBALS['REPLIZ_KID'] = $kid;
+    return $prev;
+}
+
+/** Jalankan $fn($kid, $key) untuk tiap akun Repliz (akun aktif dikembalikan sesudahnya). Hasil: [kid => hasil]. */
+function repliz_each(callable $fn): array
+{
+    $out = [];
+    foreach (repliz_keys() as $kid => $k) {
+        $prev = repliz_use($kid);
+        try {
+            $out[$kid] = $fn($kid, $k);
+        } finally {
+            repliz_use($prev);
+        }
+    }
+    return $out;
+}
+
+/** Jalankan $fn() dengan akun Repliz $kid. */
+function repliz_with(string $kid, callable $fn)
+{
+    $prev = repliz_use($kid);
+    try {
+        return $fn();
+    } finally {
+        repliz_use($prev);
+    }
+}
+
+/** Akun Repliz sebuah tiket (tiket lama sebelum ada beberapa akun = akun utama). */
+function repliz_ticket_kid(array $t): string
+{
+    return (string) ($t['kid'] ?? '') ?: 'main';
+}
+
+/** Nama file cache per akun Repliz: akun utama memakai nama lama (tanpa akhiran). */
+function repliz_kfile(string $base, ?string $kid = null): string
+{
+    $kid ??= repliz_cur_kid();
+    return $kid === 'main' || $kid === '' ? $base : preg_replace('/(\.json)$/', "@$kid$1", $base);
+}
+
+function repliz_cur_kid(): string
+{
+    $kid = $GLOBALS['REPLIZ_KID'] ?? null;
+    return $kid !== null ? $kid : (string) (array_key_first(repliz_keys()) ?? 'main');
+}
+
+/** Access Key & Secret Key akun Repliz yang sedang dipakai (Settings → Public API di repliz.com). null = belum diisi. */
+function repliz_key(): ?array
+{
+    if (!empty($GLOBALS['REPLIZ_TRYKEY'])) {
+        return $GLOBALS['REPLIZ_TRYKEY'];   // key yang sedang dicek sebelum disimpan
+    }
+    $keys = repliz_keys();
+    $kid = $GLOBALS['REPLIZ_KID'] ?? null;
+    return $kid !== null ? ($keys[$kid] ?? null) : (reset($keys) ?: null);
+}
+
+function repliz_key_check(string $access, string $secret): void
+{
+    if (!preg_match('/^[\w.\-]{6,200}$/', $access) || !preg_match('/^[\w.\-]{6,300}$/', $secret)) {
+        throw new RuntimeException('Access Key / Secret Key Repliz tidak valid.');
+    }
+}
+
+/** Simpan akun Repliz utama (kosong = hapus). */
 function repliz_key_save(string $access, string $secret): void
 {
     $access = trim($access);
@@ -33,11 +122,113 @@ function repliz_key_save(string $access, string $secret): void
         @unlink(REPLIZ_KEY_FILE);
         return;
     }
-    if (!preg_match('/^[\w.\-]{6,200}$/', $access) || !preg_match('/^[\w.\-]{6,300}$/', $secret)) {
-        throw new RuntimeException('Access Key / Secret Key Repliz tidak valid.');
-    }
+    repliz_key_check($access, $secret);
     file_put_contents(REPLIZ_KEY_FILE, json_encode(['access' => $access, 'secret' => $secret]));
     @chmod(REPLIZ_KEY_FILE, 0600);
+}
+
+/** Baca / tulis data akun tambahan (storage/repliz.keys.json). */
+function repliz_keys_meta(?callable $fn = null): array
+{
+    $m = json_decode((string) @file_get_contents(REPLIZ_KEYS_FILE), true) ?: [];
+    $m += ['labels' => [], 'extra' => []];
+    if ($fn) {
+        $m = $fn($m);
+        file_put_contents(REPLIZ_KEYS_FILE, json_encode($m, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+        @chmod(REPLIZ_KEYS_FILE, 0600);
+    }
+    return $m;
+}
+
+/** Cek Access Key & Secret Key ke Repliz (daftar akun) sebelum disimpan; error yang jelas kalau ditolak. */
+function repliz_key_test(string $access, string $secret): void
+{
+    repliz_key_check($access, $secret);
+    $GLOBALS['REPLIZ_TRYKEY'] = ['id' => 'try', 'label' => '', 'access' => $access, 'secret' => $secret];
+    try {
+        [$code, $d] = repliz_http('GET', '/public/account?page=1&limit=1', null, 20);
+    } finally {
+        unset($GLOBALS['REPLIZ_TRYKEY']);
+    }
+    if ($code !== 200) {
+        throw new RuntimeException(repliz_error_text($code, $d));
+    }
+}
+
+/** Tambah akun Repliz (yang pertama jadi akun utama). Hasil: kid. */
+function repliz_key_add(string $label, string $access, string $secret): string
+{
+    [$label, $access, $secret] = [trim(mb_substr($label, 0, 40)), trim($access), trim($secret)];
+    foreach (repliz_keys() as $k) {
+        if ($k['access'] === $access) {
+            throw new RuntimeException('Akun Repliz ini sudah terpasang sebagai "' . $k['label'] . '".');
+        }
+    }
+    repliz_key_test($access, $secret);
+    if (!isset(repliz_keys()['main'])) {
+        repliz_key_save($access, $secret);
+        repliz_keys_meta(function ($m) use ($label) { $m['labels']['main'] = $label; return $m; });
+        return 'main';
+    }
+    $kid = 'k' . bin2hex(random_bytes(3));
+    repliz_keys_meta(function ($m) use ($kid, $label, $access, $secret) {
+        $m['extra'][] = ['id' => $kid, 'label' => $label, 'access' => $access, 'secret' => $secret];
+        return $m;
+    });
+    return $kid;
+}
+
+/** Hapus satu akun Repliz (ditolak kalau masih ada jadwal yang berjalan lewat akun itu). */
+function repliz_key_remove(string $kid): void
+{
+    if ($n = repliz_kid_active($kid)) {
+        throw new RuntimeException("Masih ada $n jadwal yang antri / terjadwal lewat akun Repliz ini. Batalkan atau tunggu sampai tayang dulu.");
+    }
+    if ($kid === 'main') {
+        @unlink(REPLIZ_KEY_FILE);
+    } else {
+        repliz_keys_meta(function ($m) use ($kid) {
+            $m['extra'] = array_values(array_filter($m['extra'], fn($x) => ($x['id'] ?? '') !== $kid));
+            return $m;
+        });
+    }
+    foreach (['accounts.json', 'remote_taken.json', 'remote_done.json'] as $f) {
+        @unlink(repliz_kfile(REPLIZ_DIR . "/$f", $kid));
+    }
+}
+
+/** Ganti nama akun Repliz (hanya untuk tampilan). */
+function repliz_key_label(string $kid, string $label): void
+{
+    $label = trim(mb_substr($label, 0, 40));
+    repliz_keys_meta(function ($m) use ($kid, $label) {
+        if ($kid === 'main') {
+            $m['labels']['main'] = $label;
+        }
+        foreach ($m['extra'] as &$x) {
+            if (($x['id'] ?? '') === $kid) {
+                $x['label'] = $label;
+            }
+        }
+        return $m;
+    });
+}
+
+/** Jadwal yang masih berjalan (antri / terjadwal / sedang tayang) di satu akun Repliz. */
+function repliz_kid_active(string $kid): int
+{
+    return count(array_filter(repliz_tickets(), fn($t) => repliz_ticket_kid($t) === $kid && in_array($t['status'], ['queued', 'scheduled', 'process'], true)));
+}
+
+/** Akun Repliz (kid) pemilik akun media sosial $accId (dari cache daftar akun). */
+function repliz_account_kid(string $accId): ?string
+{
+    foreach (repliz_accounts() as $a) {
+        if ($a['id'] === $accId) {
+            return $a['kid'];
+        }
+    }
+    return null;
 }
 
 /**
@@ -116,15 +307,23 @@ function repliz_post_stats(array $items): array
             $todo[$post] = [$acc, $c];
         }
     }
-    $k = repliz_key();
-    if (!$todo || !$k) {
+    $keys = repliz_keys();
+    if (!$todo || !$keys) {
         return $out;
     }
-    $auth = 'Authorization: Basic ' . base64_encode($k['access'] . ':' . $k['secret']);
+    $kidOf = [];
+    try {
+        foreach (repliz_accounts() as $a) {
+            $kidOf[$a['id']] = $a['kid'];
+        }
+    } catch (Throwable) {
+    }
     foreach (array_chunk($todo, 8, true) as $chunk) {
         $mh = curl_multi_init();
         $hs = [];
         foreach ($chunk as $post => [$acc]) {
+            $k = $keys[$kidOf[$acc] ?? ''] ?? reset($keys);   // key akun Repliz pemilik akun media sosial ini
+            $auth = 'Authorization: Basic ' . base64_encode($k['access'] . ':' . $k['secret']);
             $ch = curl_init(REPLIZ_BASE . '/public/content/' . rawurlencode($post) . '/statistic?accountId=' . $acc);
             curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 8,
                 CURLOPT_HTTPHEADER => [$auth, 'Accept: application/json']]);
@@ -171,8 +370,14 @@ function repliz_account_media(string $acc): array
     }
     $map = [];
     $next = '';
+    $prevKid = repliz_use(repliz_account_kid($acc) ?? $GLOBALS['REPLIZ_KID'] ?? null);
     for ($page = 0; $page < 3; $page++) {
-        [$code, $d] = repliz_http('GET', '/public/content?accountId=' . $acc . ($next !== '' ? '&nextToken=' . rawurlencode($next) : ''), null, 20);
+        try {
+            [$code, $d] = repliz_http('GET', '/public/content?accountId=' . $acc . ($next !== '' ? '&nextToken=' . rawurlencode($next) : ''), null, 20);
+        } catch (Throwable $e) {
+            repliz_use($prevKid);
+            throw $e;
+        }
         if ($code !== 200) {
             break;
         }
@@ -187,6 +392,7 @@ function repliz_account_media(string $acc): array
             break;
         }
     }
+    repliz_use($prevKid);
     if ($map || !is_array($c)) {
         repliz_write_json($f, ['at' => time(), 'map' => $map]);
     }
@@ -216,10 +422,34 @@ function repliz_write_json(string $path, array $data): void
 
 /* ---------------- Akun & pengaturan ---------------- */
 
-/** Akun Repliz yang terhubung (hanya platform video BisaClip), di-cache 2 menit. $fresh = ambil ulang. */
+/**
+ * Akun media sosial yang terhubung di semua akun Repliz (hanya platform video BisaClip), tiap akun diberi 'kid' & 'klabel'
+ * (akun Repliz pemiliknya). Satu akun Repliz yang gagal dihubungi tidak menghilangkan akun dari akun Repliz lain.
+ */
 function repliz_accounts(bool $fresh = false): array
 {
-    $cache = REPLIZ_DIR . '/accounts.json';
+    $all = [];
+    $err = null;
+    foreach (repliz_each(function ($kid, $k) use ($fresh, &$err) {
+        try {
+            return array_map(fn($a) => $a + ['kid' => $kid, 'klabel' => $k['label']], repliz_accounts_one($fresh));
+        } catch (Throwable $e) {
+            $err ??= $e;
+            return [];
+        }
+    }) as $list) {
+        array_push($all, ...$list);
+    }
+    if (!$all && $err) {
+        throw $err;
+    }
+    return $all;
+}
+
+/** Akun media sosial di akun Repliz yang sedang dipakai, di-cache 2 menit. $fresh = ambil ulang. */
+function repliz_accounts_one(bool $fresh = false): array
+{
+    $cache = repliz_kfile(REPLIZ_DIR . '/accounts.json');
     $c = json_decode((string) @file_get_contents($cache), true);
     // fresh: ambil ulang dari Repliz (akun baru langsung terbaca), tetap dibatasi sekali per 15 detik; biasa: cache 2 menit
     if (is_array($c) && ($c['at'] ?? 0) > time() - ($fresh ? 15 : 120)) {
@@ -321,6 +551,7 @@ function repliz_enqueue(array $job, array $item, array $accounts, int $at, ?arra
         repliz_write_json(repliz_ticket_path($id), [
             'id' => $id, 'job' => (string) $job['id'], 'project' => (string) ($job['project_id'] ?? ''), 'item' => (string) ($item['iid'] ?? ''),
             'account' => ['id' => $a['id'], 'type' => $a['type'], 'name' => $a['name'] ?: $a['username']],
+            'kid' => (string) ($a['kid'] ?? repliz_account_kid($a['id']) ?? 'main'),   // akun Repliz yang mengirim jadwal ini
             'at' => $at,
             'title' => $isYt ? ($text['title'] ?? $cap['title']) : '',
             'description' => $isYt ? ($text['yt_description'] ?? $cap['caption']) : ($text['description'] ?? $cap['full']),
@@ -362,7 +593,7 @@ function repliz_clip_platforms(string $project, string $item): array
 
 function repliz_spawn_sender(): void
 {
-    if (repliz_key()) {
+    if (repliz_keys()) {
         exec(escapeshellarg(PHP_CLI) . ' ' . escapeshellarg(APP_DIR . '/tools/repliz_send.php')
             . ' < /dev/null >> ' . escapeshellarg(REPLIZ_DIR . '/send.log') . ' 2>&1 &');
     }
@@ -417,7 +648,7 @@ function repliz_put_file(string $path, string $filename, string $mime, ?callable
  */
 function repliz_upload_file(string $jobId, string $path, ?callable $onProgress = null): string
 {
-    $cacheF = REPLIZ_DIR . "/files/$jobId.json";
+    $cacheF = repliz_kfile(REPLIZ_DIR . "/files/$jobId.json");   // file ada di penyimpanan akun Repliz yang sedang dipakai
     $c = json_decode((string) @file_get_contents($cacheF), true);
     if (!empty($c['url']) && ($c['size'] ?? 0) === filesize($path)) {
         return $c['url'];
@@ -435,7 +666,7 @@ function repliz_upload_file(string $jobId, string $path, ?callable $onProgress =
  */
 function repliz_upload_thumb(string $jobId, string $videoPath): string
 {
-    $cacheF = REPLIZ_DIR . "/files/$jobId.json";
+    $cacheF = repliz_kfile(REPLIZ_DIR . "/files/$jobId.json");   // file ada di penyimpanan akun Repliz yang sedang dipakai
     $c = json_decode((string) @file_get_contents($cacheF), true) ?: [];
     if (!empty($c['thumb'])) {
         return $c['thumb'];
@@ -466,7 +697,7 @@ function repliz_upload_thumb(string $jobId, string $videoPath): string
 function repliz_upload_cover(string $jobId, string $hash): string
 {
     $jpg = REPLIZ_DIR . "/covers/$hash.jpg";
-    $cacheF = REPLIZ_DIR . "/files/$jobId.json";
+    $cacheF = repliz_kfile(REPLIZ_DIR . "/files/$jobId.json");   // file ada di penyimpanan akun Repliz yang sedang dipakai
     $c = json_decode((string) @file_get_contents($cacheF), true) ?: [];
     if (!empty($c['covers'][$hash]['url'])) {
         return $c['covers'][$hash]['url'];
@@ -614,13 +845,16 @@ function repliz_next_slots(int $n, array $accountIds = [], ?int $after = null): 
  */
 function repliz_sync(): array
 {
-    if (!repliz_key()) {
+    $keys = repliz_keys();
+    if (!$keys) {
         return [];
     }
     $posted = [];
     $n = 0;
+    $down = [];   // akun Repliz yang sedang tidak bisa dihubungi
     foreach (repliz_tickets() as $t) {
-        if (!in_array($t['status'], ['scheduled', 'process'], true) || empty($t['schedule_id']) || $n >= 20) {
+        $kid = repliz_ticket_kid($t);
+        if (!in_array($t['status'], ['scheduled', 'process'], true) || empty($t['schedule_id']) || $n >= 20 || !isset($keys[$kid]) || isset($down[$kid])) {
             continue;
         }
         // Belum waktunya tayang: dicek tiap 10 menit saja (untuk tahu kalau jadwalnya dihapus / diubah di dasbor Repliz);
@@ -631,9 +865,10 @@ function repliz_sync(): array
         }
         $n++;
         try {
-            [$code, $d] = repliz_http('GET', '/public/schedule/' . rawurlencode($t['schedule_id']), null, 15);
+            [$code, $d] = repliz_with($kid, fn() => repliz_http('GET', '/public/schedule/' . rawurlencode($t['schedule_id']), null, 15));
         } catch (Throwable) {
-            break;   // internet putus: coba lagi nanti
+            $down[$kid] = true;   // internet putus: coba lagi nanti
+            continue;
         }
         $t['checked_at'] = time();
         if ($code === 404) {
@@ -664,15 +899,18 @@ function repliz_cleanup_files(): void
 {
     $byJob = [];
     foreach (repliz_tickets() as $t) {
-        $byJob[$t['job']][] = $t['status'];
+        $byJob[$t['job'] . '@' . repliz_ticket_kid($t)][] = $t['status'];
     }
+    $keys = repliz_keys();
     foreach (glob(REPLIZ_DIR . '/files/*.json') ?: [] as $f) {
-        $jid = basename($f, '.json');
-        $st = $byJob[$jid] ?? [];
-        if (!in_array('posted', $st, true) || array_intersect($st, ['queued', 'scheduled', 'process'])) {
+        // files/<job>.json = akun Repliz utama, files/<job>@<kid>.json = akun Repliz lain
+        [$jid, $kid] = array_pad(explode('@', basename($f, '.json'), 2), 2, 'main');
+        $st = $byJob["$jid@$kid"] ?? [];
+        if (!isset($keys[$kid]) || !in_array('posted', $st, true) || array_intersect($st, ['queued', 'scheduled', 'process'])) {
             continue;
         }
         $c = json_decode((string) @file_get_contents($f), true);
+        $prevKid = repliz_use($kid);
         try {
             [$code] = !empty($c['id']) ? repliz_http('DELETE', '/public/storage/file/' . rawurlencode($c['id']), null, 15) : [204];
             if (!empty($c['thumb_id'])) {
@@ -683,8 +921,10 @@ function repliz_cleanup_files(): void
                 @unlink(REPLIZ_DIR . '/covers/' . basename((string) $h) . '.jpg');
             }
         } catch (Throwable) {
+            repliz_use($prevKid);
             return;   // internet putus: coba lagi nanti
         }
+        repliz_use($prevKid);
         if ($code < 300 || $code === 404) {
             @unlink($f);
         }
@@ -702,7 +942,10 @@ function repliz_cancel(string $ticketId): void
         throw new RuntimeException('Sudah / sedang tayang, tidak bisa dibatalkan dari sini.');
     }
     if (!empty($t['schedule_id'])) {
-        [$code, $d] = repliz_http('DELETE', '/public/schedule/' . rawurlencode($t['schedule_id']));
+        if (!isset(repliz_keys()[repliz_ticket_kid($t)])) {
+            throw new RuntimeException('Akun Repliz jadwal ini sudah dihapus dari Pengaturan. Batalkan langsung di dasbor Repliz.');
+        }
+        [$code, $d] = repliz_with(repliz_ticket_kid($t), fn() => repliz_http('DELETE', '/public/schedule/' . rawurlencode($t['schedule_id'])));
         if ($code >= 300 && $code !== 404) {
             throw new RuntimeException(repliz_error_text($code, $d));
         }
@@ -722,20 +965,7 @@ function repliz_taken(bool $fresh = false): array
             $taken[(int) $t['at']][] = $t['account']['id'];
         }
     }
-    $cacheF = REPLIZ_DIR . '/remote_taken.json';
-    $c = json_decode((string) @file_get_contents($cacheF), true);
-    if ($fresh || !is_array($c) || ($c['at'] ?? 0) < time() - 60) {
-        $remote = [];
-        try {
-            $remote = array_merge(repliz_schedule_list('pending', 20), repliz_schedule_list('process', 5));
-            repliz_write_json($cacheF, ['at' => time(), 'list' => $remote]);
-        } catch (Throwable) {
-            $remote = (array) ($c['list'] ?? []);
-        }
-    } else {
-        $remote = (array) $c['list'];
-    }
-    foreach ($remote as [$ts, $acc]) {   // [ts, akun, id jadwal, status, teks] (lihat repliz_calendar_posts)
+    foreach (repliz_remote_pending($fresh) as [$ts, $acc]) {   // [ts, akun, id jadwal, status, teks] (lihat repliz_calendar_posts)
         // Jadwal yang dekat (±10 menit) dengan slot dianggap mengisi slot itu
         $taken[(int) (round($ts / 600) * 600)][] = $acc;
         $taken[(int) $ts][] = $acc;
@@ -743,8 +973,31 @@ function repliz_taken(bool $fresh = false): array
     return array_map(fn($l) => array_values(array_unique($l)), $taken);
 }
 
+/** Jadwal yang menunggu / sedang tayang di semua akun Repliz (di-cache 60 detik per akun). Baris: lihat repliz_schedule_list(). */
+function repliz_remote_pending(bool $fresh = false): array
+{
+    $all = [];
+    foreach (repliz_each(function () use ($fresh) {
+        $cacheF = repliz_kfile(REPLIZ_DIR . '/remote_taken.json');
+        $c = json_decode((string) @file_get_contents($cacheF), true);
+        if (!$fresh && is_array($c) && ($c['at'] ?? 0) >= time() - 60) {
+            return (array) $c['list'];
+        }
+        try {
+            $remote = array_merge(repliz_schedule_list('pending', 20), repliz_schedule_list('process', 5));
+            repliz_write_json($cacheF, ['at' => time(), 'list' => $remote]);
+            return $remote;
+        } catch (Throwable) {
+            return (array) ($c['list'] ?? []);
+        }
+    }) as $list) {
+        array_push($all, ...$list);
+    }
+    return $all;
+}
+
 /**
- * Semua jadwal di akun Repliz dengan status $st (semua halaman, maks. $maxPages x 100) — termasuk yang dibuat anggota tim lain
+ * Semua jadwal di akun Repliz (yang sedang dipakai) dengan status $st (semua halaman, maks. $maxPages x 100) — termasuk yang dibuat anggota tim lain
  * dari laptop mereka atau dari dasbor Repliz. Baris: [ts, id akun, id jadwal, status, teks, thumbnail, media, url posting, nama akun, platform].
  */
 function repliz_schedule_list(string $st, int $maxPages = 10): array
@@ -777,19 +1030,25 @@ function repliz_schedule_list(string $st, int $maxPages = 10): array
 /** Jadwal Repliz yang sudah tayang / gagal (untuk Kalender & Arsip), di-cache 5 menit ($fresh = ambil ulang). */
 function repliz_schedule_done(bool $fresh = false): array
 {
-    $f = REPLIZ_DIR . '/remote_done.json';
-    $c = json_decode((string) @file_get_contents($f), true);
-    // Cache lama (sebelum ada postId) diabaikan
-    if (!$fresh && is_array($c) && ($c['at'] ?? 0) >= time() - 300 && ($c['v'] ?? 0) >= 2) {
-        return (array) $c['list'];
+    $all = [];
+    foreach (repliz_each(function () use ($fresh) {
+        $f = repliz_kfile(REPLIZ_DIR . '/remote_done.json');
+        $c = json_decode((string) @file_get_contents($f), true);
+        // Cache lama (sebelum ada postId) diabaikan
+        if (!$fresh && is_array($c) && ($c['at'] ?? 0) >= time() - 300 && ($c['v'] ?? 0) >= 2) {
+            return (array) $c['list'];
+        }
+        try {
+            $list = array_merge(repliz_schedule_list('success', 20), repliz_schedule_list('error', 5));
+            repliz_write_json($f, ['at' => time(), 'v' => 2, 'list' => $list]);
+            return $list;
+        } catch (Throwable) {
+            return (array) ($c['list'] ?? []);
+        }
+    }) as $list) {
+        array_push($all, ...$list);
     }
-    try {
-        $list = array_merge(repliz_schedule_list('success', 20), repliz_schedule_list('error', 5));
-        repliz_write_json($f, ['at' => time(), 'v' => 2, 'list' => $list]);
-        return $list;
-    } catch (Throwable) {
-        return (array) ($c['list'] ?? []);
-    }
+    return $all;
 }
 
 /** Kalender pilihan jadwal: $days hari mulai hari ini, tiap hari berisi slot jam upload (timestamp, jam, nama slot). */
@@ -814,7 +1073,7 @@ function repliz_calendar(int $days = 14): array
  */
 function repliz_calendar_posts(string $from, string $to, callable $readProject): array
 {
-    if (!repliz_key()) {
+    if (!repliz_keys()) {
         return [];
     }
     $tz = new DateTimeZone(APP_TZ);
@@ -849,10 +1108,8 @@ function repliz_calendar_posts(string $from, string $to, callable $readProject):
     foreach (repliz_accounts() as $a) {
         $accs[$a['id']] = $a;
     }
-    repliz_taken();   // menyegarkan cache jadwal Repliz (maks. sekali per menit)
-    $c = json_decode((string) @file_get_contents(REPLIZ_DIR . '/remote_taken.json'), true);
     $seen = [];
-    foreach (array_merge((array) ($c['list'] ?? []), repliz_schedule_done()) as $r) {
+    foreach (array_merge(repliz_remote_pending(), repliz_schedule_done()) as $r) {   // cache jadwal Repliz maks. sekali per menit
         [$ts, $acc, $sid, $st, $txt, $thumb, $media, $purl, $aname, $atype] = $r + [0, '', '', 'pending', '', '', '', '', '', ''];
         if (isset($seen[$sid])) {
             continue;

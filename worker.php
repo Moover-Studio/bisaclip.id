@@ -342,7 +342,13 @@ if (in_array($job['kind'] ?? '', ['campaign_file', 'campaign_build', 'campaign_p
     } catch (Cancelled $e) {
         update_job($id, ['status' => 'cancelled', 'stage' => 'Dibatalkan']);
     } catch (Throwable $e) {
-        update_job($id, ['status' => 'error', 'stage' => 'Gagal', 'error' => $e->getMessage()]);
+        if ($job['kind'] === 'narasi_build' && ($job['phase'] ?? '') === 'render' && nar_review_get($id)) {
+            // Gagal saat merakit: hasil cek footage masih ada → kembali ke layar Cek footage supaya bisa dicoba lagi
+            // (tanpa mengulang riset, naskah, suara & pencarian footage dari awal)
+            update_job($id, ['status' => 'review', 'phase' => '', 'stage' => 'Menunggu kamu mengecek footage', 'progress' => 90, 'render_error' => $e->getMessage()]);
+        } else {
+            update_job($id, ['status' => 'error', 'stage' => 'Gagal', 'error' => $e->getMessage()]);
+        }
         if ($job['kind'] === 'campaign_file') {
             update_cfile($job['campaign_id'], $job['file_id'], ['status' => 'error', 'error' => $e->getMessage(), 'stage' => '']);
         } elseif ($job['kind'] === 'campaign_plan') {

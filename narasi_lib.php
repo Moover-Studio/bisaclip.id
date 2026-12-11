@@ -6,6 +6,8 @@
 
 require_once __DIR__ . '/campaign_lib.php';
 require_once __DIR__ . '/article_lib.php';
+require_once __DIR__ . '/narasi_styles.php';
+require_once __DIR__ . '/narasi_photos.php';   // foto HD (artikel sumber riset + Wikimedia Commons) untuk style bertanda 'photos'   // style video (resep tampilan: ritme shot, transisi, zoom, label…)
 require_once __DIR__ . '/magnific_lib.php';   // stock footage tambahan (opsional, kalau API key diisi)   // art_tts(), art_scene_times(), ART_VOICES
 
 const NAR_DURS = [30, 45, 60, 90, 120, 150];
@@ -18,7 +20,7 @@ const NAR_MIN_SCORE = 5;                // skor kecocokan minimal (1–10) supay
 function nar_defaults(): array
 {
     return ['dur' => 150, 'ratio' => '1:1', 'lang' => 'id', 'voice' => 'auto', 'fit' => 'crop', 'music' => '', 'music_vol' => 15, 'sfx' => true, 'note' => '',
-        'review' => true];
+        'review' => true, 'style' => NAR_STYLE_DEFAULT, 'safe' => true];
 }
 
 function nar_settings_clean($in, array $cur = []): array
@@ -26,7 +28,7 @@ function nar_settings_clean($in, array $cur = []): array
     $in = is_array($in) ? $in : [];
     $d = $cur + nar_defaults();
     $v = fn($k) => $in[$k] ?? $d[$k];
-    $music = (string) $v('music');
+    $music = !empty($v('safe')) ? '' : (string) $v('music');
     return [
         'dur' => in_array((int) $v('dur'), NAR_DURS, true) ? (int) $v('dur') : 150,
         'ratio' => in_array($v('ratio'), NAR_RATIOS, true) ? $v('ratio') : '1:1',
@@ -38,6 +40,10 @@ function nar_settings_clean($in, array $cur = []): array
         'sfx' => !empty($v('sfx')),
         'note' => mb_substr(trim((string) $v('note')), 0, 300),
         'review' => !empty($v('review')),   // berhenti sebelum render supaya user bisa mengecek / mengganti footage tiap potongan
+        'style' => isset(NAR_STYLES[$v('style')]) ? $v('style') : NAR_STYLE_DEFAULT,
+        // Aman hak cipta: footage hanya dari sumber yang boleh dipakai ulang (YouTube Creative Commons, Magnific, Wikimedia Commons,
+        // bahan sendiri). Musik library (unduhan YouTube) tidak dipakai.
+        'safe' => !empty($v('safe')),
     ];
 }
 
@@ -542,11 +548,16 @@ function nar_filter_cands(string $topic, array $scenes, array $cands): array
         . 'video yang isinya orang bicara ke kamera, slideshow gambar AI / ilustrasi diam dengan teks, atau liputan kasus / peristiwa LAIN yang spesifik '
         . '(mis. kasus kriminal negara lain, bodycam polisi luar negeri) yang identitasnya terlihat di gambar. '
         . 'Stock footage / b-roll umum yang memperlihatkan visual di atas tanpa identitas peristiwa lain (mis. garis polisi, rumah di malam hari, '
-        . 'jalanan kota) tetap relevan: skor 6–7.';
+        . 'jalanan kota) tetap relevan: skor 6–7.'
+        . (nar_safe() ? "\nPENTING (hak cipta): semua kandidat berlabel Creative Commons, tapi banyak yang sebenarnya REUPLOAD materi milik orang lain. "
+            . 'Beri skor 0 untuk video yang kemungkinan besar berisi rekaman milik pihak lain: highlight / gol / cuplikan pertandingan liga atau turnamen '
+            . 'olahraga (siaran resmi), kompilasi "best of / top 10 / skills", potongan acara TV / film / musik / konser, atau rekaman berita dari stasiun TV '
+            . 'yang BUKAN pemilik channel. Pertahankan hanya video yang tampak rekaman asli pemilik channel itu sendiri (mis. channel resmi kantor berita / '
+            . 'TV yang memang merilis dengan lisensi CC, rekaman sendiri, vlog lapangan, dokumentasi pribadi, stock / b-roll).' : '');
     $r = gemini_quick($prompt, ['type' => 'OBJECT', 'properties' => ['scores' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT',
         'properties' => ['v' => ['type' => 'INTEGER'], 'score' => ['type' => 'NUMBER']], 'required' => ['v', 'score']]]], 'required' => ['scores']]);
     if (!$r) {
-        return $cands;
+        return nar_safe() ? [] : $cands; // mode aman: tanpa penyaringan reupload, footage YouTube tidak dipakai
     }
     $vals = array_values($cands);
     $sc = [];
@@ -557,15 +568,68 @@ function nar_filter_cands(string $topic, array $scenes, array $cands): array
     }
     $keep = array_filter($cands, fn($v) => ($sc[$v['id']] ?? 5) >= 5);
     uasort($keep, fn($a, $b) => ($sc[$b['id']] ?? 5) <=> ($sc[$a['id']] ?? 5));
-    return $keep ?: $cands;
+    return $keep ?: (nar_safe() ? [] : $cands);
 }
 
 /* ---------- Cari & tonton footage YouTube ---------- */
 
 /** Hasil pencarian YouTube (tanpa unduh): [[id, title, dur, channel], …], video live / terlalu pendek / terlalu panjang dibuang. */
-function nar_search(string $query, int $n, string $cancelFlag): array
+/**
+ * Video hasil vertikal (9:16)? Menentukan resolusi footage yang diunduh: untuk 9:16 footage landscape dipotong bagian tengahnya,
+ * jadi sumbernya harus lebih tajam (s.d. 4K) supaya potongannya tetap ±1080 px lebar dan tidak diperbesar (burik).
+ */
+function nar_vertical(?bool $set = null): bool
 {
-    [$code, $tail] = run(ytdlp_cmd() . ' --flat-playlist -J --no-warnings --socket-timeout 20 -- ' . escapeshellarg("ytsearch$n:$query"),
+    static $v = false;
+    if ($set !== null) {
+        $v = $set;
+    }
+    return $v;
+}
+
+/** Mode aman hak cipta untuk build yang sedang berjalan (lihat nar_settings_clean 'safe'). */
+function nar_safe(?bool $set = null): bool
+{
+    static $v = false;
+    if ($set !== null) {
+        $v = $set;
+    }
+    return $v;
+}
+
+/**
+ * Lisensi video YouTube (dibaca per video, paralel): [id => true kalau Creative Commons]. Dipakai di mode aman hak cipta untuk
+ * memastikan filter Creative Commons pencarian YouTube benar-benar sesuai.
+ */
+function nar_cc_check(array $ids): array
+{
+    require_once __DIR__ . '/bahan_lib.php';
+    $cmds = [];
+    foreach ($ids as $id) {
+        $cmds[$id] = ytdlp_cmd() . ' --skip-download --no-warnings --socket-timeout 15 --print "%(license)s" -- ' . escapeshellarg("https://www.youtube.com/watch?v=$id");
+    }
+    $out = [];
+    foreach (array_chunk($cmds, 8, true) as $chunk) {
+        foreach (bh_parallel($chunk, 45) as $id => $txt) {
+            $out[$id] = stripos((string) $txt, 'creative commons') !== false;
+        }
+    }
+    return $out;
+}
+
+/** $shorts = hanya YouTube Shorts (video vertikal asli, untuk hasil 9:16). */
+function nar_search(string $query, int $n, string $cancelFlag, bool $shorts = false): array
+{
+    // Filter "Shorts" di pencarian YouTube (sp=EgIQCQ==); ytsearch biasa hampir tidak pernah memberi Shorts.
+    // Mode aman hak cipta: filter "Creative Commons" YouTube (hanya video yang pemiliknya mengizinkan dipakai ulang).
+    if (nar_safe()) {
+        $sp = rawurlencode(base64_encode("\x12\x04\x10" . ($shorts ? "\x09" : "\x01") . "\x30\x01"));
+        $src = 'https://www.youtube.com/results?search_query=' . rawurlencode($query) . "&sp=$sp";
+    } else {
+        $src = $shorts ? 'https://www.youtube.com/results?search_query=' . rawurlencode($query) . '&sp=EgIQCQ%253D%253D' : "ytsearch$n:$query";
+    }
+    $byUrl = $shorts || nar_safe();
+    [$code, $tail] = run(ytdlp_cmd() . ' --flat-playlist -J --no-warnings --socket-timeout 20' . ($byUrl ? " --playlist-end $n" : '') . ' -- ' . escapeshellarg($src),
         fn() => null, $cancelFlag, 60);
     $d = json_decode(implode("\n", $tail), true);
     if ($code !== 0 || !is_array($d)) {
@@ -577,7 +641,9 @@ function nar_search(string $query, int $n, string $cancelFlag): array
         if (!preg_match('/^[\w-]{11}$/', (string) ($e['id'] ?? '')) || $dur < 8 || $dur > 3 * 3600 || !empty($e['live_status']) && $e['live_status'] !== 'not_live' && $e['live_status'] !== 'was_live') {
             continue;
         }
-        $out[] = ['id' => $e['id'], 'title' => mb_substr((string) ($e['title'] ?? ''), 0, 120), 'dur' => $dur, 'channel' => mb_substr((string) ($e['channel'] ?? $e['uploader'] ?? ''), 0, 80)];
+        $out[] = ['id' => $e['id'], 'title' => mb_substr((string) ($e['title'] ?? ''), 0, 120), 'dur' => $dur, 'channel' => mb_substr((string) ($e['channel'] ?? $e['uploader'] ?? ''), 0, 80)]
+            + (nar_safe() ? ['cc' => true] : [])
+            + ($shorts || str_contains((string) ($e['url'] ?? ''), '/shorts/') ? ['vertical' => true] : []);
     }
     return $out;
 }
@@ -664,7 +730,9 @@ function nar_watch(array $v, array $scenes, array $need, string $cancelFlag, str
         . "(10 = persis seperti gambaran), dan clean = true kalau momen itu TIDAK berisi teks / subtitle besar yang menempel, watermark / logo besar, "
         . "layar judul, atau orang yang sedang bicara ke kamera. Gambar diam / slideshow gambar AI / ilustrasi, logo / intro channel, dan footage yang jelas "
         . "berasal dari negara / kasus lain padahal narasinya tentang tempat tertentu (seragam polisi, plat nomor, tulisan berbahasa lain) = clean false & skor maks. 4. Lewati adegan yang tidak ada momen cocoknya (jangan dipaksakan). "
-        . 'Jangan memberi waktu di luar durasi video.';
+        . 'Jangan memberi waktu di luar durasi video.'
+        . (!empty($v['vertical']) ? ' Ini video vertikal (Shorts): kalau gambarnya sebenarnya video landscape kecil yang ditempel di template vertikal '
+            . '(latar blur / garis hitam / blok judul & teks di atas-bawah), clean = false.' : '');
     $schema = ['type' => 'OBJECT', 'properties' => ['moments' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT', 'properties' => [
         // Timestamp sebagai teks MM:SS: angka detik dari AI cenderung meleset (dites: ±1,4× lebih besar), MM:SS akurat
         'scene' => ['type' => 'INTEGER'], 'start' => ['type' => 'STRING'], 'end' => ['type' => 'STRING'], 'score' => ['type' => 'NUMBER'],
@@ -681,7 +749,8 @@ function nar_watch(array $v, array $scenes, array $need, string $cancelFlag, str
             continue;   // waktu di luar video (AI keliru): dibuang
         }
         $out[] = ['scene' => $k, 'vid' => $v['id'], 'start' => round($a, 2), 'end' => round(min($b, $limit + 0.5), 2),
-            'score' => max(1, min(10, (float) ($m['score'] ?? 0))), 'clean' => !empty($m['clean'])];
+            'score' => max(1, min(10, (float) ($m['score'] ?? 0))), 'clean' => !empty($m['clean'])]
+            + (!empty($v['vertical']) ? ['vertical' => true] : []);
     }
     return $out;
 }
@@ -711,7 +780,8 @@ function nar_ts($v): float
  */
 function nar_pick(array $moments, array $slots): array
 {
-    $val = fn($m) => $m['score'] + ($m['clean'] ? 1.5 : 0);
+    // Hasil 9:16: footage vertikal yang bersih sedikit diutamakan (tampil penuh & tajam, tanpa dipotong)
+    $val = fn($m) => $m['score'] + ($m['clean'] ? 1.5 : 0) + (nar_vertical() && !empty($m['vertical']) && $m['clean'] ? 0.75 : 0);
     $used = [];
     $free = function ($m, $len) use (&$used) {
         foreach ($used[$m['vid']] ?? [] as [$a, $b]) {
@@ -827,8 +897,46 @@ function nar_verify(string $seg, array $scene, string $topic, string $prevJpg, s
 /** Unduh potongan [a, a+len] satu video (tanpa suara, ≤1080p) → file mp4. */
 function nar_download(string $vid, float $a, float $len, float $dur, string $out, string $cancelFlag): bool
 {
-    run(nar_download_cmd($vid, $a, $len, $dur, $out), fn() => null, $cancelFlag, 300);
-    return nar_download_done($out);
+    try {
+        run(nar_download_cmd($vid, $a, $len, $dur, $out), fn() => null, $cancelFlag, 300);
+    } catch (Cancelled $e) {
+        throw $e;
+    } catch (Throwable $e) {
+        // Unduhan macet / waktu habis: dianggap gagal (diganti footage lain), bukan menggagalkan seluruh video
+        nar_download_done($out);
+        @unlink($out);
+        return false;
+    }
+    return nar_download_done($out, nar_seg_min($len, $a, $dur));
+}
+
+/** Durasi minimal potongan yang masih bisa dipakai (jendela bersih boleh diperlambat sampai 0,75×). */
+function nar_seg_min(float $len, float $a = 0, float $dur = 0): float
+{
+    $min = $len * 0.75;
+    if ($dur > 0) {
+        [$a0, $b0] = nar_dl_range($a, $len, $dur);
+        $min = min($min, ($b0 - $a0) * 0.9);   // video sumbernya memang pendek
+    }
+    return max(0.5, $min);
+}
+
+/**
+ * Potongan footage utuh & bisa dipakai: durasinya cukup dan seluruh frame bisa dibaca. Unduhan yang terputus di tengah
+ * (mis. koneksi / stream Magnific putus) menghasilkan file pendek atau rusak yang dulu lolos lalu menggagalkan render.
+ */
+function nar_seg_valid(string $f, float $min = 0.5): bool
+{
+    if (!is_file($f) || filesize($f) < 10000) {
+        return false;
+    }
+    $d = (float) (cprobe($f)['duration'] ?? 0);
+    if ($d < $min) {
+        return false;
+    }
+    $o = [];
+    exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -v error -i ' . escapeshellarg($f) . ' -map 0:v:0 -f null - 2>&1', $o, $code);
+    return $code === 0 && !preg_grep('/invalid data|error|corrupt|terminating/i', $o);
 }
 
 /** Perintah yt-dlp untuk mengunduh potongan [a, a+len] (tanpa suara, ≤1080p). */
@@ -842,7 +950,7 @@ function nar_dl_range(float $a, float $len, float $dur): array
 /**
  * Rentang bersih di potongan yang sudah diunduh: pergantian shot (cut di video sumber) dideteksi, lalu dipilih jendela sepanjang $len
  * tanpa cut yang paling dekat dengan $want (detik di file). Jendela bersih terpanjang sedikit lebih pendek → diperlambat (maks. ±25%).
- * Hasil: [offset detik di file, kecepatan (1 = normal, < 1 = lebih lambat)].
+ * Hasil: [offset detik di file, kecepatan (1 = normal, < 1 = lebih lambat), detik pergantian shot di file].
  */
 function nar_clean_window(string $seg, float $want, float $len): array
 {
@@ -886,7 +994,7 @@ function nar_clean_window(string $seg, float $want, float $len): array
             break;   // ada jendela tanpa cut di kecepatan ini: tidak perlu diperlambat
         }
     }
-    return $best ? [round($best[1], 3), $best[2]] : [round(max(0, min($want, $D - $len)), 3), 1.0];
+    return $best ? [round($best[1], 3), $best[2], $cuts] : [round(max(0, min($want, $D - $len)), 3), 1.0, $cuts];
 }
 
 function nar_download_cmd(string $vid, float $a, float $len, float $dur, string $out): string
@@ -905,13 +1013,17 @@ function nar_download_cmd(string $vid, float $a, float $len, float $dur, string 
         }
     }
     return ytdlp_cmd() . ' --no-playlist --no-warnings --no-mtime --socket-timeout 20 --retries 3 --ffmpeg-location ' . escapeshellarg(dirname(FFMPEG))
-        . ' -f ' . escapeshellarg('bv*[height<=1080][vcodec^=avc1]/bv*[height<=1080]/b[height<=1080]/b')
+        . ' -f ' . escapeshellarg(nar_vertical()
+            // 9:16: footage landscape s.d. 4K (dipotong tengahnya → tetap tajam); Shorts / video vertikal s.d. 1080×1920 penuh
+            ? 'bv*[height<=2160][aspect_ratio>=1]/bv*[width<=1080][aspect_ratio<1]/b'
+            // 1:1: cukup 1080p. Dulu batas "tinggi ≤ 1080" membuat video vertikal ikut turun ke 608×1080
+            : 'bv*[height<=1080][aspect_ratio>=1][vcodec^=avc1]/bv*[height<=1080][aspect_ratio>=1]/bv*[width<=1080][aspect_ratio<1]/b[height<=1080]/b')
         . ' --download-sections ' . escapeshellarg(sprintf('*%.2f-%.2f', $a, $b)) . ' -o ' . escapeshellarg("$tmp.%(ext)s")
         . ' -- ' . escapeshellarg("https://www.youtube.com/watch?v=$vid");
 }
 
 /** Hasil unduhan yt-dlp dirapikan jadi $out; true kalau berhasil. */
-function nar_download_done(string $out): bool
+function nar_download_done(string $out, float $min = 0.5): bool
 {
     $tmp = preg_replace('/\.mp4$/', '', $out);
     $got = array_values(array_filter(glob("$tmp.*") ?: [], fn($f) => !preg_match('/\.(part|ytdl|best)$/', $f) && !str_contains($f, '.part')));
@@ -921,7 +1033,11 @@ function nar_download_done(string $out): bool
     if ($got[0] !== $out) {
         rename($got[0], $out);
     }
-    return is_file($out) && filesize($out) > 10000;
+    if (!nar_seg_valid($out, $min)) {
+        @unlink($out);
+        return false;
+    }
+    return true;
 }
 
 /** Jalankan beberapa perintah shell bersamaan (maks. $n sekaligus); berhenti kalau dibatalkan. */
@@ -962,9 +1078,11 @@ function nar_parallel(array $cmds, int $n, string $cancelFlag, ?callable $onDone
 /**
  * Cek ulang banyak potongan sekaligus (satu panggilan AI per kelompok): $items = [k => [jpg, scene]], urut sesuai video.
  * Hasil: [k => skor 0–10]; potongan yang hampir sama dengan potongan sebelumnya di daftar diberi skor rendah. [] kalau AI sibuk.
+ * $geo (opsional) diisi kotak objek utama per frame: [k => [x0, y0, x1, y1]] (0..1), patokan potongan vertikal saat dirender.
  */
-function nar_verify_batch(array $items, string $topic): array
+function nar_verify_batch(array $items, string $topic, ?array &$geo = null): array
 {
+    $geo = [];
     $parts = [];
     $keys = array_keys($items);
     foreach ($keys as $i => $k) {
@@ -978,9 +1096,17 @@ function nar_verify_batch(array $items, string $topic): array
         . 'grafik / judul / peta, kartun / game, gambar AI / ilustrasi / lukisan (bukan rekaman nyata), logo / intro channel, '
         . 'gambar gelap / blur / transisi, footage yang jelas dari negara / kasus lain (seragam polisi, ambulans, plat nomor, tulisan asing) padahal narasinya '
         . 'tentang tempat tertentu, atau shot-nya hampir sama persis dengan frame sebelumnya di daftar. '
-        . 'Subtitle / teks besar yang menempel dan menutupi gambar: maksimal 5.'];
+        . 'Subtitle / teks besar yang menempel dan menutupi gambar: maksimal 5.'
+        . (nar_vertical() ? "\nVideo akhirnya VERTIKAL 9:16: dari frame horizontal hanya ±32% lebar (di sekitar objek utama) yang terlihat. "
+            . 'Beri ≤4 kalau objek utama tidak muat di potongan selebar itu (mis. dua orang berjauhan), objek utamanya kecil / jauh sehingga tidak jelas '
+            . 'di layar HP (mis. shot lapangan sangat lebar dengan pemain kecil-kecil), atau sudah terlalu dekat sehingga terpotong (wajah / benda terpotong tepi frame). '
+            . 'Grafis siaran (skor, nama pemain, logo TV, iklan papan besar) yang menempel di dekat objek utama: maksimal 5.' : '')
+        . "\nTandai juga kotak FOKUS: bagian terpenting yang wajib tetap terlihat, sekecil mungkin. Orang → wajahnya saja (kepala); benda yang dibahas "
+        . '(mis. trofi) → bendanya saja; aksi pertandingan → bola & pemain yang menguasainya; tanda tangan → tangan & pena. Koordinat 0–1 relatif terhadap '
+        . 'frame (x0,y0 kiri atas; x1,y1 kanan bawah).'];
     $schema = ['type' => 'OBJECT', 'properties' => ['scores' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT',
-        'properties' => ['frame' => ['type' => 'INTEGER'], 'score' => ['type' => 'NUMBER']], 'required' => ['frame', 'score']]]], 'required' => ['scores']];
+        'properties' => ['frame' => ['type' => 'INTEGER'], 'score' => ['type' => 'NUMBER'], 'x0' => ['type' => 'NUMBER'], 'y0' => ['type' => 'NUMBER'],
+            'x1' => ['type' => 'NUMBER'], 'y1' => ['type' => 'NUMBER']], 'required' => ['frame', 'score', 'x0', 'y0', 'x1', 'y1']]]], 'required' => ['scores']];
     $payload = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => ['responseMimeType' => 'application/json',
         'responseSchema' => $schema, 'temperature' => 0.1]], JSON_UNESCAPED_SLASHES);
     $blocked = gemini_quota_blocked();
@@ -1001,7 +1127,12 @@ function nar_verify_batch(array $items, string $topic): array
             $out = [];
             foreach ((array) ($r['scores'] ?? []) as $x) {
                 if (isset($keys[(int) $x['frame'] - 1])) {
-                    $out[$keys[(int) $x['frame'] - 1]] = max(0, min(10, (float) $x['score']));
+                    $key = $keys[(int) $x['frame'] - 1];
+                    $out[$key] = max(0, min(10, (float) $x['score']));
+                    $b = array_map(fn($n) => max(0.0, min(1.0, (float) ($x[$n] ?? -1))), ['x0', 'y0', 'x1', 'y1']);
+                    if (isset($x['x0'], $x['x1'], $x['y0'], $x['y1']) && $b[2] - $b[0] > 0.02 && $b[3] - $b[1] > 0.02) {
+                        $geo[$key] = $b;
+                    }
                 }
             }
             return $out;
@@ -1026,11 +1157,12 @@ function nar_asset_cand(string $cid, array $a): array
  * Render bahan user ke kanvas W×H: gambar / video tampil UTUH (tidak terpotong), diperkecil proporsional dengan sedikit ruang di tepi,
  * di atas latar blur dari bahan itu sendiri. Bahan yang bentuknya sudah sama dengan kanvas → penuh layar.
  */
-function nar_render_asset(array $cand, float $start, int $frames, int $fps, int $W, int $H, string $out, string $cancelFlag): void
+function nar_render_asset(array $cand, float $start, int $frames, int $fps, int $W, int $H, string $out, string $cancelFlag, string $post = ''): void
 {
     $len = $frames / $fps;
     $same = abs(($cand['w'] / max(1, $cand['h'])) / ($W / $H) - 1) < 0.03;
     [$fw, $fh] = $same ? [$W, $H] : [(int) (round($W * 0.9 / 2) * 2), (int) (round($H * 0.88 / 2) * 2)];
+    $cover = !empty($cand['cover']);   // penuh layar (dipotong sedikit di tepi)
     if ($cand['kind'] === 'image') {
         $in = '-loop 1 -framerate ' . $fps . ' -t ' . sprintf('%.3f', $len + 1) . ' -i ' . escapeshellarg($cand['file']);
     } else {
@@ -1038,15 +1170,202 @@ function nar_render_asset(array $cand, float $start, int $frames, int $fps, int 
         $in = '-ss ' . sprintf('%.3f', $start) . ' -i ' . escapeshellarg($cand['file']);
     }
     $fg = "scale=$fw:$fh:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1";
-    $vf = $same ? "[0:v]fps=$fps,$fg,pad=$W:$H:(ow-iw)/2:(oh-ih)/2,setsar=1[c]"
+    $vf = $cover ? "[0:v]fps=$fps," . nar_cover_filter((int) $cand['w'], (int) $cand['h'], $W, $H, (float) ($cand['cx'] ?? 0.5), (float) ($cand['cy'] ?? 0.5)) . ',setsar=1[c]'
+        : ($same ? "[0:v]fps=$fps,$fg,pad=$W:$H:(ow-iw)/2:(oh-ih)/2,setsar=1[c]"
         : "[0:v]fps=$fps,split[a][b];[a]scale=$W:$H:force_original_aspect_ratio=increase,crop=$W:$H,boxblur=40:3,eq=brightness=-0.22:saturation=0.85[bg];"
-            . "[b]$fg"."[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[c]";
+            . "[b]$fg"."[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[c]");
     [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error ' . $in
-        . ' -filter_complex ' . escapeshellarg("$vf;[c]format=yuv420p,tpad=stop_mode=clone:stop_duration=60,trim=end_frame={$frames}[v]")
+        . ' -filter_complex ' . escapeshellarg("$vf;[c]tpad=stop_mode=clone:stop_duration=60,trim=end_frame={$frames}{$post},setsar=1,format=yuv420p[v]")
         . " -map '[v]' -an -frames:v $frames -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps " . escapeshellarg($out), fn() => null, $cancelFlag, 300);
     if ($code !== 0 || !is_file($out)) {
         throw new RuntimeException('Gagal menyiapkan bahan "' . $cand['title'] . '": ' . error_from($tail));
     }
+}
+
+/**
+ * Jalur potongan mengikuti objek utama satu shot (tools/subject_center.py): [keys => [[detik, cx 0..1], ...], cy => 0..1].
+ * $off/$len: bagian file yang dipakai (detik). $frac: lebar potongan dibanding lebar media. $anchor: [x0, y0, x1, y1, t] kotak objek yang
+ * ditandai AI (0..1) di detik t (dihitung dari $off); tanpa kotak → wajah / gerakan / detail.
+ */
+function nar_subject_track(string $file, float $off = 0.0, float $len = 0.0, float $frac = 0.32, ?array $anchor = null, bool $image = false, array $cuts = []): array
+{
+    $none = ['keys' => [[0, 0.5]], 'cy' => 0.5, 'how' => 'none'];
+    $w = 320;
+    $fps = 6;
+    $info = cprobe($file);
+    if (!$info['width'] || !$info['height'] || !is_file(PYTHON) || !is_file(FACE_MODEL)) {
+        return $none;
+    }
+    $h = max(2, (int) (round($w * $info['height'] / $info['width'] / 2) * 2));
+    $in = $image ? ' -i ' . escapeshellarg($file) . ' -frames:v 1'
+        : ' -ss ' . sprintf('%.3f', $off) . ' -i ' . escapeshellarg($file) . ($len > 0 ? ' -t ' . sprintf('%.3f', $len) : '');
+    $vf = ($image ? '' : "fps=$fps,") . "scale=$w:$h";
+    $arg = $anchor ? ' --anchor ' . escapeshellarg(implode(',', array_map(fn($v) => sprintf('%.4f', $v), $anchor))) : '';
+    // Pergantian shot di dalam bagian yang dipakai (detik dari $off): tiap shot dicari patokannya sendiri
+    $cuts = array_values(array_filter(array_map(fn($t) => $t - $off, $cuts), fn($t) => $t > 0.05 && ($len <= 0 || $t < $len - 0.05)));
+    $arg .= $cuts ? ' --cuts ' . escapeshellarg(implode(',', array_map(fn($t) => sprintf('%.3f', $t), $cuts))) : '';
+    $out = (string) shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel error' . $in . " -an -vf $vf -f rawvideo -pix_fmt bgr24 - 2>/dev/null | "
+        . escapeshellarg(PYTHON) . ' ' . escapeshellarg(APP_DIR . '/tools/subject_center.py') . " --width $w --height $h --fps $fps"
+        . ' --frac ' . sprintf('%.4f', max(0.05, min(1, $frac))) . $arg . ' --model ' . escapeshellarg(FACE_MODEL) . ' 2>/dev/null');
+    $r = json_decode(trim($out), true);
+    if (!is_array($r) || empty($r['keys'])) {
+        return $none;
+    }
+    $keys = array_map(fn($k) => [(float) $k[0], max(0.0, min(1.0, (float) $k[1]))], $r['keys']);
+    return ['keys' => $keys, 'cy' => max(0.0, min(1.0, (float) ($r['cy'] ?? 0.5))), 'how' => (string) ($r['how'] ?? '')];
+}
+
+/** Titik tengah objek di satu gambar (foto): [cx, cy]. */
+function nar_subject_center(string $file, float $off = 0.0, float $len = 0.0, bool $image = false): array
+{
+    $t = nar_subject_track($file, $off, $len, 0.32, null, $image);
+    return [$t['keys'][0][1], $t['cy']];
+}
+
+/** Posisi potongan (0..1, untuk crop=(iw-ow)*f) supaya titik c (0..1 dari sisi media) berada di tengah bingkai. */
+function nar_crop_pos(float $c, float $scaled, float $box): float
+{
+    return $scaled - $box < 2 ? 0.5 : max(0.0, min(1.0, ($c * $scaled - $box / 2) / ($scaled - $box)));
+}
+
+/** Lebar potongan dibanding lebar media (1 = tidak ada yang terpotong ke samping) & berapa kali media diperbesar untuk kanvas W×H. */
+function nar_frame_fit(int $sw, int $sh, int $W, int $H): array
+{
+    $sw = max(1, $sw);
+    $sh = max(1, $sh);
+    return [min(1.0, ($W / $H) / ($sw / $sh)), max($W / $sw, $H / $sh)];
+}
+
+/**
+ * Filter "penuhi bingkai" W×H dengan potongan mengikuti objek. $cx: titik tengah tetap (0..1) atau jalur [[detik, cx], ...] dari
+ * nar_subject_track (detik di file asli; $speed < 1 = potongan diperlambat, jadi waktu di hasil = detik / $speed).
+ */
+function nar_cover_filter(int $sw, int $sh, int $W, int $H, float|array $cx, float $cy, string $sharp = '', float $speed = 1.0): string
+{
+    $sc = max($W / max(1, $sw), $H / max(1, $sh));
+    $fy = nar_crop_pos($cy, $sh * $sc, $H);
+    $keys = is_array($cx) ? $cx : [[0, $cx]];
+    $pts = [];
+    foreach ($keys as [$t, $c]) {
+        $pts[] = [$t / max(0.1, $speed), nar_crop_pos($c, $sw * $sc, $W)];
+    }
+    // Titik yang hampir segaris dengan tetangganya dibuang (ekspresi ffmpeg tetap pendek)
+    $keep = [$pts[0]];
+    for ($i = 1; $i < count($pts) - 1; $i++) {
+        [$t0, $v0] = end($keep);
+        [$t1, $v1] = $pts[$i + 1];
+        $lin = $v0 + ($v1 - $v0) * ($pts[$i][0] - $t0) / max(1e-6, $t1 - $t0);
+        if (abs($lin - $pts[$i][1]) > 0.006) {
+            $keep[] = $pts[$i];
+        }
+    }
+    if (count($pts) > 1) {
+        $keep[] = end($pts);
+    }
+    $vals = array_column($keep, 1);
+    if (count($keep) === 1 || max($vals) - min($vals) < 0.004) {
+        $fx = sprintf('%.4f', array_sum($vals) / count($vals));
+    } else {
+        // Interpolasi linear antar titik: if(lt(t,t1), v0+(v1-v0)*(t-t0)/(t1-t0), if(lt(t,t2), ...)), koma di-escape untuk filtergraph
+        $fx = sprintf('%.4f', end($keep)[1]);
+        for ($i = count($keep) - 2; $i >= 0; $i--) {
+            [$t0, $v0] = $keep[$i];
+            [$t1, $v1] = $keep[$i + 1];
+            $seg = sprintf('%.4f+(%.4f)*(t-%.3f)/%.3f', $v0, $v1 - $v0, $t0, max(0.001, $t1 - $t0));
+            $fx = sprintf('if(lt(t\,%.3f)\,%s\,%s)', $t1, $seg, $fx);
+        }
+        $fx = sprintf('if(lt(t\,%.3f)\,%.4f\,%s)', $keep[0][0], $keep[0][1], $fx);
+    }
+    return sprintf('scale=%d:%d:force_original_aspect_ratio=increase:flags=lanczos,crop=%d:%d:(iw-ow)*(%s):(ih-oh)*%.3f%s', $W, $H, $W, $H, $fx, $fy, $sharp);
+}
+
+/** Sidik kecil satu frame (abu-abu 16×28 + warna rata-rata) untuk mengukur seberapa beda dua shot. */
+function nar_frame_sig(string $file, int $frame): ?array
+{
+    $raw = (string) shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . escapeshellarg($file)
+        . ' -vf ' . escapeshellarg("select=eq(n\\,$frame),scale=16:28") . ' -frames:v 1 -f rawvideo -pix_fmt rgb24 - 2>/dev/null');
+    return strlen($raw) === 16 * 28 * 3 ? array_values(unpack('C*', $raw)) : null;
+}
+
+/** Beda visual dua sidik (0 = sama, ~0.1 = mirip, >0.2 = jelas berbeda). */
+function nar_sig_diff(?array $a, ?array $b): float
+{
+    if (!$a || !$b) {
+        return 1.0;
+    }
+    $d = 0;
+    foreach ($a as $i => $v) {
+        $d += abs($v - $b[$i]);
+    }
+    return $d / count($a) / 255;
+}
+
+/**
+ * Sambungan mana yang diberi transisi: hanya kalau footage-nya benar-benar berganti (sumber lain & gambarnya jelas beda),
+ * dan tidak berdekatan (minimal 2 shot di antaranya), selebihnya potongan langsung seperti konten short pada umumnya.
+ */
+function nar_pick_transitions(array $parts, array $frames, array $vids): array
+{
+    $use = [];
+    $last = -9;
+    for ($k = 0; $k < count($parts) - 1; $k++) {
+        $use[$k] = false;
+        if (($vids[$k] ?? '') === ($vids[$k + 1] ?? '') || $k - $last < 3) {
+            continue;
+        }
+        if (nar_sig_diff(nar_frame_sig($parts[$k], max(0, $frames[$k] - 1)), nar_frame_sig($parts[$k + 1], 0)) >= 0.16) {
+            $use[$k] = true;
+            $last = $k;
+        }
+    }
+    return $use;
+}
+
+/**
+ * Gabung potongan dengan transisi xfade (style video). $parts[k] berisi $frames[k] frame + ekor transisi (kecuali yang terakhir).
+ * Hasil: [file video, [[detik transisi, file SFX], …]].
+ */
+function nar_xfade_join(array $parts, array $frames, array $sty, int $fps, string $out, string $cancelFlag, ?array $use = null): array
+{
+    $n = count($parts);
+    $xfN = max(2, (int) round($sty['tdur'] * $fps));
+    $d = $xfN / $fps;   // sama persis dengan ekor transisi tiap potongan
+    $in = '';
+    $fc = [];
+    foreach ($parts as $i => $p) {
+        $in .= ' -i ' . escapeshellarg($p);
+        // ekor transisi hanya dipakai di sambungan yang diberi transisi; sambungan lain = potongan langsung
+        $F = $frames[$i] + ($i < $n - 1 && ($use[$i] ?? true) ? $xfN : 0);
+        $fc[] = "[$i:v]trim=end_frame=$F,setpts=PTS-STARTPTS,settb=1/{$fps}[p{$i}]";
+    }
+    $prev = '[p0]';
+    $acc = 0;
+    $sfx = [];
+    $t = 0;
+    for ($k = 0; $k < $n - 1; $k++) {
+        $acc += $frames[$k];
+        $lbl = $k === $n - 2 ? '[v]' : "[x$k]";
+        if (!($use[$k] ?? true)) {
+            $fc[] = sprintf('%s[p%d]concat=n=2:v=1:a=0,settb=1/%d%s', $prev, $k + 1, $fps, $lbl);   // xfade butuh timebase yang sama
+            $prev = $lbl;
+            continue;
+        }
+        $tr = $sty['trans'][$t++ % count($sty['trans'])];
+        $fc[] = sprintf('%s[p%d]xfade=transition=%s:duration=%.3f:offset=%.3f%s', $prev, $k + 1, $tr, $d, $acc / $fps, $lbl);
+        $prev = $lbl;
+        if (!empty($sty['tr_sfx'][$tr])) {
+            $sfx[] = [$acc / $fps - 0.08, $sty['tr_sfx'][$tr]];
+        }
+    }
+    if ($n === 1) {
+        $fc[] = '[p0]null[v]';
+    }
+    [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . $in . ' -filter_complex ' . escapeshellarg(implode(';', $fc))
+        . " -map '[v]' -an -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps " . escapeshellarg($out), fn() => null, $cancelFlag, 1800);
+    if ($code !== 0 || !is_file($out)) {
+        throw new RuntimeException('Gagal menggabungkan transisi: ' . error_from($tail));
+    }
+    return [$out, $sfx];
 }
 
 function nar_work_dir(string $id): string
@@ -1075,16 +1394,26 @@ function nar_review_payload(array $st, string $cid, string $id, string $tmpDir):
     $out = [];
     foreach ($st['slots'] as $k => $sl) {
         $m = $st['pick'][$k] ?? null;
-        $has = $m && array_key_exists($k, $st['score']) && (str_starts_with($m['vid'], 'ua_') || is_file("$tmpDir/seg$k.mp4"));
+        $has = $m && array_key_exists($k, $st['score']) && (nar_is_local($m['vid']) || is_file("$tmpDir/seg$k.mp4"));
         $sc = $has ? ($st['score'][$k] ?? null) : null;
         $thumb = '';
         if ($has && is_file("$tmpDir/seg$k.jpg")) {
             copy("$tmpDir/seg$k.jpg", "$pub/rv_{$id}_$k.jpg");
             @chmod("$pub/rv_{$id}_$k.jpg", 0666);
             $thumb = "previews/campaign/$cid/rv_{$id}_$k.jpg?" . time();
+        } elseif ($has && str_starts_with($m['vid'], 'ph_')) {
+            $thumb = (string) ($st['cands'][$m['vid']]['thumb'] ?? '');   // foto HD: thumbnail = fotonya sendiri
         }
         $alts = [];
         $seen = [$has ? $m['vid'] . '@' . round($m['start']) : ''];
+        // Pilihan AI yang gagal diunduh (biasanya kegagalan sementara): ditawarkan paling depan supaya bisa dicoba lagi saat render
+        $dlFail = $m && !$has && !nar_is_local($m['vid']) && isset($st['cands'][$m['vid']]);
+        if ($dlFail) {
+            $cv = $st['cands'][$m['vid']];
+            $seen[] = $m['vid'] . '@' . round($m['start']);
+            $alts[] = ['vid' => $m['vid'], 'start' => round($m['start'], 2), 'score' => $m['score'] ?? 0, 'title' => $cv['title'], 'channel' => $cv['channel'] ?? '',
+                'url' => nar_src_link($cv, $m['start']), 'thumb' => nar_src_thumb($cv), 'failed' => true];
+        }
         $cand = array_filter($st['moments'], fn($x) => $x['score'] >= NAR_MIN_SCORE && abs($x['scene'] - $sl['scene']) <= 1);
         usort($cand, fn($x, $y) => (($y['scene'] === $sl['scene']) * 3 + $y['score']) <=> (($x['scene'] === $sl['scene']) * 3 + $x['score']));
         foreach ($cand as $x) {
@@ -1105,7 +1434,7 @@ function nar_review_payload(array $st, string $cid, string $id, string $tmpDir):
             'len' => round($st['slen'][$k], 2), 'asset' => $sl['asset'] ?? '',
             'pick' => $has ? ['vid' => $m['vid'], 'start' => round($m['start'], 2), 'title' => $cv['title'], 'channel' => $cv['channel'] ?? '',
                 'url' => nar_src_link($cv, $m['start']), 'user' => str_starts_with($m['vid'], 'ua_'), 'aid' => $cv['aid'] ?? ''] : null,
-            'score' => $sc, 'thumb' => $thumb, 'alts' => $alts];
+            'score' => $sc, 'thumb' => $thumb, 'alts' => $alts, 'dl_fail' => $dlFail];
     }
     return $out;
 }
@@ -1178,7 +1507,7 @@ function nar_apply_decisions(array $dec, array &$st, string $tmpDir, string $can
         $len = (float) $st['slen'][$k];
         switch ($d['act'] ?? 'keep') {
             case 'auto':
-                if ($cur && !str_starts_with($cur['vid'], 'ua_')) {
+                if ($cur && !nar_is_local($cur['vid'])) {
                     $banned[$cur['vid']][] = [(float) $cur['start'], (float) $cur['start'] + $len];
                     $st['tried'][$k][] = $cur['vid'] . '@' . $cur['start'];
                 }
@@ -1187,7 +1516,11 @@ function nar_apply_decisions(array $dec, array &$st, string $tmpDir, string $can
                 break;
             case 'alt':
                 $vid = (string) ($d['vid'] ?? '');
-                if (isset($st['cands'][$vid]) && !str_starts_with($vid, 'ua_')) {
+                if (str_starts_with($vid, 'ph_') && isset($st['cands'][$vid])) {
+                    // Foto HD pilihan user: langsung dipakai (tidak diunduh)
+                    $st['pick'][$k] = ['scene' => $st['slots'][$k]['scene'], 'vid' => $vid, 'start' => 0, 'score' => 10, 'clean' => true];
+                    $st['score'][$k] = 10;
+                } elseif (isset($st['cands'][$vid]) && !str_starts_with($vid, 'ua_')) {
                     $want[$k] = [$vid, max(0, (float) ($d['start'] ?? 0))];
                 }
                 break;
@@ -1225,8 +1558,26 @@ function nar_apply_decisions(array $dec, array &$st, string $tmpDir, string $can
             $cmds[$k] = nar_download_cmd($vid, $a, (float) $st['slen'][$k], (float) $st['cands'][$vid]['dur'], "$tmpDir/seg$k.mp4");
         }
         nar_parallel($cmds, 4, $cancelFlag, fn($d, $n) => $stage("Mengunduh footage pilihanmu $d/$n…", 90));
+        $okOf = fn(int $k) => nar_download_done("$tmpDir/seg$k.mp4", nar_seg_min((float) $st['slen'][$k], (float) $want[$k][1], (float) $st['cands'][$want[$k][0]]['dur']));
+        $ok = [];
+        foreach ($want as $k => $_) {
+            $ok[$k] = $okOf($k);
+        }
+        // Yang gagal diulang sekali, 2 sekaligus (kegagalan unduhan biasanya sementara)
+        $again = array_keys(array_filter($ok, fn($v) => !$v));
+        if ($again) {
+            sleep(3);
+            $re = [];
+            foreach ($again as $k) {
+                $re[$k] = nar_download_cmd($want[$k][0], $want[$k][1], (float) $st['slen'][$k], (float) $st['cands'][$want[$k][0]]['dur'], "$tmpDir/seg$k.mp4");
+            }
+            nar_parallel($re, 2, $cancelFlag, fn($d, $n) => $stage("Mengulang unduhan yang gagal $d/$n…", 90));
+            foreach ($again as $k) {
+                $ok[$k] = $okOf($k);
+            }
+        }
         foreach ($want as $k => [$vid, $a]) {
-            if (nar_download_done("$tmpDir/seg$k.mp4")) {
+            if ($ok[$k]) {
                 // Dipilih sendiri oleh user = dianggap cocok (tidak dicek AI lagi)
                 $st['pick'][$k] = ['scene' => $st['slots'][$k]['scene'], 'vid' => $vid, 'start' => $a, 'score' => 10, 'clean' => true];
                 $st['score'][$k] = 10;
@@ -1238,6 +1589,36 @@ function nar_apply_decisions(array $dec, array &$st, string $tmpDir, string $can
     return $banned;
 }
 
+/**
+ * Teks kredit sumber untuk caption (wajib untuk lisensi Creative Commons "BY"): video YouTube CC per channel,
+ * foto Wikimedia (pembuat + lisensi), stock Magnific. Bahan sendiri tidak dicantumkan.
+ */
+function nar_credits(array $sources): string
+{
+    $yt = $ph = $mg = [];
+    foreach ($sources as $s) {
+        $ch = trim((string) ($s['channel'] ?? ''));
+        if (!empty($s['photo'])) {
+            $ph[] = trim((string) ($s['credit'] ?? '')) ?: $ch;
+        } elseif (str_starts_with($ch, 'Magnific')) {
+            $mg[] = 'Magnific';
+        } elseif (!empty($s['cc']) && $ch !== '') {
+            $yt[] = $ch;
+        }
+    }
+    $l = [];
+    if ($yt = array_unique($yt)) {
+        $l[] = 'Footage: ' . implode(', ', $yt) . ' (YouTube, CC BY)';
+    }
+    if ($ph = array_unique(array_filter($ph))) {
+        $l[] = 'Foto: ' . implode('; ', $ph);
+    }
+    if ($mg) {
+        $l[] = 'Stock footage: Magnific';
+    }
+    return $l ? mb_substr('Kredit — ' . implode(' · ', $l), 0, 900) : '';
+}
+
 function run_narasi_build(string $id, array $job, string $tmpDir, string $cancelFlag): void
 {
     require_once __DIR__ . '/gemini.php';
@@ -1247,6 +1628,8 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         throw new RuntimeException('Data video narasi tidak ditemukan.');
     }
     $set = nar_settings_clean($c['narasi_set'] ?? []);
+    nar_vertical($set['ratio'] !== '1:1');
+    nar_safe($set['safe']);
     $stage = fn(string $s, int $p) => update_job($id, ['status' => 'converting', 'stage' => $s, 'progress' => $p]);
     $check = function () use ($cancelFlag) {
         if (file_exists($cancelFlag)) {
@@ -1319,6 +1702,8 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         return max($lo, min($hi, $best));
     };
     mt_srand(crc32($c['id'] . count($c['builds'] ?? [])));
+    $sty = nar_style($set['style']);   // ritme shot sesuai style video
+    [$minShot, $mergeMax, [$split2, $split3]] = [$sty['shot_min'], $sty['merge_max'], $sty['split']];
     $slots = [];
     foreach ($scenes as $k => $s) {
         [$a, $b] = $times[$k];
@@ -1328,15 +1713,15 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
             $slots[] = ['scene' => $k, 'a' => $a, 'b' => $b, 'asset' => $s['asset']];   // bahan user: satu potongan utuh selama kalimatnya
             continue;
         }
-        if ($last >= 0 && $len < 2.2 && empty($slots[$last]['asset']) && $slots[$last]['b'] - $slots[$last]['a'] + $len < 5.5) {
+        if ($last >= 0 && $len < $minShot && empty($slots[$last]['asset']) && $slots[$last]['b'] - $slots[$last]['a'] + $len < $mergeMax) {
             $slots[$last]['b'] = $b;   // kalimat pendek: shot sebelumnya berlanjut
             continue;
         }
-        $n = $len < 5.6 ? 1 : ($len < 9.5 ? 2 : 3);
+        $n = $len < $split2 ? 1 : ($len < $split3 ? 2 : 3);
         $cut = [$a];
         for ($j = 1; $j < $n; $j++) {
             $t = $a + $len * $j / $n + (mt_rand(-100, 100) / 100) * 0.18 * $len / $n;   // panjang potongan tidak sama persis
-            $cut[] = $snapW($t, $cut[$j - 1] + 2.2, $b - 2.2 * ($n - $j));
+            $cut[] = $snapW($t, $cut[$j - 1] + $minShot, $b - $minShot * ($n - $j));
         }
         $cut[] = $b;
         for ($j = 0; $j < $n; $j++) {
@@ -1372,12 +1757,31 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
             $add(nar_search($q, 5, $cancelFlag), 3);
         }
     }
-    if (!$cands) {
+    // Video 9:16: tambah YouTube Shorts (vertikal asli → tampil penuh tanpa dipotong / diperbesar)
+    if (nar_vertical()) {
+        $stage('Mencari footage vertikal (YouTube Shorts)…', 22);
+        foreach (array_slice(array_values(array_unique(array_merge($sc['search'] ?: [$c['topic']], array_column($scenes, 'query')))), 0, 8) as $q) {
+            if (trim((string) $q) === '') {
+                continue;
+            }
+            $check();
+            $add(nar_search($q, 6, $cancelFlag, true), 3);
+        }
+    }
+    if (!$cands && !$set['safe']) {
         throw new RuntimeException('Footage tidak ditemukan di YouTube untuk topik ini. Coba topik / judul lain.');
     }
-    $stage('Memilah kandidat footage yang relevan (' . count($cands) . ' video)…', 24);
-    $maxVid = min(24, NAR_MAX_VIDEOS + (int) floor(max(0, $set['dur'] - 30) / 10));
-    $cands = array_slice(nar_filter_cands($c['topic'], $scenes, $cands), 0, $maxVid, true);
+    if ($cands) {
+        $stage('Memilah kandidat footage yang relevan (' . count($cands) . ' video)…', 24);
+        $maxVid = min(24, NAR_MAX_VIDEOS + (int) floor(max(0, $set['dur'] - 30) / 10));
+        $cands = array_slice(nar_filter_cands($c['topic'], $scenes, $cands), 0, $maxVid, true);
+    }
+    // Mode aman: pastikan lisensi tiap video memang Creative Commons (bukan hanya dari filter pencarian)
+    if ($set['safe'] && $cands) {
+        $stage('Memeriksa lisensi Creative Commons…', 25);
+        $cc = nar_cc_check(array_keys($cands));
+        $cands = array_filter($cands, fn($v) => !empty($cc[$v['id']]));
+    }
 
     // 4. AI menonton kandidat; berhenti lebih awal kalau tiap slot sudah punya cukup momen bagus
     $moments = [];
@@ -1423,7 +1827,7 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
             }
             $seenQ[$q] = true;
             $check();
-            foreach (magnific_search($s['query2'] ?: mb_substr($s['visual'], 0, 80), 3) as $v) {
+            foreach (magnific_search($s['query2'] ?: mb_substr($s['visual'], 0, 80), 3, nar_vertical()) as $v) {
                 $cands[$v['id']] ??= $v;
                 $jpg = "$tmpDir/mgt_{$v['mid']}_$k.jpg";
                 $ch = curl_init($v['thumb']);
@@ -1441,12 +1845,32 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
             foreach (nar_verify_batch($grp, $c['topic']) as $key => $score) {
                 [$k, $vid] = explode('|', $key, 2);
                 $moments[] = ['scene' => (int) $k, 'vid' => $vid, 'start' => round(min(1.0, $cands[$vid]['dur'] * 0.1), 2),
-                    'end' => $cands[$vid]['dur'], 'score' => $score, 'clean' => true];
+                    'end' => $cands[$vid]['dur'], 'score' => $score, 'clean' => true] + (!empty($cands[$vid]['vertical']) ? ['vertical' => true] : []);
             }
         }
     }
+    // 4c. Foto HD (style bertanda 'photos', mis. Sinematik Foto): foto artikel sumber riset + Wikimedia Commons, dicocokkan AI sekaligus.
+    //     Mode aman: selalu dicari (footage bebas lebih sedikit), tapi hanya dari Wikimedia Commons (foto artikel berita berhak cipta).
+    if (!empty($sty['photos']) || $set['safe']) {
+        $check();
+        $stage($set['safe'] ? 'Mencari foto berlisensi bebas di Wikimedia…' : 'Mencari foto HD dari artikel & Wikimedia…', 62);
+        try {
+            $photos = nar_collect_photos($cid, $research, $scenes, $c['topic'], $set['safe']);
+            if ($photos) {
+                $stage('Mencocokkan ' . count($photos) . ' foto dengan narasi…', 63);
+                $cands += $photos;
+                array_push($moments, ...nar_photo_moments($photos, $scenes, $c['topic']));
+            }
+        } catch (Cancelled $e) {
+            throw $e;
+        } catch (Throwable) {
+            // foto gagal dicari: tetap jalan dengan footage video saja
+        }
+    }
     if (!$moments && count(array_filter($slots, fn($x) => !empty($x['asset']))) < count($slots)) {
-        throw new RuntimeException('AI tidak menemukan potongan footage yang cocok. Coba judul / topik lain.');
+        throw new RuntimeException($set['safe']
+            ? 'Footage berlisensi bebas yang cocok tidak ditemukan untuk topik ini. Tambahkan bahan sendiri, isi API key Magnific, atau matikan mode aman hak cipta.'
+            : 'AI tidak menemukan potongan footage yang cocok. Coba judul / topik lain.');
     }
     $pick = nar_pick($moments, $slots);
     // Potongan bahan user: tidak dicari / diunduh / dicek AI
@@ -1473,22 +1897,39 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         $slen[$k] = max(2, $f1 - $f0) / $fps;
     }
     // Unduh paralel + cek per kelompok; dipakai untuk pilihan pertama & tiap putaran pengganti. Hasil: [k => skor] (null = tidak bisa dicek)
-    $fetch = function (array $want, string $tag, int $p0, int $p1) use (&$cands, $slen, $tmpDir, $cancelFlag, $stage, $check, $scenes, $slots, $c): array {
-        $cmds = [];
-        foreach ($want as $k => $m) {
-            $cmds[$k] = nar_download_cmd($m['vid'], $m['start'], $slen[$k], (float) $cands[$m['vid']]['dur'], "$tmpDir/$tag$k.mp4");
+    $geo = [];   // "$tag$k" => kotak objek utama dari AI (patokan potongan vertikal saat dirender)
+    $fetch = function (array $want, string $tag, int $p0, int $p1) use (&$cands, &$geo, $slen, $tmpDir, $cancelFlag, $stage, $check, $scenes, $slots, $c, $W, $H): array {
+        // Pesan terakhir yt-dlp / ffmpeg tiap unduhan dicatat di dl.log (dulu dibuang, jadi penyebab gagal tidak bisa dilacak)
+        $mk = fn(array $keys) => array_map(fn($k) => '({ ' . nar_download_cmd($want[$k]['vid'], $want[$k]['start'], $slen[$k], (float) $cands[$want[$k]['vid']]['dur'],
+            "$tmpDir/$tag$k.mp4") . '; echo "[' . $tag . $k . ' ' . $want[$k]['vid'] . '] exit $?"; } 2>&1 | grep -v "^frame=" | tail -n 4 >> ' . escapeshellarg("$tmpDir/dl.log") . ')',
+            array_combine($keys, $keys));
+        $okOf = fn(int $k) => nar_download_done("$tmpDir/$tag$k.mp4", nar_seg_min($slen[$k], (float) $want[$k]['start'], (float) $cands[$want[$k]['vid']]['dur']));
+        nar_parallel($mk(array_keys($want)), 4, $cancelFlag, fn($d, $n) => $stage("Mengunduh potongan footage $d/$n…", $p0 + (int) (($p1 - $p0) * 0.6 * $d / max(1, $n))));
+        $ok = [];
+        foreach (array_keys($want) as $k) {
+            $ok[$k] = $okOf($k);
         }
-        nar_parallel($cmds, 4, $cancelFlag, fn($d, $n) => $stage("Mengunduh potongan footage $d/$n…", $p0 + (int) (($p1 - $p0) * 0.7 * $d / max(1, $n))));
+        // Unduhan yang gagal diulang sekali, lebih pelan (2 sekaligus): kegagalan biasanya sementara (YouTube menolak / koneksi putus)
+        $again = array_keys(array_filter($ok, fn($v) => !$v));
+        if ($again) {
+            sleep(3);
+            nar_parallel($mk($again), 2, $cancelFlag, fn($d, $n) => $stage("Mengulang unduhan yang gagal $d/$n…", $p0 + (int) (($p1 - $p0) * 0.7)));
+            foreach ($again as $k) {
+                $ok[$k] = $okOf($k);
+            }
+        }
         $items = [];
         $got = [];
+        $tm = [];
         foreach (array_keys($want) as $k) {
             $f = "$tmpDir/$tag$k.mp4";
-            if (!nar_download_done($f)) {
+            if (!$ok[$k]) {
                 continue;
             }
             $got[$k] = null;
             [$a0, , $aa] = nar_dl_range($want[$k]['start'], $slen[$k], (float) $cands[$want[$k]['vid']]['dur']);
             $d = min((float) cprobe($f)['duration'] - 0.1, $aa - $a0 + $slen[$k] / 2);   // tengah potongan yang akan dipakai
+            $tm[$k] = max(0.3, $d);
             exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.2f', max(0.3, $d)) . ' -i ' . escapeshellarg($f)
                 . ' -frames:v 1 -vf scale=384:-2 -q:v 5 ' . escapeshellarg("$tmpDir/$tag$k.jpg"));
             if (is_file("$tmpDir/$tag$k.jpg")) {
@@ -1499,15 +1940,35 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
         foreach ($groups as $g => $grp) {
             $check();
             $stage('Memeriksa kecocokan footage (' . ($g + 1) . '/' . count($groups) . ')…', $p0 + (int) (($p1 - $p0) * (0.7 + 0.3 * ($g + 1) / count($groups))));
-            foreach (nar_verify_batch($grp, $c['topic']) as $k => $v) {
+            $g = [];
+            foreach (nar_verify_batch($grp, $c['topic'], $g) as $k => $v) {
                 $got[$k] = $v;
+            }
+            foreach (array_keys($grp) as $k) {
+                // Kualitas di kanvas akhir: sumber yang terpaksa diperbesar jauh (mis. 720p dipotong vertikal = 2,7×) terlihat buram,
+                // dan objek yang lebih lebar dari potongan vertikal pasti terpotong → skor diturunkan supaya dicarikan pengganti
+                $inf = cprobe("$tmpDir/$tag$k.mp4");
+                [$frac, $up] = nar_frame_fit((int) $inf['width'], (int) $inf['height'], $W, $H);
+                $box = $g[$k] ?? null;
+                if ($got[$k] !== null) {
+                    $got[$k] = min($got[$k], $up > 2.2 ? 4 : ($up > 1.85 ? 5 : 10));
+                    if ($box && $frac < 0.9 && $box[2] - $box[0] > $frac * 0.95) {
+                        $got[$k] = min($got[$k], 4);
+                    }
+                }
+                $geo["$tag$k"] = $box ? ['box' => $box, 't' => $tm[$k], 'vid' => $want[$k]['vid'], 'start' => (float) $want[$k]['start']] : null;
             }
         }
         return $got;
     };
-    $score = $fetch(array_diff_key($pick, $userSlots), 'seg', 60, 78);   // slot => skor (null = tidak bisa dicek); slot tanpa entri = gagal unduh
+    // Foto (ph_) tidak diunduh / dicek lagi: sudah dinilai AI saat dicocokkan
+    $photoSlots = array_filter($pick, fn($m) => str_starts_with($m['vid'], 'ph_'));
+    $score = $fetch(array_diff_key($pick, $userSlots, $photoSlots), 'seg', 60, 78);   // slot => skor (null = tidak bisa dicek); slot tanpa entri = gagal unduh
     foreach ($userSlots as $k => $_) {
         $score[$k] = 10;
+    }
+    foreach ($photoSlots as $k => $m) {
+        $score[$k] = (float) $m['score'];
     }
     $tried = [];
     foreach ($pick as $k => $m) {
@@ -1531,7 +1992,8 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
                 }
             }
             $c2 = array_filter($moments, function ($x) use ($sl, $tried, $taken, $k, $slen) {
-                if ($x['score'] < NAR_MIN_SCORE || abs($x['scene'] - $sl['scene']) > 1 || in_array($x['vid'] . '@' . $x['start'], $tried[$k] ?? [], true)) {
+                if ($x['score'] < NAR_MIN_SCORE || abs($x['scene'] - $sl['scene']) > 1 || in_array($x['vid'] . '@' . $x['start'], $tried[$k] ?? [], true)
+                    || nar_is_local($x['vid'])) {
                     return false;
                 }
                 foreach ($taken[$x['vid']] ?? [] as [$a, $b]) {
@@ -1557,14 +2019,16 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
             if (($v ?? 6) > $old) {
                 rename("$tmpDir/r{$round}_$k.mp4", "$tmpDir/seg$k.mp4");
                 @rename("$tmpDir/r{$round}_$k.jpg", "$tmpDir/seg$k.jpg");
+                $geo["seg$k"] = $geo["r{$round}_$k"] ?? null;
                 $pick[$k] = $alt[$k];
                 $score[$k] = $v;
             }
         }
     }
 
+    $geo = array_filter(array_combine(array_keys($slots), array_map(fn($k) => $geo["seg$k"] ?? null, array_keys($slots))));
     $st = compact('set', 'sc', 'scenes', 'research', 'voice', 'script', 'total', 'times', 'slots', 'slen', 'moments', 'cands', 'pick', 'score',
-        'tried', 'W', 'H', 'fps');
+        'tried', 'W', 'H', 'fps', 'geo');
     if ($set['review']) {
         // Berhenti dulu: user mengecek sumber tiap potongan (link + detik), bisa mengganti / menolak / memakai bahan sendiri
         nar_review_save($id, $cid, $tmpDir, $st);
@@ -1589,6 +2053,7 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
         }
     };
     extract($st);
+    nar_vertical($H > $W);
     $vo = "$tmpDir/vo.wav";
     $parts = [];
     $sources = [];
@@ -1605,32 +2070,59 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
         }
     }
     $contRun = 0.0;
+    // Style video: transisi antar shot (tiap shot kecuali yang terakhir diperpanjang selama transisi, ditumpuk dengan shot berikutnya),
+    // zoom pelan & butiran film
+    $sty = nar_style($set['style'] ?? '');
+    $xfN = $sty['trans'] ? max(2, (int) round($sty['tdur'] * $fps)) : 0;
+    $slotFrames = [];
+    $partVid = [];
     foreach ($slots as $k => $sl) {
         $check();
         $stage('Memotong footage ' . ($k + 1) . '/' . count($slots) . '…', 90 + (int) (2 * $k / count($slots)));
         $f0 = (int) round($sl['a'] * $fps);
         $f1 = $k === count($slots) - 1 ? (int) ceil($total * $fps) : (int) round($sl['b'] * $fps);
         $frames = max(2, $f1 - $f0);
+        $slotFrames[$k] = $frames;
         $len = $frames / $fps;
+        $outF = $frames + ($k < count($slots) - 1 ? $xfN : 0);   // + ekor untuk transisi
+        // Zoom pelan hanya untuk foto / gambar diam (supaya tidak terasa beku); footage video dibiarkan apa adanya
+        $post = nar_push_filter((float) $sty['push'], $outF, $W, $H, $fps) . nar_grain_filter((int) $sty['grain']);
         $seg = "$tmpDir/seg$k.mp4";
         $m = $pick[$k] ?? null;
-        if ($m && str_starts_with($m['vid'], 'ua_')) {
-            // Bahan user: tampil utuh & proporsional (tidak terpotong) di atas latar blur dari gambarnya sendiri
+        if ($m && nar_is_local($m['vid']) && isset($cands[$m['vid']]) && is_file($cands[$m['vid']]['file'] ?? '')) {
+            // Bahan user / foto HD: tampil utuh & proporsional (tidak terpotong) di atas latar blur dari gambarnya sendiri
+            // (foto yang bentuknya hampir sama dengan kanvas & cukup tajam: penuh layar)
             $out = sprintf('%s/s%02d.mp4', $tmpDir, $k);
-            nar_render_asset($cands[$m['vid']], (float) $m['start'], $frames, $fps, $W, $H, $out, $cancelFlag);
+            $cv = $cands[$m['vid']];
+            if (!empty($cv['photo'])) {
+                // Foto: video vertikal → penuh layar dengan potongan mengikuti subjek (gaya short); 1:1 → penuh kalau bentuknya hampir sama
+                $cv['cover'] = $H > $W || abs(($cv['w'] / max(1, $cv['h'])) / ($W / $H) - 1) < 0.25 && min($cv['w'] / $W, $cv['h'] / $H) >= 0.85;
+                if ($cv['cover']) {
+                    [$cv['cx'], $cv['cy']] = nar_subject_center($cv['file'], 0, 0, true);
+                }
+            }
+            nar_render_asset($cv, (float) $m['start'], $outF, $fps, $W, $H, $out, $cancelFlag, $post);
             $parts[] = $out;
-            $sources[] = ['scene' => $sl['scene'], 'text' => $scenes[$sl['scene']]['text'], 'vid' => $m['vid'], 'title' => $cands[$m['vid']]['title'],
-                'url' => '', 'channel' => 'Bahan sendiri', 'start' => round((float) $m['start'], 2), 'len' => round($len, 2), 'score' => null,
-                'fallback' => false, 'user' => true];
+            $partVid[$k] = $m['vid'];
+            $photo = !empty($cv['photo']);
+            $sources[] = ['scene' => $sl['scene'], 'text' => $scenes[$sl['scene']]['text'], 'vid' => $m['vid'], 'title' => $cv['title'],
+                'url' => $photo ? (string) $cv['url'] : '', 'channel' => $photo ? (string) $cv['channel'] : 'Bahan sendiri', 'start' => round((float) $m['start'], 2),
+                'len' => round($len, 2), 'score' => $photo ? ($m['score'] ?? null) : null, 'fallback' => false, 'user' => !$photo, 'photo' => $photo,
+                'credit' => (string) ($cv['credit'] ?? '')];
             [$lastOk, $contRun] = [null, 0.0];
             continue;
         }
-        $ok = $m && array_key_exists($k, $score) && is_file($seg) && (($score[$k] ?? 6) >= 5 || !$lastOk);
+        // Potongan rusak / terputus (unduhan tidak utuh) dibuang dulu supaya diganti footage lain, bukan menggagalkan render
+        $segOk = $m && nar_seg_valid($seg, nar_seg_min($len, (float) $m['start'], (float) ($cands[$m['vid']]['dur'] ?? 0)));
+        if (!$segOk) {
+            @unlink($seg);
+        }
+        $ok = $segOk && array_key_exists($k, $score) && (($score[$k] ?? 6) >= 5 || !$lastOk);
         if (!$ok) {
             // Momen bagus lain yang belum terpakai (adegan mana saja, diutamakan adegan ini & tetangganya), dicek dulu frame-nya.
             // Lebih baik daripada terus menyambung video sebelumnya (dulu: satu video bisa jalan 40+ detik termasuk intro / logo / wawancara).
             $pool = array_filter($moments, function ($x) use ($usedR, $tried, $k, $len, $banned) {
-                if ($x['score'] < NAR_MIN_SCORE || !$x['clean'] && $x['score'] < 8 || in_array($x['vid'] . '@' . $x['start'], $tried[$k] ?? [], true)) {
+                if (nar_is_local($x['vid']) || $x['score'] < NAR_MIN_SCORE || !$x['clean'] && $x['score'] < 8 || in_array($x['vid'] . '@' . $x['start'], $tried[$k] ?? [], true)) {
                     return false;
                 }
                 foreach ([...($usedR[$x['vid']] ?? []), ...($banned[$x['vid']] ?? [])] as [$a, $b]) {
@@ -1673,7 +2165,7 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
                 [$m, $ok] = [$cont, true];
             }
         }
-        if (!$ok && $m && is_file($seg) && filesize($seg) > 10000) {
+        if (!$ok && $segOk && is_file($seg)) {
             $ok = true;   // tidak ada pengganti: pakai potongan slot ini walau skornya rendah
         }
         if (!$ok && $lastOk) {
@@ -1699,41 +2191,67 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
         $info = cprobe($seg);
         $ar = ($info['width'] ?: 16) / max(1, $info['height'] ?: 9);
         // Footage hampir 9:16 → penuh; selain itu sesuai pilihan: potong penuh (crop tengah) / utuh dengan latar blur
-        $vf = abs($ar - $W / $H) / ($W / $H) < 0.28 || $set['fit'] === 'crop'
-            ? "scale=$W:$H:force_original_aspect_ratio=increase:flags=lanczos,crop=$W:$H"
-            : "split[a][b];[a]scale=$W:$H:force_original_aspect_ratio=increase,crop=$W:$H,boxblur=40:3,eq=brightness=-0.12[bg];"
-                . "[b]scale=$W:-2:flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2";
-        $out = sprintf('%s/s%02d.mp4', $tmpDir, $k);
+        // Video vertikal (9:16) selalu penuh layar seperti konten short / reel: footage horizontal dipotong mengikuti subjeknya
+        $full = $H > $W || abs($ar - $W / $H) / ($W / $H) < 0.28 || $set['fit'] === 'crop';
+        // Footage yang terpaksa diperbesar (sumbernya kurang tajam untuk kanvas ini) diberi penajaman ringan supaya tidak terlihat buram
+        $sw = max(1, (int) ($info['width'] ?: $W));
+        $sh = max(1, (int) ($info['height'] ?: $H));
+        $up = $full ? max($W / $sw, $H / $sh) : $W / $sw;
+        $sharp = $up > 1.6 ? ',unsharp=5:5:0.8:5:5:0' : ($up > 1.15 ? ',unsharp=5:5:0.5:5:5:0' : '');
+        // Kompresi YouTube (kotak-kotak / noise) ikut membesar saat diperbesar jauh: dihaluskan tipis dulu sebelum diperbesar & dipertajam
+        $denoise = $up > 1.5 ? 'hqdn3d=1.5:1.5:4:4,' : '';
         // Bagian file yang dipakai: tanpa pergantian shot di tengahnya (anti kedip / glitch), diperlambat sedikit kalau perlu
         [$a0, , $aa] = nar_dl_range((float) $m['start'], $len, (float) $cands[$m['vid']]['dur']);
-        [$off, $speed] = nar_clean_window($seg, $aa - $a0, $len);
+        [$off, $speed, $cuts] = nar_clean_window($seg, $aa - $a0, $len);
+        // Potongan mengikuti objek utama: kotak objek yang ditandai AI saat footage dicek (kalau footage-nya masih sama) diikuti sepanjang shot
+        $gk = $st['geo'][$k] ?? null;
+        $anchor = $gk && $gk['vid'] === $m['vid'] && abs((float) $gk['start'] - (float) $m['start']) < 0.01 ? [...$gk['box'], (float) $gk['t'] - $off] : null;
+        $trk = $full && abs($ar - $W / $H) / ($W / $H) >= 0.05
+            ? nar_subject_track($seg, $off, $len * $speed, nar_frame_fit($sw, $sh, $W, $H)[0], $anchor, false, $cuts) : ['keys' => [[0, 0.5]], 'cy' => 0.5];
+        $vf = $full
+            ? nar_cover_filter($sw, $sh, $W, $H, $trk['keys'], $trk['cy'], $sharp, $speed)
+            : "split[a][b];[a]scale=$W:$H:force_original_aspect_ratio=increase,crop=$W:$H,boxblur=40:3,eq=brightness=-0.12[bg];"
+                . "[b]scale=$W:-2:flags=lanczos{$sharp}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2";
+        $out = sprintf('%s/s%02d.mp4', $tmpDir, $k);
         $slow = $speed < 0.999 ? sprintf('setpts=PTS/%.3f,', $speed) : '';
         [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $off) . ' -i ' . escapeshellarg($seg)
-            . ' -filter_complex ' . escapeshellarg("[0:v]{$slow}fps=$fps,$vf,setsar=1,format=yuv420p,tpad=stop_mode=clone:stop_duration=2,trim=end_frame={$frames}[v]")
-            . " -map '[v]' -an -frames:v $frames -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps " . escapeshellarg($out), fn() => null, $cancelFlag, 300);
+            . ' -filter_complex ' . escapeshellarg("[0:v]{$slow}fps=$fps,{$denoise}$vf,setsar=1,tpad=stop_mode=clone:stop_duration=2,trim=end_frame={$outF},setsar=1,format=yuv420p[v]")
+            . " -map '[v]' -an -frames:v $outF -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps " . escapeshellarg($out), fn() => null, $cancelFlag, 300);
         if ($code !== 0 || !is_file($out)) {
             throw new RuntimeException('Gagal memotong footage: ' . error_from($tail));
         }
         $parts[] = $out;
+        $partVid[$k] = $m['vid'];
         $sources[] = ['scene' => $sl['scene'], 'text' => $scenes[$sl['scene']]['text'], 'vid' => $m['vid'], 'title' => $cands[$m['vid']]['title'],
             'url' => $cands[$m['vid']]['url'] ?? '',
             'channel' => $cands[$m['vid']]['channel'], 'start' => round($m['start'], 2), 'len' => round($len, 2), 'score' => $m['score'] ?? null,
-            'fallback' => !empty($m['fallback'])];
+            'fallback' => !empty($m['fallback']), 'cc' => !empty($cands[$m['vid']]['cc'])];
     }
 
     // 6. Gabung + voice over → video sumber room
     $stage('Menggabungkan video…', 92);
-    $list = "$tmpDir/list.txt";
-    file_put_contents($list, implode("\n", array_map(fn($p) => "file '" . str_replace("'", "'\\''", $p) . "'", $parts)));
     $aid = bin2hex(random_bytes(8));
     if (!is_dir(SOURCES_DIR)) {
         @mkdir(SOURCES_DIR, 0777, true);
         @chmod(SOURCES_DIR, 0777);
     }
     $src = source_file($aid);
-    [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . escapeshellarg($list)
-        . ' -i ' . escapeshellarg($vo) . " -map 0:v -map 1:a -c:v copy -af apad -t $total -c:a aac -b:a 256k -ar 48000 -movflags +faststart "
-        . escapeshellarg($src), fn() => null, $cancelFlag, 600);
+    $trSfx = [];
+    if ($xfN && count($parts) > 1) {
+        // Transisi: xfade berantai; transisi ke shot k+1 dimulai tepat di titik potong (jumlah frame shot 0..k), jadi tetap sinkron dengan suara
+        $stage('Memilih sambungan untuk transisi…', 92);
+        $useTr = nar_pick_transitions($parts, $slotFrames, $partVid);
+        [$vid, $trSfx] = nar_xfade_join($parts, $slotFrames, $sty, $fps, "$tmpDir/joined.mp4", $cancelFlag, $useTr);
+        [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($vid)
+            . ' -i ' . escapeshellarg($vo) . " -map 0:v -map 1:a -c:v copy -af apad -t $total -c:a aac -b:a 256k -ar 48000 -movflags +faststart "
+            . escapeshellarg($src), fn() => null, $cancelFlag, 600);
+    } else {
+        $list = "$tmpDir/list.txt";
+        file_put_contents($list, implode("\n", array_map(fn($p) => "file '" . str_replace("'", "'\\''", $p) . "'", $parts)));
+        [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . escapeshellarg($list)
+            . ' -i ' . escapeshellarg($vo) . " -map 0:v -map 1:a -c:v copy -af apad -t $total -c:a aac -b:a 256k -ar 48000 -movflags +faststart "
+            . escapeshellarg($src), fn() => null, $cancelFlag, 600);
+    }
     if ($code !== 0 || !is_file($src)) {
         throw new RuntimeException('Gagal menggabungkan video: ' . error_from($tail));
     }
@@ -1748,7 +2266,7 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
     $sfx = [];
     foreach ($scenes as $k => $s) {
         [$a, $b] = $times[$k];
-        if ($s['callout'] !== '' && $b - $a > 1.2) {
+        if (!empty($sty['callout']) && $s['callout'] !== '' && $b - $a > 1.2) {
             $texts[] = ['id' => 'co' . $k . bin2hex(random_bytes(2)), 'text' => $s['callout'], 's' => round($a + 0.15, 3), 'e' => round($b - 0.1, 3),
                 'x' => 0.5, 'y' => $coY, 'font' => 'archivo-black', 'size' => 88, 'bold' => false, 'weight' => 400, 'italic' => false, 'underline' => false,
                 'spacing' => 0, 'align' => 'center', 'color' => '#111111', 'opacity' => 100, 'stroke' => '#000000', 'stroke_w' => 0,
@@ -1756,6 +2274,11 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
             if ($set['sfx']) {
                 $sfx[] = ['file' => 'pop.wav', 'at' => round($a + 0.15, 3), 'vol' => 45];
             }
+        }
+    }
+    if ($set['sfx']) {
+        foreach ($trSfx as [$at, $file]) {   // suara transisi (style video), bisa diubah / dihapus di editor
+            $sfx[] = ['file' => $file, 'at' => round(max(0, $at), 3), 'vol' => (int) $sty['sfx_vol']];
         }
     }
     $music = null;
@@ -1777,10 +2300,12 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
         'width' => $info['width'], 'height' => $info['height'], 'fps' => $info['fps'], 'duration' => $dur, 'vcodec' => 'h264']);
     $headline = mb_substr(trim((string) $sc['headline']) ?: $c['title'], 0, 80);
     $credit = implode(', ', array_unique(array_filter(array_column($sources, 'channel'))));
+    $credits = nar_credits($sources);
+    $caption = (string) $sc['caption'] . ($credits !== '' ? "\n\n$credits" : '');
     $clips = [['start' => 0, 'end' => round($dur, 3), 'title' => $title, 'hook' => $headline, 'quote' => '', 'quote_translation' => '',
         'transcript' => $script, 'category' => 'Clip narasi', 'concept' => 'narasi',
         'why' => 'Narasi: ' . $c['title'] . ($credit !== '' ? ' · footage: ' . mb_substr($credit, 0, 160) : ''),
-        'on_screen_text' => $headline, 'caption' => (string) $sc['caption'], 'hashtags' => array_values(array_slice((array) $sc['hashtags'], 0, 10)),
+        'on_screen_text' => $headline, 'caption' => $caption, 'hashtags' => array_values(array_slice((array) $sc['hashtags'], 0, 10)),
         'scores' => [], 'overall' => 0, 'replay' => 0]];
     $an = [
         'id' => $aid,
@@ -1797,6 +2322,7 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
         'status' => 'done', 'stage' => 'Selesai', 'progress' => 100, 'created_at' => time(), 'updated_at' => time(), 'source_job' => $sid,
         'clip_count' => 1, 'out_lang_used' => $set['lang'], 'campaign_id' => $cid, 'account_id' => '', 'source_label' => 'Clip narasi']);
     $variant = ['job' => $id, 'headline' => $headline, 'title' => $title, 'voice' => $voice, 'dur' => round($dur, 1), 'at' => time(),
+        'safe' => $set['safe'], 'credits' => $credits,
         'scenes' => $sources, 'research' => ['subject' => $research['subject'], 'facts' => $research['facts'], 'sources' => $research['sources']],
         'script' => array_map(fn($x) => ['text' => $x['text'], 'facts' => $x['facts'] ?? [], 'fixed' => !empty($x['fixed'])], $scenes)];
     update_campaign($cid, function ($c) use ($variant) {
