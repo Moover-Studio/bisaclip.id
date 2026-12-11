@@ -153,12 +153,129 @@ function bh_example_lines(array $ex, int $max = 14): string
     return implode("\n", $l);
 }
 
+/**
+ * Pencarian Shorts langsung ke API pencarian YouTube (filter "Shorts"). yt-dlp tidak membaca rak Shorts di hasil pencarian,
+ * jadi untuk profil Shorts hasil pencarian diambil dari sini. Mengembalikan [kunci => [entri mirip yt-dlp: id, title, view_count, timestamp, url]].
+ */
+function bh_shorts_search(array $queries, int $pages = 2): array
+{
+    $out = array_fill_keys(array_keys($queries), []);
+    $cont = [];
+    for ($pg = 0; $pg < $pages; $pg++) {
+        $mh = curl_multi_init();
+        $hs = [];
+        foreach ($queries as $k => $q) {
+            if ($pg > 0 && empty($cont[$k])) {
+                continue;
+            }
+            $body = ['context' => ['client' => ['clientName' => 'WEB', 'clientVersion' => '2.20251201.00.00', 'hl' => 'en', 'gl' => 'ID']]]
+                + ($pg === 0 ? ['query' => ltrim((string) $q, '#'), 'params' => 'EgIQCQ=='] : ['continuation' => $cont[$k]]);
+            $h = curl_init('https://www.youtube.com/youtubei/v1/search?prettyPrint=false');
+            curl_setopt_array($h, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($body), CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 25,
+                CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36']]);
+            curl_multi_add_handle($mh, $h);
+            $hs[$k] = $h;
+        }
+        if (!$hs) {
+            break;
+        }
+        do {
+            curl_multi_exec($mh, $run);
+            curl_multi_select($mh, 1);
+        } while ($run > 0);
+        foreach ($hs as $k => $h) {
+            $d = json_decode((string) curl_multi_getcontent($h), true);
+            curl_multi_remove_handle($mh, $h);
+            curl_close($h);
+            $cont[$k] = '';
+            if (!is_array($d)) {
+                continue;
+            }
+            $walk = function ($o) use (&$walk, &$out, &$cont, $k) {
+                if (!is_array($o)) {
+                    return;
+                }
+                if (isset($o['shortsLockupViewModel'])) {
+                    $v = $o['shortsLockupViewModel'];
+                    $id = $v['onTap']['innertubeCommand']['reelWatchEndpoint']['videoId'] ?? '';
+                    $title = (string) ($v['overlayMetadata']['primaryText']['content'] ?? '');
+                    $acc = (string) ($v['accessibilityText'] ?? '');
+                    if (preg_match('/^[A-Za-z0-9_-]{11}$/', $id) && $title !== '') {
+                        $views = 0;
+                        $ts = 0;
+                        if (preg_match('/,\s*([\d.,]+)\s*(thousand|million|billion|K|M|B)?\s*views?,\s*(\d+)\s+(second|minute|hour|day|week|month|year)s?\s+ago/iu', $acc, $m)) {
+                            $mul = ['thousand' => 1e3, 'k' => 1e3, 'million' => 1e6, 'm' => 1e6, 'billion' => 1e9, 'b' => 1e9][mb_strtolower($m[2] ?? '')] ?? 1;
+                            $views = (int) round((float) str_replace(',', '', $m[1]) * $mul);
+                            $sec = ['second' => 1, 'minute' => 60, 'hour' => 3600, 'day' => 86400, 'week' => 604800, 'month' => 2592000, 'year' => 31536000][mb_strtolower($m[4])];
+                            $ts = time() - (int) $m[3] * $sec;
+                        }
+                        $out[$k][$id] = ['id' => $id, 'title' => $title, 'view_count' => $views, 'timestamp' => $ts, 'url' => "https://www.youtube.com/shorts/$id"];
+                    }
+                    return;
+                }
+                if (isset($o['continuationItemRenderer']) && empty($cont[$k])) {
+                    $cont[$k] = (string) ($o['continuationItemRenderer']['continuationEndpoint']['continuationCommand']['token'] ?? '');
+                }
+                foreach ($o as $x) {
+                    $walk($x);
+                }
+            };
+            $walk($d);
+        }
+        curl_multi_close($mh);
+    }
+    return array_map('array_values', $out);
+}
+
+/** Teks di thumbnail Shorts (OCR tesseract), huruf kecil. Untuk jenis "core": kata core / mentality sering hanya ada di layar. */
+function bh_thumb_text(array $ids): array
+{
+    $tess = trim((string) @shell_exec('command -v tesseract || ls /opt/homebrew/bin/tesseract 2>/dev/null'));
+    if ($tess === '' || !$ids) {
+        return [];
+    }
+    $dir = sys_get_temp_dir() . '/bh_ocr_' . bin2hex(random_bytes(4));
+    @mkdir($dir);
+    $mh = curl_multi_init();
+    $hs = [];
+    foreach ($ids as $id) {
+        $h = curl_init("https://i.ytimg.com/vi/$id/oardefault.jpg");
+        curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15]);
+        curl_multi_add_handle($mh, $h);
+        $hs[$id] = $h;
+    }
+    do {
+        curl_multi_exec($mh, $run);
+        curl_multi_select($mh, 1);
+    } while ($run > 0);
+    $cmds = [];
+    foreach ($hs as $id => $h) {
+        $img = curl_multi_getcontent($h);
+        if (curl_getinfo($h, CURLINFO_HTTP_CODE) === 200 && strlen((string) $img) > 2000) {
+            file_put_contents("$dir/$id.jpg", $img);
+            $cmds[$id] = escapeshellarg($tess) . ' ' . escapeshellarg("$dir/$id.jpg") . ' stdout --psm 11 -l eng 2>/dev/null';
+        }
+        curl_multi_remove_handle($mh, $h);
+        curl_close($h);
+    }
+    curl_multi_close($mh);
+    $txt = [];
+    foreach (array_chunk($cmds, 8, true) as $chunk) {
+        foreach (bh_parallel($chunk, 30) as $id => $o) {
+            $txt[$id] = mb_strtolower(preg_replace('/\s+/u', ' ', (string) $o));
+        }
+    }
+    array_map('unlink', glob("$dir/*") ?: []);
+    @rmdir($dir);
+    return $txt;
+}
+
 /** Judul video cocok dengan jenis konten profil? (penyaring pasti, sebelum dinilai AI) */
 function bh_kind_ok(array $it, string $kind): bool
 {
     $title = (string) ($it['title'] ?? '');
     // Shorts dari halaman hashtag "#Xcore" / "#Xmentality": hashtag-nya ada di deskripsi, judulnya sering tanpa kata "core"
-    $coreTag = !empty($it['coretag']);
+    $coreTag = !empty($it['coretag']) || (bool) preg_match('/core\b|mentalit/iu', (string) ($it['ocr'] ?? ''));
     $isTop = (bool) preg_match('/\btop\s*\d+|\bkompilasi\b|\bcompilation\b|\bpart\s*\d+/iu', $title);
     return match ($kind) {
         'core' => !$isTop && ($coreTag || (bool) preg_match('/\bcore\b|#\w*core\b|mentality/iu', $title)),
@@ -806,9 +923,7 @@ function bh_search(string $pid, bool $moreChannels = false): array
         }
         if ($fmt !== 'long') {
             // Shorts: pencarian biasa + "#shorts" (Shorts ikut muncul) & halaman hashtag (isinya Shorts semua)
-            // (dulu "$q #shorts"; YouTube kini mengembalikan 0 hasil untuk itu, jadi pencarian biasa lalu Shorts-nya diambil)
-            $cmds["q{$j}_s"] = $flat . '--playlist-end 60 --extractor-args youtube:approximate_date -- '
-                . escapeshellarg('https://www.youtube.com/results?search_query=' . rawurlencode(ltrim($q, '#')));
+            // Pencarian Shorts lewat API pencarian YouTube (bh_shorts_search, di bawah); yt-dlp tidak membaca rak Shorts
             $tag = preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower($q));
             if ($tag !== '' && mb_strlen($tag) <= 30 && (str_starts_with($q, '#') || !str_contains(trim($q), ' '))) {   // halaman hashtag hanya untuk hashtag / 1 kata
                 $cmds["q{$j}_h"] = $flat . '--playlist-end 36 -- ' . escapeshellarg('https://www.youtube.com/hashtag/' . rawurlencode($tag) . '/shorts');
@@ -816,6 +931,11 @@ function bh_search(string $pid, bool $moreChannels = false): array
         }
     }
     $raw = bh_parallel($cmds, 45);
+    if ($fmt !== 'long' && $pickQ) {
+        foreach (bh_shorts_search(array_combine(array_map(fn($j) => "q{$j}_s", array_keys($pickQ)), $pickQ)) as $k => $ents) {
+            $raw[$k] = json_encode(['entries' => $ents]);
+        }
+    }
 
     $clipped = bh_clipped_ids();
     $minDur = $p['min_dur'] * 60;
@@ -852,6 +972,22 @@ function bh_search(string $pid, bool $moreChannels = false): array
             $cands[$it['id']] = $it;
         }
     }
+    // Jenis "core": judul tanpa kata core / mentality → teks di thumbnail dibaca (OCR) dulu sebelum dibuang
+    if (($p['kind'] ?? 'any') === 'core') {
+        $need = array_slice(array_keys(array_filter($cands, fn($c) => !bh_kind_ok($c, 'core') && !preg_match('/\btop\s*\d+|\bkompilasi\b/iu', $c['title']))), 0, 40);
+        foreach (bh_thumb_text($need) as $id => $t) {
+            $cands[$id]['ocr'] = mb_substr($t, 0, 200);
+        }
+    }
+    // Jenis konten (core / momen / top 5): judul yang jelas bukan jenisnya dibuang sebelum dinilai AI
+    $wrongKind = 0;
+    foreach (($p['kind'] ?? 'any') !== 'any' ? $cands : [] as $id => $c) {
+        if (!bh_kind_ok($c, $p['kind'])) {
+            $st['seen'][$id] = time();
+            unset($cands[$id]);
+            $wrongKind++;
+        }
+    }
     // Shorts dari tab Shorts / hashtag tidak membawa durasi, views, tanggal & channel: dilengkapi per video (maks. 48), lalu disaring lagi
     bh_fill_meta($cands, $st);
     foreach ($cands as $id => $it) {
@@ -872,15 +1008,6 @@ function bh_search(string $pid, bool $moreChannels = false): array
             $st['seen'][$id] = time();
             unset($cands[$id]);
             $small++;
-        }
-    }
-    // Jenis konten (core / momen / top 5): judul yang jelas bukan jenisnya dibuang sebelum dinilai AI
-    $wrongKind = 0;
-    foreach (($p['kind'] ?? 'any') !== 'any' ? $cands : [] as $id => $c) {
-        if (!bh_kind_ok($c, $p['kind'])) {
-            $st['seen'][$id] = time();
-            unset($cands[$id]);
-            $wrongKind++;
         }
     }
     // Mode clipper: video dengan views di bawah batas dilewati (channel clipper sering kecil, tapi videonya harus sudah terbukti ditonton)
@@ -971,6 +1098,7 @@ function bh_search(string $pid, bool $moreChannels = false): array
                 $new[$c['id']] = $c + ['score' => min(10, (int) $x['score']), 'why' => mb_substr(trim((string) $x['why']), 0, 140), 'at' => time()];
             }
         }
+        bh_fill_meta($new, $st);   // bahan terpilih yang belum punya channel / durasi (mis. dari pencarian Shorts) dilengkapi
         usort($new, fn($a, $b) => $b['score'] <=> $a['score'] ?: $b['views'] <=> $a['views']);
         $new = array_slice($new, 0, 24);
         bh_fill_dates($new);
