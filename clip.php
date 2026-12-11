@@ -1588,7 +1588,7 @@ function run_clip(string $id, array $job, string $cancelFlag): void
             $item = array_values(array_filter((array) ($proj['items'] ?? []), fn($it) => ($it['iid'] ?? '') === ($done['item_id'] ?? '')))[0] ?? null;
             $already = array_filter(repliz_tickets(), fn($t) => $t['project'] === $done['project_id'] && $t['item'] === ($done['item_id'] ?? '') && $t['status'] !== 'error');
             if ($item && !$already) {
-                $accs = array_values(array_filter(repliz_accounts(), fn($a) => in_array($a['id'], $rs['targets'], true)));
+                $accs = array_values(array_filter(repliz_accounts(false, true), fn($a) => in_array($a['id'], $rs['targets'], true)));
                 $slot = repliz_next_slots(1, $rs['targets'])[0] ?? null;
                 if ($accs && $slot) {
                     repliz_enqueue($done, $item, $accs, $slot['at']);

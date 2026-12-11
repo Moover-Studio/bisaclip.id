@@ -311,6 +311,41 @@ function account_links(array $accToRoom = []): array
     return $out;
 }
 
+/**
+ * Hapus clip dari daftar room akun $g (hanya catatan tautan; file, room clip & jadwal Repliz tidak tersentuh).
+ * $keys = ['proyek|iid', ...]. Hasil: jumlah catatan yang dihapus.
+ */
+function account_links_remove(string $g, array $keys, array $accToRoom = []): int
+{
+    $keys = array_flip($keys);
+    $fp = fopen(ACCOUNT_LINKS, 'c+');
+    if (!$fp) {
+        return 0;
+    }
+    flock($fp, LOCK_EX);
+    $keep = [];
+    $n = 0;
+    while (($l = fgets($fp)) !== false) {
+        $r = json_decode($l, true);
+        if (is_array($r) && ((string) ($r['g'] ?? ($accToRoom[$r['acc'] ?? ''] ?? ''))) === $g && isset($keys[($r['project'] ?? '') . '|' . ($r['iid'] ?? '')])) {
+            $n++;
+            continue;
+        }
+        if (trim($l) !== '') {
+            $keep[] = rtrim($l, "\n") . "\n";
+        }
+    }
+    if ($n) {
+        ftruncate($fp, 0);
+        rewind($fp);
+        fwrite($fp, implode('', $keep));
+        fflush($fp);
+    }
+    flock($fp, LOCK_UN);
+    fclose($fp);
+    return $n;
+}
+
 /** Status jadwal Repliz clip ini di akun ini: [status, waktu] (status '' = belum dijadwalkan). */
 function account_clip_schedule(array $tickets, string $acc, array $r): array
 {
@@ -1692,7 +1727,8 @@ switch ($action) {
     case 'repliz_info':
         // Dialog Jadwalkan & pengaturan Repliz: akun terhubung, akun tujuan bawaan, slot jam upload kosong berikutnya
         $s = repliz_settings();
-        $out = ['key' => (bool) repliz_key(), 'settings' => $s, 'accounts' => [], 'slots' => [], 'error' => null];
+        $out = ['key' => (bool) repliz_key(), 'settings' => $s, 'accounts' => [], 'slots' => [], 'error' => null,
+            'rkeys' => array_values(array_map(fn($k) => ['id' => $k['id'], 'label' => $k['label']], repliz_keys())), 'rdefault' => repliz_default_kid()];
         if ($out['key']) {
             try {
                 $out['accounts'] = repliz_accounts(true);   // selalu langsung dari Repliz: akun yang baru dihubungkan langsung muncul
@@ -1718,7 +1754,7 @@ switch ($action) {
             respond(['error' => 'Isi API key Repliz dulu di Pengaturan → API key.'], 400);
         }
         try {
-            $all = repliz_accounts(true);
+            $all = repliz_accounts(true, true);
         } catch (Throwable $e) {
             respond(['error' => $e->getMessage()], 502);
         }
@@ -1929,6 +1965,22 @@ switch ($action) {
         } catch (Throwable $e) {
             respond(['error' => $e->getMessage()], 502);
         }
+
+    case 'account_room_clean':
+        // Bersihkan daftar clip di room akun: buang clip yang dipilih (mis. file-nya sudah terhapus) dari daftar room ini saja
+        $in = input();
+        $g = (string) ($in['g'] ?? '');
+        $keys = array_values(array_filter(array_map('strval', (array) ($in['keys'] ?? [])), fn($k) => preg_match('/^[\w-]{1,40}\|[\w-]{1,40}$/', $k)));
+        if ($g === '' || !$keys) {
+            respond(['error' => 'Tidak ada clip yang dipilih.'], 400);
+        }
+        try {
+            $accs = repliz_key() ? repliz_accounts(false, true) : [];
+        } catch (Throwable) {
+            $accs = [];
+        }
+        $n = account_links_remove($g, $keys, array_combine(array_column($accs, 'id'), array_map('repliz_room_key', $accs)) ?: []);
+        respond(['ok' => true, 'removed' => $n]);
 
     case 'account_rooms':
     case 'account_room':
@@ -2147,6 +2199,7 @@ switch ($action) {
             'repliz' => $mask((string) (repliz_key()['access'] ?? '')),
             'repliz_keys' => array_values(array_map(fn($k) => ['id' => $k['id'], 'label' => $k['label'], 'mask' => $mask($k['access']),
                 'active' => repliz_kid_active($k['id'])], repliz_keys())),
+            'repliz_default' => repliz_default_kid(),
             'youtube_cookies' => is_file(YT_COOKIES) ? date('d M Y H:i', filemtime(YT_COOKIES)) : '']);
 
     case 'repliz_key_add':
@@ -2166,6 +2219,15 @@ switch ($action) {
             respond(['error' => $e->getMessage()], 400);
         }
         respond(['ok' => true]);
+
+    case 'repliz_key_default':
+        // Akun Repliz default: yang ditampilkan di Jadwalkan post, Kalender upload, Arsip & room akun ('' = semua)
+        try {
+            repliz_set_default((string) (input()['id'] ?? ''));
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 400);
+        }
+        respond(['ok' => true, 'default' => repliz_default_kid()]);
 
     case 'repliz_key_label':
         $in = input();
@@ -4075,6 +4137,11 @@ switch ($action) {
         try {
             $accs = repliz_accounts($fresh);
             $rows = repliz_schedule_done($fresh);
+            // Hanya jadwal dari akun Repliz default (kalau dipilih di Pengaturan)
+            if (count(repliz_view_keys()) < count(repliz_keys())) {
+                $vis = array_flip(array_column($accs, 'id'));
+                $rows = array_values(array_filter($rows, fn($r) => isset($vis[$r[1] ?? ''])));
+            }
         } catch (Throwable $e) {
             respond(['error' => $e->getMessage()], 502);
         }

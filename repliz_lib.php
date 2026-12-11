@@ -42,6 +42,42 @@ function repliz_keys(): array
     return $out;
 }
 
+/**
+ * Akun Repliz default (dipilih di Pengaturan): yang ditampilkan di Jadwalkan post, Kalender upload, Arsip & room akun.
+ * '' = semua akun Repliz. Belum dipilih = akun pertama. Kirim jadwal, cek status & bersih-bersih tetap jalan untuk semua akun.
+ */
+function repliz_default_kid(): string
+{
+    $keys = repliz_keys();
+    if (count($keys) < 2) {
+        return '';
+    }
+    $m = json_decode((string) @file_get_contents(REPLIZ_KEYS_FILE), true) ?: [];
+    if (array_key_exists('default', $m)) {
+        $d = (string) $m['default'];
+        if ($d === '' || isset($keys[$d])) {
+            return $d;
+        }
+    }
+    return (string) array_key_first($keys);
+}
+
+function repliz_set_default(string $kid): void
+{
+    if ($kid !== '' && !isset(repliz_keys()[$kid])) {
+        throw new InvalidArgumentException('Akun Repliz tidak ditemukan.');
+    }
+    repliz_keys_meta(function ($m) use ($kid) { $m['default'] = $kid; return $m; });
+}
+
+/** Akun Repliz yang ditampilkan (akun default saja, atau semua). */
+function repliz_view_keys(): array
+{
+    $keys = repliz_keys();
+    $d = repliz_default_kid();
+    return $d !== '' && isset($keys[$d]) ? [$d => $keys[$d]] : $keys;
+}
+
 /** Ganti akun Repliz yang dipakai fungsi-fungsi berikutnya. Hasil: akun sebelumnya (untuk dikembalikan). */
 function repliz_use(?string $kid): ?string
 {
@@ -51,10 +87,10 @@ function repliz_use(?string $kid): ?string
 }
 
 /** Jalankan $fn($kid, $key) untuk tiap akun Repliz (akun aktif dikembalikan sesudahnya). Hasil: [kid => hasil]. */
-function repliz_each(callable $fn): array
+function repliz_each(callable $fn, bool $viewOnly = false): array
 {
     $out = [];
-    foreach (repliz_keys() as $kid => $k) {
+    foreach ($viewOnly ? repliz_view_keys() : repliz_keys() as $kid => $k) {
         $prev = repliz_use($kid);
         try {
             $out[$kid] = $fn($kid, $k);
@@ -223,7 +259,7 @@ function repliz_kid_active(string $kid): int
 /** Akun Repliz (kid) pemilik akun media sosial $accId (dari cache daftar akun). */
 function repliz_account_kid(string $accId): ?string
 {
-    foreach (repliz_accounts() as $a) {
+    foreach (repliz_accounts(false, true) as $a) {
         if ($a['id'] === $accId) {
             return $a['kid'];
         }
@@ -313,7 +349,7 @@ function repliz_post_stats(array $items): array
     }
     $kidOf = [];
     try {
-        foreach (repliz_accounts() as $a) {
+        foreach (repliz_accounts(false, true) as $a) {
             $kidOf[$a['id']] = $a['kid'];
         }
     } catch (Throwable) {
@@ -423,12 +459,12 @@ function repliz_write_json(string $path, array $data): void
 /* ---------------- Akun & pengaturan ---------------- */
 
 /**
- * Akun media sosial yang terhubung di semua akun Repliz (hanya platform video BisaClip), tiap akun diberi 'kid' & 'klabel'
+ * Akun media sosial yang terhubung di akun Repliz default ($all = semua akun Repliz; hanya platform video BisaClip), tiap akun diberi 'kid' & 'klabel'
  * (akun Repliz pemiliknya). Satu akun Repliz yang gagal dihubungi tidak menghilangkan akun dari akun Repliz lain.
  */
-function repliz_accounts(bool $fresh = false): array
+function repliz_accounts(bool $fresh = false, bool $all = false): array
 {
-    $all = [];
+    $out = [];
     $err = null;
     foreach (repliz_each(function ($kid, $k) use ($fresh, &$err) {
         try {
@@ -437,13 +473,13 @@ function repliz_accounts(bool $fresh = false): array
             $err ??= $e;
             return [];
         }
-    }) as $list) {
-        array_push($all, ...$list);
+    }, !$all) as $list) {
+        array_push($out, ...$list);
     }
-    if (!$all && $err) {
+    if (!$out && $err) {
         throw $err;
     }
-    return $all;
+    return $out;
 }
 
 /** Akun media sosial di akun Repliz yang sedang dipakai, di-cache 2 menit. $fresh = ambil ulang. */
@@ -1082,8 +1118,13 @@ function repliz_calendar_posts(string $from, string $to, callable $readProject):
     $ours = [];
     $projects = [];
     $jobs = [];
+    $view = repliz_view_keys();
+    $onlyDefault = count($view) < count(repliz_keys());
     foreach (repliz_tickets() as $t) {
         $ours[(string) ($t['schedule_id'] ?? '')] = true;
+        if (!isset($view[repliz_ticket_kid($t)])) {
+            continue;   // jadwal lewat akun Repliz lain (bukan default)
+        }
         $d = $day((int) $t['at']);
         if ($d->format('Y-m-d') < $from || $d->format('Y-m-d') > $to) {
             continue;
@@ -1115,8 +1156,8 @@ function repliz_calendar_posts(string $from, string $to, callable $readProject):
             continue;
         }
         $seen[$sid] = true;
-        if (!$sid || isset($ours[$sid])) {
-            continue;
+        if (!$sid || isset($ours[$sid]) || ($onlyDefault && !isset($accs[$acc]))) {
+            continue;   // !isset($accs): akun milik akun Repliz lain (bukan default)
         }
         $d = $day((int) $ts);
         if ($d->format('Y-m-d') < $from || $d->format('Y-m-d') > $to) {

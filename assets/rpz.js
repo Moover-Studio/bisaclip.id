@@ -76,6 +76,8 @@ async function openRpz(it, ctx) {
 
   m.innerHTML = `<form class="np-card rz-card${all ? ' rz-wide' : ''}" role="dialog" aria-modal="true" autocomplete="off">
     <div class="rz-head"><div><h3>${all ? 'Jadwalkan post' : esc(cap.title || 'Jadwalkan posting')}</h3>
+      ${(info.rkeys || []).length > 1 ? `<label class="rz-kswitch" title="Akun Repliz yang dimuat (default). Bisa juga diatur di Pengaturan → API key.">Repliz
+        <select data-rkey>${[...info.rkeys.map(k => [k.id, k.label]), ['', 'Semua akun Repliz']].map(([v, l]) => `<option value="${esc(v)}"${v === info.rdefault ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></label>` : ''}
 </div>
       <button type="button" class="np-x" data-close aria-label="Tutup">${ic('x')}</button></div>
     <div class="rz-cols">
@@ -350,7 +352,13 @@ async function openRpz(it, ctx) {
     const s = e.target.closest('.rz-slot[data-at]');
     if (s && !s.disabled) { st.at = +s.dataset.at; st.custom = false; resetOv(); return repaint(); }
   });
-  m.addEventListener('change', e => {
+  m.addEventListener('change', async e => {
+    if (e.target.matches('[data-rkey]')) {
+      // Ganti akun Repliz default → muat ulang dialog dengan akun & jadwal dari Repliz itu
+      e.target.disabled = true;
+      try { await api('repliz_key_default', { id: e.target.value }); } catch (err) { toast(err.message); e.target.disabled = false; return; }
+      return openRpz(it, ctx);
+    }
     const t = e.target;
     if (t.matches('[data-time]') && t.value) {
       const at = Math.floor(new Date(`${st.date}T${t.value}:00`).getTime() / 1000);

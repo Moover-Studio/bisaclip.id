@@ -419,6 +419,7 @@ ensure_dirs();
         <div class="grp safe-g"><h3><?= icon('lock') ?> Hak cipta</h3>
           <label class="switch-row"><input type="checkbox" id="o-safe"> <span><b>Aman hak cipta</b><small>Footage hanya dari sumber yang boleh dipakai ulang: YouTube Creative Commons, Magnific, foto Wikimedia, dan bahan sendiri. Kredit sumber ditulis otomatis di caption.</small></span></label>
           <div class="safe-note" id="safe-note"></div>
+          <label class="switch-row" style="margin-top:12px"><input type="checkbox" id="o-outro"> <span><b>Outro sumber</b><small>Penutup ala credit film di akhir video: daftar situs riset fakta, channel / foto / stock footage, dan bahan sendiri yang dipakai.</small></span></label>
         </div>
         <div class="grp"><h3><?= icon('volume') ?> Suara & audio</h3>
           <div class="opt"><label>Bahasa</label><div class="pills" id="o-lang"><button type="button" class="pill" data-v="id">Indonesia</button><button type="button" class="pill" data-v="en">English</button></div></div>
@@ -455,7 +456,7 @@ ensure_dirs();
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
 <script>
 const S = { step: 1, maxStep: 1, topic: '', titles: [], pick: -1, sel: null, items: [], meta: null, skew: 0, timer: null,
-  set: { dur: 150, ratio: '1:1', lang: 'id', fit: 'crop', voice: 'auto', music: '', sfx: true, note: '', review: true, style: 'berita', safe: true },
+  set: { dur: 150, ratio: '1:1', lang: 'id', fit: 'crop', voice: 'auto', music: '', sfx: true, note: '', review: true, style: 'berita', safe: true, outro: true },
   draft: '', assets: [], up: [], dec: {}, rvOpen: -1, rvJob: '' };
 const hex16 = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
 S.draft = hex16();   // bahan yang diunggah sebelum video dibuat (dipindah ke video saat "Buat video")
@@ -571,6 +572,7 @@ function paintSet() {
   // Mode aman: musik library (unduhan YouTube) tidak dipakai
   const safe = S.set.safe !== false;
   $('o-safe').checked = safe;
+  $('o-outro').checked = S.set.outro !== false;
   $('o-music').disabled = safe;
   if (safe) $('o-music').value = '';
   $('safe-note').innerHTML = !safe ? '<p>Footage bisa dari video YouTube mana saja (liputan TV, olahraga, dll.). Video rawan kena klaim hak cipta saat diunggah.</p>'
@@ -583,7 +585,7 @@ function paintSum() {
   $('sum').innerHTML = `<h4>Ringkasan</h4><dl>
     <dt>Topik</dt><dd>${esc(S.topic)}</dd><dt>Judul</dt><dd><b>${esc(chosenTitle())}</b></dd>
     <dt>Style</dt><dd>${esc(STYLES[S.set.style] || '')}</dd><dt>Durasi</dt><dd>${DUR[S.set.dur]}</dd><dt>Bentuk</dt><dd>${S.set.ratio === '1:1' ? '1:1 persegi' : '9:16 penuh'}</dd>
-    <dt>Suara</dt><dd>${esc(voice)} · ${S.set.lang === 'en' ? 'English' : 'Indonesia'}</dd><dt>Musik</dt><dd>${esc(S.set.safe !== false ? 'Tanpa musik' : music)}</dd><dt>Hak cipta</dt><dd>${S.set.safe !== false ? 'Aman (sumber berlisensi)' : 'Bebas (rawan klaim)'}</dd>
+    <dt>Suara</dt><dd>${esc(voice)} · ${S.set.lang === 'en' ? 'English' : 'Indonesia'}</dd><dt>Musik</dt><dd>${esc(S.set.safe !== false ? 'Tanpa musik' : music)}</dd><dt>Hak cipta</dt><dd>${S.set.safe !== false ? 'Aman (sumber berlisensi)' : 'Bebas (rawan klaim)'}</dd><dt>Outro</dt><dd>${S.set.outro !== false ? 'Credit sumber di akhir video' : 'Tanpa outro'}</dd>
     ${S.assets.length ? `<dt>Bahan</dt><dd>${S.assets.length} file sendiri</dd>` : ''}</dl>
     <div class="est">Perkiraan <b>± ${estMin(S.set.dur)} menit</b>${S.set.review ? ' + cek footage' : ''}. Halaman boleh ditutup.</div>`;
 }
@@ -592,6 +594,7 @@ $('o-voice').onchange = e => { S.set.voice = e.target.value; saveSet(); paintSet
 $('o-music').onchange = e => { S.set.music = e.target.value; saveSet(); paintSet(); };
 $('o-sfx').onchange = e => { S.set.sfx = e.target.checked; saveSet(); };
 $('o-review').onchange = e => { S.set.review = e.target.checked; saveSet(); };
+$('o-outro').onchange = e => { S.set.outro = e.target.checked; saveSet(); paintSet(); };
 $('o-safe').onchange = e => { S.set.safe = e.target.checked; if (S.set.safe) S.set.music = ''; saveSet(); paintSet(); };
 
 /* ---------- Bahan sendiri (poster / foto / video) ---------- */

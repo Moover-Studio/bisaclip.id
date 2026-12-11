@@ -7,6 +7,7 @@
 require_once __DIR__ . '/campaign_lib.php';
 require_once __DIR__ . '/article_lib.php';
 require_once __DIR__ . '/narasi_styles.php';
+require_once __DIR__ . '/narasi_outro.php';    // outro credit: daftar sumber ala akhir film
 require_once __DIR__ . '/narasi_photos.php';   // foto HD (artikel sumber riset + Wikimedia Commons) untuk style bertanda 'photos'   // style video (resep tampilan: ritme shot, transisi, zoom, label…)
 require_once __DIR__ . '/magnific_lib.php';   // stock footage tambahan (opsional, kalau API key diisi)   // art_tts(), art_scene_times(), ART_VOICES
 
@@ -20,7 +21,7 @@ const NAR_MIN_SCORE = 5;                // skor kecocokan minimal (1–10) supay
 function nar_defaults(): array
 {
     return ['dur' => 150, 'ratio' => '1:1', 'lang' => 'id', 'voice' => 'auto', 'fit' => 'crop', 'music' => '', 'music_vol' => 15, 'sfx' => true, 'note' => '',
-        'review' => true, 'style' => NAR_STYLE_DEFAULT, 'safe' => true];
+        'review' => true, 'style' => NAR_STYLE_DEFAULT, 'safe' => true, 'outro' => true];
 }
 
 function nar_settings_clean($in, array $cur = []): array
@@ -44,6 +45,7 @@ function nar_settings_clean($in, array $cur = []): array
         // Aman hak cipta: footage hanya dari sumber yang boleh dipakai ulang (YouTube Creative Commons, Magnific, Wikimedia Commons,
         // bahan sendiri). Musik library (unduhan YouTube) tidak dipakai.
         'safe' => !empty($v('safe')),
+        'outro' => !empty($v('outro')),   // outro credit ala akhir film: sumber riset & footage
     ];
 }
 
@@ -2256,6 +2258,19 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
         throw new RuntimeException('Gagal menggabungkan video: ' . error_from($tail));
     }
     @chmod($src, 0666);
+    if ($set['outro']) {
+        // Outro credit: situs riset fakta + channel / foto / stock footage + bahan sendiri, bergulir ala akhir film
+        $stage('Membuat outro sumber…', 97);
+        try {
+            nar_append_outro($src, nar_outro_lines(mb_substr(trim((string) $sc['title']) ?: $c['title'], 0, 100), $research, $sources, $set['lang']),
+                $tmpDir, $cancelFlag);
+        } catch (Cancelled $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            // Outro gagal tidak menggagalkan video
+        }
+        @chmod($src, 0666);
+    }
     $info = cprobe($src);
     $dur = (float) $info['duration'];
 

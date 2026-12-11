@@ -191,6 +191,9 @@ const rendering = c => !['done', 'error', 'gone', 'cancelled'].includes(c.status
 const frame = c => c.status === 'done' ? `api.php?action=clip_thumb&id=${encodeURIComponent(c.project)}&iid=${encodeURIComponent(c.iid)}&v=${encodeURIComponent(c.job)}`
   : `api.php?action=frame&id=${c.aid}&t=${Math.round((c.start + c.end) / 2 * 10) / 10}`;
 const keyOf = c => c.project + '|' + c.iid;
+// Clip yang file-nya sudah terhapus (room clip / render dihapus) & tidak sedang menunggu tayang → boleh dibersihkan dari daftar
+const isGone = c => c.status === 'gone' || (c.status === 'done' && !c.file);
+const cleanable = c => isGone(c) && schedOf(c) !== 'sch';
 function badge(c) {
   if (c.status === 'queued') return '<span class="badge">Antri render</span>';
   if (rendering(c)) return `<span class="badge">Merender ${Math.round(c.progress)}%</span>`;
@@ -216,7 +219,8 @@ function paintRoom() {
       <div class="stats">${[['all', C.length, 'Clip'], ['sch', cnt('sch'), 'Terjadwal'], ['posted', cnt('posted'), 'Tayang'], ['none', uns, 'Belum dijadwalkan']]
         .map(([k, n, l]) => `<button type="button" data-f="${k}"><b class="${k === 'none' && n ? 'warn' : ''}">${nf.format(n)}</b><small>${l}</small></button>`).join('')}</div>
       <div class="pf-acts"><button type="button" class="btn primary" id="sch-all" ${uns ? '' : 'disabled title="Semua clip sudah dijadwalkan"'}>${ic('calendar')} Jadwalkan post${uns ? ` (${uns})` : ''}</button>
-        <button type="button" class="btn ghost" id="cal-open" title="Jadwal posting per tanggal">${ic('calendar')} Kalender</button></div></div>
+        <button type="button" class="btn ghost" id="cal-open" title="Jadwal posting per tanggal">${ic('calendar')} Kalender</button>
+        ${C.some(cleanable) ? `<button type="button" class="btn ghost" id="room-clean" title="Hapus dari daftar clip yang file-nya sudah terhapus">${ic('trash')} Bersihkan (${C.filter(cleanable).length})</button>` : ''}</div></div>
     <div class="tabs" id="flt">${[['all', 'Semua'], ['none', 'Belum dijadwalkan'], ['sch', 'Terjadwal'], ['posted', 'Tayang'], ['render', 'Proses render']]
       .map(([k, n]) => `<button type="button" data-f="${k}" class="${flt === k ? 'on' : ''}">${n}<i>${cnt(k)}</i></button>`).join('')}</div>
     ${!C.length ? `<div class="empty-box"><b>Belum ada clip</b><br>Di editor, klik ikon akun di kartu clip (galeri kiri), pilih akun ini, lalu render.</div>`
@@ -251,14 +255,35 @@ function openDetail(c) {
         return `<span class="plat ${k}">${pfIcon(x.type)}${PF[x.type] || x.type} · ${!p ? 'belum' : pSt(p) === 'posted' ? 'tayang' : p.schedule_at ? when(p.schedule_at) : 'terjadwal'}</span>`; }).join('')}</div>
       <div class="acts">${c.file && st === 'none' ? `<button type="button" class="btn primary sm" data-one>${ic('calendar')} Jadwalkan clip ini</button>` : ''}
         <a class="btn ghost sm" href="studio.php?id=${encodeURIComponent(c.project)}">Buka room clip</a>
-        ${c.file ? `<a class="btn ghost sm" href="downloads/${encodeURIComponent(c.file)}?v=${esc(c.job)}" download>${ic('download')} Download</a>` : ''}</div></div></div>`;
+        ${c.file ? `<a class="btn ghost sm" href="downloads/${encodeURIComponent(c.file)}?v=${esc(c.job)}" download>${ic('download')} Download</a>` : ''}
+        <button type="button" class="btn ghost sm danger" data-rm title="Hapus clip ini dari daftar akun (file & jadwal tidak tersentuh)">${ic('trash')} Hapus dari daftar</button></div></div></div>`;
   document.body.appendChild(m);
   requestAnimationFrame(() => m.classList.add('show'));
   const close = () => { m.querySelector('video')?.pause(); m.classList.remove('show'); setTimeout(() => { m.remove(); paintRoom(); }, 200); };
   m.addEventListener('click', e => {
     if (e.target === m || e.target.closest('[data-x]')) return close();
     if (e.target.closest('[data-one]')) { m.querySelector('video')?.pause(); m.remove(); schedule([c]); }
+    if (e.target.closest('[data-rm]')) {
+      m.querySelector('video')?.pause();
+      cleanRoom([c], `Hapus "${c.title}" dari daftar akun ini?`).then(ok => { if (ok) { m.remove(); paintRoom(); } });
+    }
   });
+}
+
+/* Bersihkan daftar: hanya catatan tautan clip ke akun ini yang dihapus. File clip, room clip & jadwal di Repliz tidak tersentuh. */
+async function cleanRoom(list, title) {
+  const sch = list.filter(c => schedOf(c) === 'sch').length;
+  if (!await bcConfirm({ title, ok: 'Hapus dari daftar',
+    text: (list.length > 1 ? `${list.length} clip yang file-nya sudah terhapus akan hilang dari daftar akun ini.` : 'Clip ini hilang dari daftar akun ini.')
+      + ' File clip, room clip & jadwal di Repliz tidak ikut terhapus.' + (sch ? ' Clip ini masih terjadwal di Repliz dan tetap akan tayang.' : '') })) return false;
+  try {
+    const d = await api('account_room_clean', { g: ACC, keys: list.map(keyOf) });
+    const gone = new Set(list.map(keyOf));
+    R.clips = R.clips.filter(c => !gone.has(keyOf(c)));
+    toast(`${d.removed ? list.length : 0} clip dihapus dari daftar`);
+    paintRoom();
+    return true;
+  } catch (e) { toast(e.message); return false; }
 }
 
 /* Jadwalkan post dari room akun: clip belum dijadwalkan (bisa dari banyak room clip) → dialog Jadwalkan yang sama dengan Studio,
@@ -355,6 +380,7 @@ function openCal() {
 document.addEventListener('click', e => {
   const f = e.target.closest('[data-f]');
   if (e.target.closest('#cal-open')) return openCal();
+  if (e.target.closest('#room-clean')) { const l = R.clips.filter(cleanable); return l.length && cleanRoom(l, `Bersihkan ${l.length} clip yang file-nya sudah terhapus?`); }
   if (f) { flt = f.dataset.f; paintRoom(); document.getElementById('flt')?.scrollIntoView({ block: 'nearest' }); return; }
   if (e.target.closest('#sch-all')) return schedule(R.clips.filter(c => c.file && schedOf(c) === 'none'));
   const t = e.target.closest('.tile');

@@ -136,6 +136,15 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys', 'export', 'drive'], tru
   .rzk-row .m { font-size: 12.5px; color: var(--muted); flex: 1; min-width: 0; }
   .rzk-row .m b { color: var(--text); font-weight: 600; }
   .rzk-nm { flex: 0 1 200px !important; }
+  .rzk-row.def { border-color: rgba(91, 155, 255, .55); background: linear-gradient(0deg, rgba(91, 155, 255, .07), rgba(91, 155, 255, .07)), var(--surface); }
+  .rzk-def { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--border); background: none;
+    color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .rzk-def:hover { border-color: var(--border-strong); color: var(--text); }
+  .rzk-def .dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--muted); }
+  .rzk-def.on { border-color: rgba(91, 155, 255, .6); color: #cfe1ff; background: var(--accent-soft); cursor: default; }
+  .rzk-def.on .dot { border: 3.5px solid #5B9BFF; background: #fff; }
+  .rzk-all { display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+  .rzk-all[hidden] { display: none; }
   @media (max-width: 640px) { .act { grid-template-columns: 44px minmax(0, 1fr); } .act .btn.go { grid-column: 1 / -1; } .act details { grid-column: 1 / -1; } }
 </style>
 </head>
@@ -224,8 +233,9 @@ $tab = in_array($_GET['tab'] ?? '', ['compress', 'keys', 'export', 'drive'], tru
         <div class="kh"><b>Repliz</b><span class="pill" data-st>…</span></div>
         <div class="kd">Opsional, untuk menjadwalkan clip ke TikTok, Instagram, YouTube &amp; Facebook lewat <a href="https://repliz.com" target="_blank" rel="noopener">repliz.com</a> (paket Premium / Gold).
           Ambil di Repliz → Settings → Public API → buat Access Key &amp; Secret Key. Bisa lebih dari satu akun Repliz (mis. kantor &amp; pribadi):
-          akun media sosial dari semua akun Repliz muncul di dialog Jadwalkan post.</div>
+          pilih satu sebagai <b>default</b>: akun media sosial &amp; jadwal dari akun itu yang dimuat di Jadwalkan post dan Kalender upload.</div>
         <div class="rzk-list"></div>
+        <div class="rzk-all" hidden></div>
         <div class="kf rzk-add"><input class="input rzk-nm" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Nama (mis. Kantor / Pribadi)"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Access Key" data-part="access"><input class="input" type="password" autocomplete="off" spellcheck="false" placeholder="Secret Key" data-part="secret"><button class="btn primary" data-rz-add>Tambah</button></div>
       </div>
     </div>
@@ -368,7 +378,7 @@ if (TAB === 'compress') api('settings').then(d => { S = d; paint(); })
 /* ---------- API key ---------- */
 async function loadKeys() {
   const d = await api('keys');
-  paintRzKeys(d.repliz_keys || []);
+  paintRzKeys(d.repliz_keys || [], d.repliz_default ?? '');
   document.querySelectorAll('.key[data-key]').forEach(el => {
     const v = d[el.dataset.key], st = el.querySelector('[data-st]'), def = !v && el.dataset.key === 'gemini' && d.gemini_default;
     st.className = 'pill ' + (v || def ? 'ok' : 'no');
@@ -398,19 +408,34 @@ if (TAB === 'keys') $('ytc').addEventListener('click', async e => {
   b.textContent = label;
 });
 // Repliz: beberapa akun (kantor, pribadi, …), masing-masing Access Key & Secret Key sendiri
-function paintRzKeys(list) {
-  const el = $('rzk'), st = el.querySelector('[data-st]');
+function paintRzKeys(list, def = '') {
+  const el = $('rzk'), st = el.querySelector('[data-st]'), multi = list.length > 1;
   st.className = 'pill ' + (list.length ? 'ok' : 'no');
   st.textContent = list.length ? (list.length > 1 ? `${list.length} akun Repliz terpasang` : 'Terpasang ' + list[0].mask) : 'Belum diisi';
-  el.querySelector('.rzk-list').innerHTML = list.map(k => `<div class="rzk-row" data-kid="${esc(k.id)}">
+  el.querySelector('.rzk-list').innerHTML = list.map(k => `<div class="rzk-row${multi && def === k.id ? ' def' : ''}" data-kid="${esc(k.id)}">
       <input class="input" value="${esc(k.label)}" maxlength="40" spellcheck="false" title="Nama akun Repliz (klik untuk mengganti)">
       <span class="m">Key <b>${esc(k.mask)}</b>${k.active ? ` · ${k.active} jadwal berjalan` : ''}</span>
+      ${multi ? `<button class="rzk-def${def === k.id ? ' on' : ''}" type="button" data-rz-def="${esc(k.id)}" title="Akun media sosial & jadwal dari akun Repliz ini yang ditampilkan"><span class="dot"></span>${def === k.id ? 'Default' : 'Jadikan default'}</button>` : ''}
       <button class="btn" type="button" data-rz-del>Hapus</button></div>`).join('');
+  const all = el.querySelector('.rzk-all');
+  all.hidden = !multi;
+  all.innerHTML = `<button class="rzk-def${def === '' ? ' on' : ''}" type="button" data-rz-def=""><span class="dot"></span>Tampilkan semua akun Repliz</button>
+    <span>${def === '' ? 'Akun & jadwal dari semua akun Repliz ditampilkan bersamaan.' : 'Jadwalkan post, Kalender upload, Arsip & room akun hanya memuat akun Repliz default.'}</span>`;
   el.querySelector('.rzk-nm').placeholder = list.length ? 'Nama akun baru (mis. Pribadi)' : 'Nama (mis. Kantor)';
 }
 if (TAB === 'keys') {
   const rz = $('rzk');
   rz.addEventListener('click', async e => {
+    const dfb = e.target.closest('[data-rz-def]');
+    if (dfb) {
+      if (dfb.classList.contains('on')) return;
+      try {
+        await api('repliz_key_default', { id: dfb.dataset.rzDef });
+        toast(dfb.dataset.rzDef ? `"${dfb.closest('.rzk-row').querySelector('input').value}" jadi Repliz default` : 'Semua akun Repliz ditampilkan');
+        await loadKeys();
+      } catch (err) { toast(err.message); }
+      return;
+    }
     const b = e.target.closest('[data-rz-add],[data-rz-del]');
     if (!b || b.disabled) return;
     const label0 = b.textContent;
