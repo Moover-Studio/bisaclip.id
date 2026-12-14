@@ -42,7 +42,8 @@ async function openRpz(it, ctx) {
   // Akun tujuan bawaan: dari room akun (ctx.prefer) → akun yang ditautkan ke clip ini → akun terakhir dipakai → semua
   // Clip tertaut ke room akun: akun-akun room itu (nama sama, dinormalkan seperti repliz_room_key())
   const roomKey = a => (a.name || a.username || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-  const inRoom = it?.link_room ? info.accounts.filter(a => roomKey(a) === it.link_room.key).map(a => a.id) : [];
+  const linked = (it?.link_rooms?.length ? it.link_rooms : it?.link_room ? [it.link_room] : []).map(r => r.key);
+  const inRoom = linked.length ? info.accounts.filter(a => linked.includes(roomKey(a))).map(a => a.id) : [];
   const prefer = ctx.prefer ? ctx.prefer.split(',').filter(Boolean) : inRoom.length ? inRoom : null;
   for (const id of prefer || (info.settings.targets.length ? info.settings.targets : info.accounts.map(a => a.id))) {
     const a = accById(id);

@@ -1215,9 +1215,12 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .lk-opt span small { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .lk-pf { display: flex !important; gap: 4px; margin-top: 2px; }
   .lk-pf .pfi { width: 12px; height: 12px; color: var(--muted); }
-  .lk-opt i { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--border-strong); }
+  .lk-opt i { width: 16px; height: 16px; border-radius: 5px; border: 1.5px solid var(--border-strong); display: grid; place-items: center; }
   .lk-opt:has(input:checked) { background: var(--accent-soft); }
-  .lk-opt:has(input:checked) i { border: 5px solid var(--accent); background: #fff; }
+  .lk-opt:has(input:checked) i { border-color: var(--accent); background: var(--accent); }
+  .lk-opt:has(input:checked) i::after { content: ""; width: 4px; height: 8px; margin-top: -2px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .lk-n { padding: 6px 12px 0; font-size: 11px; color: var(--muted); }
+  .rc .lk .la.more { background: var(--surface-3); color: #fff; font-size: 8.5px; font-weight: 800; }
   .lk-f { flex: none; display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); }
   .lk-empty { padding: 18px 8px; text-align: center; font-size: 12.5px; color: var(--muted); }
   .rc .cap { left: 8px; right: 8px; bottom: 8px; display: flex; flex-direction: column; gap: 4px; }
@@ -1831,7 +1834,8 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
 <div class="lk-pop" id="lk-pop" hidden role="dialog" aria-label="Tautkan ke akun">
   <div class="lk-h"><b>Tautkan ke akun</b><button type="button" class="lk-x" data-lk-x aria-label="Tutup"><?= icon('x') ?></button></div>
   <div class="lk-body" id="lk-body"></div>
-  <div class="lk-f"><button type="button" class="btn sm ghost" data-lk-clear>Lepas tautan</button><button type="button" class="btn sm primary" data-lk-save>Simpan</button></div>
+  <div class="lk-n" id="lk-n">Bisa pilih lebih dari satu</div>
+  <div class="lk-f"><button type="button" class="btn sm ghost" data-lk-clear>Lepas semua</button><button type="button" class="btn sm primary" data-lk-save>Simpan</button></div>
 </div>
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
 <?= brandkit_script() ?>
@@ -8861,9 +8865,10 @@ function clipStatus(it) {
 /* ---------- Tautkan clip ke akun (room akun Repliz, gabungan semua platformnya): render clip ini masuk ke room itu (akun.php) ---------- */
 let lkRooms = null, lkIid = null;
 const lkAv = a => `<span class="la">${esc((a.name || '?').replace(/[^\p{L}\p{N} ]/gu, '').trim().slice(0, 1).toUpperCase() || '?')}${a.picture ? `<img src="${esc(a.picture)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}</span>`;
+const linkRooms = it => it.link_rooms?.length ? it.link_rooms : it.link_room ? [it.link_room] : [];
 function linkChip(it) {
-  const r = it.link_room;
-  return `<span class="lk" data-link="${it.iid}" role="button" title="${r ? 'Tertaut ke ' + esc(r.name) + ' · klik untuk ubah' : 'Tautkan ke akun'}">${r ? lkAv(r) : ic('user')}</span>`;
+  const rs = linkRooms(it), more = rs.length > 3 ? `<span class="la more">+${rs.length - 3}</span>` : '';
+  return `<span class="lk" data-link="${it.iid}" role="button" title="${rs.length ? 'Tertaut ke ' + esc(rs.map(r => r.name).join(', ')) + ' · klik untuk ubah' : 'Tautkan ke akun'}">${rs.length ? rs.slice(0, 3).map(lkAv).join('') + more : ic('user')}</span>`;
 }
 async function openLinkPop(iid, anchor) {
   lkIid = iid;
@@ -8884,28 +8889,34 @@ async function openLinkPop(iid, anchor) {
 }
 function paintLinkRooms(it) {
   if ($('lk-pop').hidden || lkIid !== it.iid) return;
-  const cur = $('lk-body').querySelector('input:checked')?.value ?? it.link_room?.key;
+  // Pilihan yang sedang dicentang dipertahankan saat daftar disegarkan dari Repliz
+  const shown = $('lk-body').querySelector('.lk-opt');
+  const cur = shown ? [...$('lk-body').querySelectorAll('input:checked')].map(x => x.value) : linkRooms(it).map(r => r.key);
   $('lk-body').innerHTML = lkRooms.map(g => `<label class="lk-opt">${lkAv(g)}<span><b>${esc(g.name)}</b><small class="lk-pf">${g.types.map(pfIcon).join('')}</small></span>
-      <input type="radio" name="lk-room" value="${esc(g.key)}" ${cur === g.key ? 'checked' : ''}><i></i></label>`).join('') || '<div class="lk-empty">Belum ada akun di Repliz.</div>';
+      <input type="checkbox" name="lk-room" value="${esc(g.key)}" ${cur.includes(g.key) ? 'checked' : ''}><i></i></label>`).join('') || '<div class="lk-empty">Belum ada akun di Repliz.</div>';
+  paintLinkCount();
 }
-async function saveLink(room) {
+function paintLinkCount() {
+  const n = $('lk-body').querySelectorAll('input:checked').length;
+  $('lk-n').textContent = n ? `${n} akun dipilih` : 'Bisa pilih lebih dari satu';
+}
+async function saveLink(rooms) {
   try {
-    const d = await api('item_link', { id: PID, iid: lkIid, room });
+    const d = await api('item_link', { id: PID, iid: lkIid, rooms });
     const k = project.items.findIndex(x => x.iid === lkIid);
     if (k >= 0) project.items[k] = d.item;
     $('lk-pop').hidden = true;
     renderStrip();
-    toast(room ? `Tertaut ke ${d.item.link_room.name} · render berikutnya masuk ke room akun itu` : 'Tautan akun dilepas');
+    const rs = linkRooms(d.item);
+    toast(rs.length ? `Tertaut ke ${rs.map(r => r.name).join(', ')} · render berikutnya masuk ke room ${rs.length > 1 ? 'akun-akun' : 'akun'} itu` : 'Tautan akun dilepas');
   } catch (e) { toast(e.message); }
 }
 $('lk-pop').addEventListener('click', e => {
   if (e.target.closest('[data-lk-x]')) return ($('lk-pop').hidden = true);
-  if (e.target.closest('[data-lk-clear]')) return saveLink('');
-  if (e.target.closest('[data-lk-save]')) return saveLink($('lk-body').querySelector('input:checked')?.value || '');
-  // Klik akun yang sudah terpilih = batal pilih (radio biasa tidak bisa)
-  const o = e.target.closest('.lk-opt');
-  if (o && e.target.tagName !== 'INPUT') { const r = o.querySelector('input'); if (r.checked) { e.preventDefault(); r.checked = false; } }
+  if (e.target.closest('[data-lk-clear]')) return saveLink([]);
+  if (e.target.closest('[data-lk-save]')) return saveLink([...$('lk-body').querySelectorAll('input:checked')].map(x => x.value));
 });
+$('lk-pop').addEventListener('change', e => { if (e.target.name === 'lk-room') paintLinkCount(); });
 document.addEventListener('pointerdown', e => { if (!$('lk-pop').hidden && !e.target.closest('#lk-pop, [data-link]')) $('lk-pop').hidden = true; });
 
 function renderStrip() {

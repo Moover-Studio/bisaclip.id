@@ -256,6 +256,7 @@ function create_project_job(array $project, array $item, array $opts = []): stri
         'title' => $item['title'],
         'thumbnail' => $project['video']['thumbnail'],
         'room_link' => (array) ($item['link_room'] ?? []),   // room akun tertaut (akun.php)
+        'room_links' => item_link_rooms($item),
     ]);
     account_link_log($project, $item, $jid);
     return $jid;
@@ -266,12 +267,28 @@ function create_project_job(array $project, array $item, array $opts = []): stri
 // walau clip kemudian ditautkan ulang ke akun lain atau job render lamanya dibuang. Room menampilkan render terbaru tiap clip.
 const ACCOUNT_LINKS = STORAGE_DIR . '/account_links.jsonl';
 
+/** Room akun yang ditautkan ke clip (bisa lebih dari satu). Data lama hanya punya link_room (satu room). */
+function item_link_rooms(array $item): array
+{
+    $rooms = isset($item['link_rooms']) && is_array($item['link_rooms']) ? $item['link_rooms'] : (!empty($item['link_room']['key']) ? [$item['link_room']] : []);
+    $out = [];
+    foreach ($rooms as $r) {
+        if (is_array($r) && ($r['key'] ?? '') !== '' && !isset($out[$r['key']])) {
+            $out[$r['key']] = $r;
+        }
+    }
+    return array_values($out);
+}
+
 function account_link_log(array $project, array $item, string $jobId): void
 {
-    $g = (string) ($item['link_room']['key'] ?? '');
-    if ($g === '') {
-        return;
+    foreach (item_link_rooms($item) as $room) {
+        account_link_log_one($project, $item, $jobId, (string) $room['key']);
     }
+}
+
+function account_link_log_one(array $project, array $item, string $jobId, string $g): void
+{
     $line = ['t' => time(), 'g' => $g, 'job' => $jobId, 'project' => (string) $project['id'], 'iid' => (string) $item['iid'],
         'title' => (string) ($item['title'] ?? ''), 'room' => (string) ($project['video']['title'] ?? ''), 'aid' => (string) ($project['analysis_id'] ?? ''),
         'start' => (float) $item['start'], 'end' => (float) $item['end']];
@@ -1989,19 +2006,26 @@ switch ($action) {
         respond(['settings' => $s, 'sync' => drive_sync_info(), 'report' => experiment_report()]);
 
     case 'item_link':
-        // Editor: tautkan clip ke room akun (nama akun Repliz, gabungan semua platformnya). room = kunci room, kosong = lepas tautan.
+        // Editor: tautkan clip ke satu atau beberapa room akun (nama akun Repliz, gabungan semua platformnya).
+        // rooms = daftar kunci room (kosong = lepas semua tautan); room = satu kunci (format lama).
         $in = input();
         [$project, $k] = project_item_or_fail($in);
-        $key = (string) ($in['room'] ?? '');
-        if ($key === '') {
-            unset($project['items'][$k]['link_room']);
-        } else {
-            $m = repliz_rooms(repliz_accounts())[$key] ?? null;
+        $keys = isset($in['rooms']) ? (array) $in['rooms'] : (($in['room'] ?? '') !== '' ? [(string) $in['room']] : []);
+        $keys = array_slice(array_values(array_unique(array_filter(array_map('strval', $keys), 'strlen'))), 0, 20);
+        $all = $keys ? repliz_rooms(repliz_accounts()) : [];
+        $rooms = [];
+        foreach ($keys as $key) {
+            $m = $all[$key] ?? null;
             if (!$m) {
                 respond(['error' => 'Akun tidak ditemukan di Repliz.'], 404);
             }
-            $project['items'][$k]['link_room'] = ['key' => $key, 'name' => $m[0]['name'] ?: $m[0]['username'],
+            $rooms[] = ['key' => $key, 'name' => $m[0]['name'] ?: $m[0]['username'],
                 'picture' => array_values(array_filter(array_column($m, 'picture')))[0] ?? ''];
+        }
+        unset($project['items'][$k]['link_room'], $project['items'][$k]['link_rooms']);
+        if ($rooms) {
+            $project['items'][$k]['link_room'] = $rooms[0];   // kompatibel dengan data/kode lama
+            $project['items'][$k]['link_rooms'] = $rooms;
         }
         unset($project['items'][$k]['link_accounts']);
         write_project($project);
