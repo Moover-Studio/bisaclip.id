@@ -73,7 +73,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
     text-shadow: 0 calc(5px * var(--k)) calc(2px * var(--k)) rgba(0, 0, 0, .55); word-wrap: break-word; }
   /* Kata aktif 110% seperti \fscx110 di ASS: ikut memakan lebar, jadi spasi antarkata tetap */
   .sub i { font-style: inherit; font-size: 1.1em; line-height: 0; }
-  .hookbox { position: absolute; left: calc(70px * var(--k)); right: calc(70px * var(--k)); text-align: center; line-height: 1.5; }
+  .hookbox { position: absolute; left: calc(70px * var(--k)); right: calc(70px * var(--k)); text-align: center; line-height: 1.5; font-size: calc(var(--hs, 68) * 1px * var(--k)); }
   .hookbox span { background: var(--hb, #fff); color: var(--hc, #111); font-size: calc(var(--hs, 68) * 1px * var(--k));
     padding: calc(var(--hs, 68) * .147px * var(--k)) calc(var(--hs, 68) * .382px * var(--k));
     -webkit-box-decoration-break: clone; box-decoration-break: clone; }
@@ -985,6 +985,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   /* Gambar media di preview */
   .mlayer { position: absolute; inset: 0; }
   .mimg { position: absolute; transform: translate(-50%, -50%); max-width: none; pointer-events: auto; cursor: grab; -webkit-user-drag: none; user-select: none; }
+  .mimg.vid { display: block; height: auto; object-fit: fill; background: transparent; }
   .selbox.media:not(.gfx) [data-st="edit"], .selbox.media:not(.gfx) .sep { display: none; }
   /* Edit teks grafik langsung di layar */
   .gfx-ed { position: absolute; z-index: 230; pointer-events: auto; box-sizing: border-box; resize: none; overflow: hidden; outline: none;
@@ -3949,6 +3950,30 @@ function removeMedia(i) {
   select({ type: 'clip' });
 }
 
+// Lapisan video di track Media (footage clip narasi): thumbnail JPG di sebelah file MP4-nya
+const medThumb = m => m.video ? 'previews/overlays/' + m.file.replace(/\.mp4$/, '.thumb.jpg') : (m._src || (m.file ? 'previews/overlays/' + m.file : ''));
+// Kotak tampil lapisan video di layar 1080×1920: [kiri, atas, lebar, tinggi] & bagian yang terlihat (dibatasi layar + kotak bingkai)
+function medVidRect(m) {
+  const W = m.w * 1080, H = W * (m.ar || 0.5625), L = m.x * 1080 - W / 2, T = m.y * 1920 - H / 2;
+  const b = m.box || [0, 0, 1, 1];
+  const v = [Math.max(L, b[0] * 1080, 0), Math.max(T, b[1] * 1920, 0), Math.min(L + W, b[2] * 1080, 1080), Math.min(T + H, b[3] * 1920, 1920)];
+  return { L, T, W, H, v };
+}
+
+// Ukuran footage terhadap bingkainya: 'cover' (menutupi bingkai), 'fit' (utuh di dalam bingkai), '' (bebas)
+function medVidBox(m) { const b = m.box || [0, 0, 1, 1]; return [b[0] * 1080, b[1] * 1920, (b[2] - b[0]) * 1080, (b[3] - b[1]) * 1920]; }
+function medVidFit(m) {
+  const [, , bw, bh] = medVidBox(m), ar = m.ar || 0.5625;
+  const cover = Math.max(bw, bh / ar) / 1080, fit = Math.min(bw, bh / ar) / 1080;
+  return Math.abs(m.w - cover) < 0.01 ? 'cover' : Math.abs(m.w - fit) < 0.01 ? 'fit' : '';
+}
+function medVidSetFit(m, mode) {
+  const [bx, by, bw, bh] = medVidBox(m), ar = m.ar || 0.5625;
+  m.w = Math.round((mode === 'cover' ? Math.max(bw, bh / ar) : Math.min(bw, bh / ar)) / 1080 * 1e4) / 1e4;
+  m.x = Math.round((bx + bw / 2) / 1080 * 1e4) / 1e4;
+  m.y = Math.round((by + bh / 2) / 1920 * 1e4) / 1e4;
+}
+
 // Gambar media yang aktif di waktu sekarang; elemen dipakai ulang per id supaya tidak berkedip
 function drawMedia(inClip) {
   const L = $('mlayer');
@@ -3956,15 +3981,30 @@ function drawMedia(inClip) {
   const keep = new Set();
   E.media.forEach((m, i) => {
     keep.add(m.id);
+    const isV = !!m.video;
     let el = L.querySelector(`[data-mid="${m.id}"]`);
+    if (el && (el.tagName === 'VIDEO') !== isV) { el.remove(); el = null; }
     if (!el) {
-      el = document.createElement('img');
-      el.className = 'mimg'; el.alt = ''; el.draggable = false; el.dataset.mid = m.id;
-      el.onload = () => draw();
+      el = document.createElement(isV ? 'video' : 'img');
+      el.className = 'mimg'; el.draggable = false; el.dataset.mid = m.id;
+      if (isV) { el.muted = true; el.playsInline = true; el.preload = 'auto'; el.onloadeddata = () => draw(); }
+      else { el.alt = ''; el.onload = () => draw(); }
       L.appendChild(el);
     }
-    const src = m._src || (m.file ? 'previews/overlays/' + m.file : '');
-    if (el.dataset.f !== src) { el.src = src; el.dataset.f = src; }
+    const tt = itemT(m) ?? t;
+    if (isV) {
+      // Video dimuat hanya saat posisi putar dekat (ringan untuk puluhan footage), lalu disinkronkan ke waktu clip
+      const near = tt >= m.s - 2 && tt <= m.e + 0.5, src = near ? 'previews/overlays/' + m.file : '';
+      if (el.dataset.f !== src) {
+        el.dataset.f = src;
+        if (src) el.src = src; else { el.removeAttribute('src'); el.load(); }
+      }
+      el.classList.add('vid');
+      el.style.aspectRatio = `1 / ${m.ar || 0.5625}`;
+    } else {
+      const src = m._src || (m.file ? 'previews/overlays/' + m.file : '');
+      if (el.dataset.f !== src) { el.src = src; el.dataset.f = src; }
+    }
     el.dataset.mi = i;
     el.classList.toggle('gfx', !!m.gfx);
     el.hidden = isHidden(medTrack(m)) || !itemOn(m, inClip);
@@ -3980,6 +4020,21 @@ function drawMedia(inClip) {
     el.style.transform = `translate(-50%, -50%) ${animCss(A)}`;
     el.style.opacity = A.a * (m.opacity ?? 100) / 100;
     el.style.zIndex = LZ['m:' + m.id] ?? 10;
+    if (isV) {
+      // Bagian di luar bingkai (mis. kotak 1:1) tidak tampil, sama dengan hasil render
+      const R = medVidRect(m);
+      el.style.clipPath = m.box ? `inset(${Math.max(0, (R.v[1] - R.T) / R.H * 100)}% ${Math.max(0, (R.L + R.W - R.v[2]) / R.W * 100)}% ${Math.max(0, (R.T + R.H - R.v[3]) / R.H * 100)}% ${Math.max(0, (R.v[0] - R.L) / R.W * 100)}%)` : '';
+      if (!el.hidden && el.readyState >= 1) {
+        const want = Math.max(0, (m.vin || 0) + (tt - m.s));
+        if (playing && !vid.paused) {
+          if (el.paused) el.play().catch(() => {});
+          if (Math.abs(el.currentTime - want) > 0.3) el.currentTime = want;
+        } else {
+          if (!el.paused) el.pause();
+          if (Math.abs(el.currentTime - want) > 0.03) el.currentTime = want;
+        }
+      } else if (!el.paused) el.pause();
+    }
     let bg = L.querySelector(`[data-mbg="${m.id}"]`);
     if (fill === 'blur') {
       if (!bg) { bg = document.createElement('img'); bg.className = 'mbg'; bg.alt = ''; bg.dataset.mbg = m.id; L.insertBefore(bg, el); }
@@ -4023,7 +4078,17 @@ function bindMediaDrag() {
       if (Math.abs(cx + w / 2 - SAFE.r) < SNAP) { cx = SAFE.r - w / 2; hit.r = 1; }
       if (Math.abs(cy - h / 2 - SAFE.t) < SNAP) { cy = SAFE.t + h / 2; hit.t = 1; }
       if (Math.abs(cy + h / 2 - SAFE.b) < SNAP) { cy = SAFE.b - h / 2; hit.b = 1; }
-      cx = Math.max(0, Math.min(1080, cx)); cy = Math.max(0, Math.min(1920, cy));
+      if (m.video) {
+        // Footage boleh lebih besar dari layar: tepi footage menempel ke tepi layar / bingkai, minimal sebagian tetap terlihat
+        const b = m.box || [0, 0, 1, 1], bx0 = b[0] * 1080, by0 = b[1] * 1920, bx1 = b[2] * 1080, by1 = b[3] * 1920;
+        cx = x0 + dx; cy = y0 + dy;
+        if (Math.abs(cx - (bx0 + bx1) / 2) < SNAP) { cx = (bx0 + bx1) / 2; hit.cx = 1; }
+        if (Math.abs(cy - (by0 + by1) / 2) < SNAP) { cy = (by0 + by1) / 2; hit.cy = 1; }
+        for (const [edge, lim, side] of [[cx - w / 2, bx0, 'l'], [cx + w / 2, bx1, 'r']]) if (Math.abs(edge - lim) < SNAP) { cx += lim - edge; hit[side] = 1; }
+        for (const [edge, lim, side] of [[cy - h / 2, by0, 't'], [cy + h / 2, by1, 'b']]) if (Math.abs(edge - lim) < SNAP) { cy += lim - edge; hit[side] = 1; }
+        cx = Math.max(bx0 - w / 2 + 40, Math.min(bx1 + w / 2 - 40, cx));
+        cy = Math.max(by0 - h / 2 + 40, Math.min(by1 + h / 2 - 40, cy));
+      } else { cx = Math.max(0, Math.min(1080, cx)); cy = Math.max(0, Math.min(1920, cy)); }
       $('guides').querySelectorAll('.gl').forEach(g => g.classList.toggle('show', !!hit[g.classList[2]]));
       m.x = Math.round(cx / 1080 * 1e4) / 1e4;
       m.y = Math.round(cy / 1920 * 1e4) / 1e4;
@@ -4069,10 +4134,10 @@ function layerInfo(k) {
     on: inClip && t - E.trim[0] < E.hook.duration, sel: sel.type === 'hook', pick: { type: 'hook' } };
   const i = (k[0] === 'm' ? E.media : E.texts).findIndex(x => x.id === k.slice(2));
   if (k[0] === 'm') {
-    const m = E.media[i], src = m._src || (m.file ? 'previews/overlays/' + m.file : '');
+    const m = E.media[i], src = medThumb(m);
     return { name: m.gfx ? (m.gfx.text || GFX[m.gfx.type]?.name || 'Grafik') : (m.name || 'Media'),
       th: `<span class="ly-th">${src ? `<img src="${esc(src)}" alt="" loading="lazy" draggable="false">` : ic('image')}</span>`,
-      tag: m.gfx ? 'Grafik' : 'Media', meta: m.ref ? 'Di footage' : span(m), on: itemOn(m, inClip), sel: sel.type === 'media' && sel.i === i, pick: { type: 'media', i } };
+      tag: m.gfx ? 'Grafik' : m.video ? 'Footage' : 'Media', meta: m.ref ? 'Di footage' : span(m), on: itemOn(m, inClip), sel: sel.type === 'media' && sel.i === i, pick: { type: 'media', i } };
   }
   const c = E.texts[i];
   return { name: c.text, th: `<span class="ly-th plain">${ic('type')}</span>`, tag: 'Teks', meta: c.ref ? 'Di footage' : span(c),
@@ -4623,7 +4688,7 @@ function drawTexts(inClip) {
     const pb = (itemT(c) ?? t) - c.s; // blur menajam saat teks muncul (sama dengan text_fx_body)
     el.style.filter = !editing && c.anim?.blur && pb >= 0 && pb < blurDone(c.anim.smooth) ? `blur(${lerp(SUB_BLUR, 0, tProg(pb, 0, SUB_BLUR_MS, c.anim.smooth)) * $('phone').clientWidth / 1080}px)` : '';
     el.style.zIndex = LZ['t:' + c.id] ?? 10;   // urutan tumpuk dari panel Layer
-    sp.style.fontSize = `calc(${c.size}px * var(--k))`;
+    sp.style.fontSize = el.style.fontSize = `calc(${c.size}px * var(--k))`; // tinggi baris ikut ukuran teks, bukan font UI
     sp.style.color = rgba(c.color, c.opacity);
     sp.style.background = boxed ? rgba(c.bg, c.bg_opacity) : 'none';
     sp.style.padding = boxed ? `calc(${c.size * 0.147}px * var(--k)) calc(${c.size * 0.382}px * var(--k))` : '0';
@@ -4784,7 +4849,7 @@ let inlineEd = null; // { kind: 'line' | 'hook', i, el }
 function resizeTarget() {
   if (sel.type === 'media' && E.media[sel.i] && !isLocked(medTrack(E.media[sel.i])) && !(E.media[sel.i].fill && !E.media[sel.i].gfx)) {
     const m = E.media[sel.i];
-    return { get: () => m.w, set: v => { m.w = Math.round(v * 1e4) / 1e4; }, min: 0.05, max: 1.5 };
+    return { get: () => m.w, set: v => { m.w = Math.round(v * 1e4) / 1e4; }, min: m.video ? 0.1 : 0.05, max: m.video ? 6 : 1.5 };
   }
   if (sel.type === 'text' && E.texts[sel.i] && !isLocked('text')) {
     const c = E.texts[sel.i];
@@ -4807,7 +4872,13 @@ function placeSelbox(activeIdx, hookShown) {
   box.classList.toggle('media', sel.type === 'media');
   box.classList.toggle('gfx', sel.type === 'media' && !!E.media[sel.i]?.gfx);
   if (!el) { box.hidden = true; return; }
-  const o = $('ovl').getBoundingClientRect(), r = el.getBoundingClientRect();
+  const o = $('ovl').getBoundingClientRect();
+  let r = el.getBoundingClientRect();
+  if (sel.type === 'media' && E.media[sel.i]?.video) {
+    // Footage yang lebih besar dari layar: kotak seleksi = bagian yang terlihat saja, supaya titik sudutnya bisa ditarik
+    const k = $('phone').clientWidth / 1080, P = $('phone').getBoundingClientRect(), v = medVidRect(E.media[sel.i]).v;
+    r = { left: P.left + v[0] * k, top: P.top + v[1] * k, width: Math.max(8, (v[2] - v[0]) * k), height: Math.max(8, (v[3] - v[1]) * k) };
+  }
   const pad = 6;
   box.hidden = false;
   box.style.left = (r.left - o.left - pad) + 'px';
@@ -6385,7 +6456,7 @@ function renderTimeline() {
   const medHtml = (m, i) => {
     const on = sel.type === 'media' && sel.i === i, out = !m.ref && (m.e <= t0 || m.s >= t1);
     return `<div class="sc-media${m.gfx ? ' sc-gfx' : ''}${on ? ' on' : ''}${out ? ' out' : ''}" data-mi="${i}" style="${spanX(m)}" title="${esc(m.name)} · ${fmtTs(m.s - b0)}–${fmtTs(m.e - b0)}">
-      <span class="mh l" data-drag="m0"></span><i class="mth" style="${m.file ? `background-image:url('previews/overlays/${m.file}')` : ''}"></i><span class="nm">${esc(m.name || 'Gambar')}</span><span class="mh r" data-drag="m1"></span></div>`;
+      <span class="mh l" data-drag="m0"></span><i class="mth" style="${m.file ? `background-image:url('${medThumb(m)}')` : ''}"></i><span class="nm">${m.video ? ic('film') : ''}${esc(m.name || 'Gambar')}</span><span class="mh r" data-drag="m1"></span></div>`;
   };
   const meds = (E.media.some(m => !m.gfx) ? E.media.map((m, i) => m.gfx ? '' : medHtml(m, i)).join('')
     : `<div class="sc-mempty"><span class="st">${ic('image')} Media: pilih gambar di panel Media untuk menambahkannya ke timeline</span></div>`)
@@ -6822,6 +6893,11 @@ function bindTimeline() {
         const s = round3(Math.max(b0, m.s - m.off, Math.min(m.e - 0.2, mag(time))));
         m.off = round3(Math.max(0, m.off + s - m.s)); m.s = s; seekItem(m.s);
       } else if (drag.kind === 'm1' && drag.tr === 'music') { m.e = round3(Math.min(b1, m.s + m.dur - m.off, Math.max(m.s + 0.2, mag(time)))); seekItem(m.e - 0.05); }
+      else if (drag.kind === 'm0' && m.video) {
+        // Ujung kiri footage: isi footage tetap di tempatnya (titik mulai file ikut bergeser), tidak bisa melewati awal file
+        const s = round3(Math.max(b0, m.s - (m.vin || 0), Math.min(m.e - 0.2, mag(time))));
+        m.vin = round3(Math.max(0, (m.vin || 0) + s - m.s)); m.s = s; seekItem(m.s);
+      } else if (drag.kind === 'm1' && m.video) { m.e = round3(Math.min(b1, m.s + (m.vdur || 99) - (m.vin || 0), Math.max(m.s + 0.2, mag(time)))); seekItem(m.e - 0.05); }
       else if (drag.kind === 'm0') { m.s = round3(Math.max(b0, Math.min(m.e - 0.2, mag(time)))); seekItem(m.s); }
       else if (drag.kind === 'm1') { m.e = round3(Math.min(b1, Math.max(m.s + 0.2, mag(time)))); seekItem(m.e - 0.05); }
       changed();
@@ -7320,6 +7396,24 @@ function renderPropsBody() {
     P.innerHTML = gfxPanelHtml(E.media[sel.i]) + animPanelHtml();
     return;
   }
+  if (sel.type === 'media' && E.media[sel.i]?.video) {
+    const m = E.media[sel.i];
+    P.innerHTML = `<div class="card p-card">
+      <div class="p-sec">
+        <h3><span>Footage</span> <button class="back-link" data-p="back">← Kembali</button></h3>
+        <div class="ov-file"><img class="ov-thumb" src="${medThumb(m)}" alt=""><div style="min-width:0"><b style="font-size:13px;word-break:break-all">${esc(m.name || 'Footage')}</b>
+          <div class="muted small">${fmtDur(m.e - m.s)} tampil · geser langsung di layar, tarik titik sudut untuk memperbesar / memperkecil</div></div></div>
+        <div class="p-row"><label>Ukuran</label><div class="seg mfill">${[['cover', 'Penuh'], ['fit', 'Utuh']].map(([k, n]) =>
+          `<button type="button" data-mvfit="${k}" class="${medVidFit(m) === k ? 'on' : ''}">${n}</button>`).join('')}</div></div>
+        <div class="p-row"><label>Zoom</label><input type="range" min="0.1" max="6" step="0.01" data-k="media.${sel.i}.w" value="${m.w}"><span class="val">${Math.round(m.w * 100)}%</span></div>
+        <div class="p-row"><label>Opacity</label><input type="range" min="0" max="100" step="1" data-k="media.${sel.i}.opacity" value="${m.opacity ?? 100}"><span class="val">${m.opacity ?? 100}%</span></div>
+        <div class="p-actions">
+          <button class="btn sm" data-p="media-center">${ic('align-center')} Ke tengah</button>
+          <button class="btn sm danger" data-p="media-remove">${ic('trash')} Hapus dari timeline</button>
+        </div>
+      </div></div>` + animPanelHtml();
+    return;
+  }
   if (sel.type === 'media' && E.media[sel.i]) {
     const m = E.media[sel.i];
     P.innerHTML = `<div class="card p-card">
@@ -7755,6 +7849,11 @@ function bindProps() {
       tg.obj.anim = { ...tg.def, ...(tg.obj.anim || {}), [b.dataset.anim]: b.dataset.v };
       changed(); renderProps(); draw();
       if (b.dataset.v !== 'none') playAnim(b.dataset.anim);
+      return;
+    }
+    if (b.dataset.mvfit && sel.type === 'media' && E.media[sel.i]?.video) {   // footage: penuhi bingkai / tampil utuh di tengah bingkai
+      medVidSetFit(E.media[sel.i], b.dataset.mvfit);
+      changed(); renderProps(); draw();
       return;
     }
     if (b.dataset.mfill !== undefined && sel.type === 'media' && E.media[sel.i]) {   // isi layar media: bebas / penuh / blur

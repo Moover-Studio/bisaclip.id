@@ -156,6 +156,10 @@ ensure_dirs();
   .cred-h .grow { flex: 1; }
   .cred p { margin: 8px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--text-2); white-space: pre-wrap; }
   .tag.safe { background: var(--ok-soft); color: #8fe3b4; border-color: rgba(60, 207, 127, .3); }
+  .tag.risk { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(242, 177, 74, .35); background: var(--warn-soft); color: #f5c77e; font-size: 11px; font-weight: 600; white-space: nowrap; margin-left: 6px; }
+  .fl .kk { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; } .fl .kk .tag.risk { margin-left: 0; }
+  .risk-bar { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0; padding: 11px 13px; border-radius: 12px; background: var(--warn-soft); border: 1px solid rgba(242, 177, 74, .3); color: #f5c77e; font-size: 13px; }
+  .risk-bar b { display: block; color: #f5c77e; font-size: 13px; } .risk-bar small { display: block; margin-top: 3px; color: var(--text-2); font-size: 12px; line-height: 1.45; }
   .sum { position: sticky; top: 14px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
   .sum h4 { margin: 0 0 12px; font-size: 13px; }
   .sum dl { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 7px 10px; margin: 0; font-size: 12.5px; }
@@ -416,9 +420,8 @@ ensure_dirs();
             <button type="button" class="shape" data-v="full"><i style="width:20px;height:34px"></i>9:16 penuh<small>Gaya short / reel, footage dipotong mengikuti subjek</small></button></div></div>
           <div class="opt" id="o-fit-row"><label>Footage</label><div class="pills" id="o-fit"><button type="button" class="pill" data-v="crop">Penuhi bingkai</button><button type="button" class="pill" data-v="blur">Utuh + latar blur</button></div></div>
         </div>
-        <div class="grp safe-g"><h3><?= icon('lock') ?> Hak cipta</h3>
-          <label class="switch-row"><input type="checkbox" id="o-safe"> <span><b>Aman hak cipta</b><small>Footage hanya dari sumber yang boleh dipakai ulang: YouTube Creative Commons, Magnific, foto Wikimedia, dan bahan sendiri. Kredit sumber ditulis otomatis di caption.</small></span></label>
-          <div class="safe-note" id="safe-note"></div>
+        <div class="grp safe-g"><h3><?= icon('lock') ?> Sumber & hak cipta</h3>
+          <div class="safe-note"><p>Footage diambil dari YouTube, Magnific, foto, dan bahan sendiri. Potongan dari YouTube diberi label <b>Rawan klaim</b> di layar Cek footage &amp; hasil, karena bisa kena klaim hak cipta saat diunggah.</p></div>
           <label class="switch-row" style="margin-top:12px"><input type="checkbox" id="o-outro"> <span><b>Outro sumber</b><small>Penutup ala credit film di akhir video: daftar situs riset fakta, channel / foto / stock footage, dan bahan sendiri yang dipakai.</small></span></label>
         </div>
         <div class="grp"><h3><?= icon('volume') ?> Suara & audio</h3>
@@ -456,7 +459,7 @@ ensure_dirs();
 <script src="assets/common.js?v=<?= filemtime(__DIR__ . '/assets/common.js') ?>"></script>
 <script>
 const S = { step: 1, maxStep: 1, topic: '', titles: [], pick: -1, sel: null, items: [], meta: null, skew: 0, timer: null,
-  set: { dur: 150, ratio: '1:1', lang: 'id', fit: 'crop', voice: 'auto', music: '', sfx: true, note: '', review: true, style: 'berita', safe: true, outro: true },
+  set: { dur: 150, ratio: '1:1', lang: 'id', fit: 'crop', voice: 'auto', music: '', sfx: true, note: '', review: true, style: 'berita', safe: false, outro: true },
   draft: '', assets: [], up: [], dec: {}, rvOpen: -1, rvJob: '' };
 const hex16 = () => [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
 S.draft = hex16();   // bahan yang diunggah sebelum video dibuat (dipindah ke video saat "Buat video")
@@ -569,15 +572,7 @@ function paintSet() {
   for (const [id, k] of Object.entries(groups)) $(id).querySelectorAll('[data-v]').forEach(b => b.classList.toggle('on', String(S.set[k]) === b.dataset.v));
   $('o-fit-row').hidden = S.set.ratio !== '1:1';   // 9:16 selalu penuh layar (potongan mengikuti subjek)
   $('o-voice').value = S.set.voice; $('o-music').value = S.set.music; $('o-sfx').checked = !!S.set.sfx; $('o-review').checked = !!S.set.review;
-  // Mode aman: musik library (unduhan YouTube) tidak dipakai
-  const safe = S.set.safe !== false;
-  $('o-safe').checked = safe;
   $('o-outro').checked = S.set.outro !== false;
-  $('o-music').disabled = safe;
-  if (safe) $('o-music').value = '';
-  $('safe-note').innerHTML = !safe ? '<p>Footage bisa dari video YouTube mana saja (liputan TV, olahraga, dll.). Video rawan kena klaim hak cipta saat diunggah.</p>'
-    : (S.meta && !S.meta.magnific ? '<p>API key Magnific belum diisi: pilihan footage jadi sedikit. Isi di Pengaturan → API key, atau tambahkan bahan sendiri.</p>' : '')
-      + '<p>Musik latar dari library dimatikan karena berasal dari unduhan YouTube. Topik yang sangat spesifik (mis. pertandingan, acara TV) akan lebih banyak memakai foto & stock footage.</p>';
   if (S.step === 3) paintSum();
 }
 function paintSum() {
@@ -585,7 +580,7 @@ function paintSum() {
   $('sum').innerHTML = `<h4>Ringkasan</h4><dl>
     <dt>Topik</dt><dd>${esc(S.topic)}</dd><dt>Judul</dt><dd><b>${esc(chosenTitle())}</b></dd>
     <dt>Style</dt><dd>${esc(STYLES[S.set.style] || '')}</dd><dt>Durasi</dt><dd>${DUR[S.set.dur]}</dd><dt>Bentuk</dt><dd>${S.set.ratio === '1:1' ? '1:1 persegi' : '9:16 penuh'}</dd>
-    <dt>Suara</dt><dd>${esc(voice)} · ${S.set.lang === 'en' ? 'English' : 'Indonesia'}</dd><dt>Musik</dt><dd>${esc(S.set.safe !== false ? 'Tanpa musik' : music)}</dd><dt>Hak cipta</dt><dd>${S.set.safe !== false ? 'Aman (sumber berlisensi)' : 'Bebas (rawan klaim)'}</dd><dt>Outro</dt><dd>${S.set.outro !== false ? 'Credit sumber di akhir video' : 'Tanpa outro'}</dd>
+    <dt>Suara</dt><dd>${esc(voice)} · ${S.set.lang === 'en' ? 'English' : 'Indonesia'}</dd><dt>Musik</dt><dd>${esc(music)}</dd><dt>Outro</dt><dd>${S.set.outro !== false ? 'Credit sumber di akhir video' : 'Tanpa outro'}</dd>
     ${S.assets.length ? `<dt>Bahan</dt><dd>${S.assets.length} file sendiri</dd>` : ''}</dl>
     <div class="est">Perkiraan <b>± ${estMin(S.set.dur)} menit</b>${S.set.review ? ' + cek footage' : ''}. Halaman boleh ditutup.</div>`;
 }
@@ -595,7 +590,6 @@ $('o-music').onchange = e => { S.set.music = e.target.value; saveSet(); paintSet
 $('o-sfx').onchange = e => { S.set.sfx = e.target.checked; saveSet(); };
 $('o-review').onchange = e => { S.set.review = e.target.checked; saveSet(); };
 $('o-outro').onchange = e => { S.set.outro = e.target.checked; saveSet(); paintSet(); };
-$('o-safe').onchange = e => { S.set.safe = e.target.checked; if (S.set.safe) S.set.music = ''; saveSet(); paintSet(); };
 
 /* ---------- Bahan sendiri (poster / foto / video) ---------- */
 const uaThumb = (owner, aid) => `api.php?action=narasi_asset_thumb&owner=${owner}&aid=${aid}`;
@@ -687,6 +681,13 @@ function rvHtml(c, b) {
     <div class="rv-go"><div class="tx">${chg ? `<b>${chg}</b> potongan diubah` : 'Semua potongan sesuai pilihan AI'}</div>
       <button class="btn primary" type="button" id="rv-go">${ic('film')} Lanjut render video</button></div>`;
 }
+// Potongan dari video YouTube (bukan berlisensi Creative Commons): berpotensi kena klaim hak cipta saat diunggah
+const isRisk = s => {
+  if (!s || s.user || !s.vid || /^mg_/.test(s.vid)) return false;
+  if (s.photo || /^ph_/.test(s.vid)) return !/Wikimedia/i.test(`${s.channel || ''} ${s.title || ''}`);   // foto artikel berita: berhak cipta
+  return !s.cc;
+};
+const RISK_TAG = '<span class="tag risk" title="Footage dari video YouTube milik orang lain: bisa kena klaim hak cipta (Content ID) saat diunggah">⚠ Rawan klaim</span>';
 function rvRow(c, r) {
   const d = S.dec[r.k], p = r.pick, open = S.rvOpen === r.k;
   const scTag = !p ? `<span class="sc none">${r.dl_fail ? 'Gagal diunduh' : 'Belum ada footage cocok'}</span>` : p.user ? '' : r.score == null ? '' : `<span class="sc${r.score < 6 ? ' mid' : ''}">AI: cocok ${Math.round(r.score)}/10</span>`;
@@ -694,12 +695,12 @@ function rvRow(c, r) {
   let th = '', thCls = '', so = '';
   if (!d || d.act === 'keep') {
     if (p?.user) { th = uaThumb(c.id, p.aid); thCls = ' contain'; so = `Bahan sendiri: <b>${esc(p.title)}</b>`; }
-    else if (p) { th = r.thumb; so = `${link(p.url, `${p.title}${p.channel ? ' — ' + p.channel : ''}`)}<span class="tag">${/^mg_/.test(p.vid) ? 'Magnific' : /^ph_/.test(p.vid) ? 'Foto' : 'detik ' + fmtDur(p.start)}</span>`; }
+    else if (p) { th = r.thumb; so = `${link(p.url, `${p.title}${p.channel ? ' — ' + p.channel : ''}`)}<span class="tag">${/^mg_/.test(p.vid) ? 'Magnific' : /^ph_/.test(p.vid) ? 'Foto' : 'detik ' + fmtDur(p.start)}</span>${isRisk(p) ? RISK_TAG : ''}`; }
     else so = r.dl_fail ? 'Footage pilihan AI gagal diunduh. Pilih lagi lewat Ganti, atau biarkan dicarikan otomatis saat render.'
       : 'AI belum menemukan footage yang cocok. Akan dicarikan otomatis, atau ganti sendiri.';
   } else if (d.act === 'auto') so = 'Ditolak. Potongan ini dicarikan footage lain secara otomatis (footage ini tidak dipakai).';
   else if (d.act === 'asset') { th = uaThumb(c.id, d.aid); thCls = ' contain'; so = `Diganti bahan sendiri: <b>${esc(d.name)}</b>`; }
-  else { th = d.thumb || ''; so = `Diganti: ${link(d.url, d.title || d.url)}<span class="tag">detik ${fmtDur(d.start ?? d.t ?? 0)}</span>`; }
+  else { th = d.thumb || ''; so = `Diganti: ${link(d.url, d.title || d.url)}<span class="tag">detik ${fmtDur(d.start ?? d.t ?? 0)}</span>${RISK_TAG}`; }
   const cls = d?.act === 'auto' ? ' rej' : d && d.act !== 'keep' ? ' chg' : !p || (r.score ?? 6) < 6 ? ' warn' : '';
   return `<div class="rv${cls}" data-k="${r.k}">
     <div class="th${thCls}" style="${th ? `background-image:url('${esc(th)}')` : ''}"><em>${r.k + 1}</em>${th ? '' : d?.act === 'auto' ? 'Dicarikan otomatis' : 'Tanpa gambar'}</div>
@@ -793,6 +794,7 @@ function paintProg() {
   }
   const nScenes = b.scenes?.length || 0, nSrc = new Set((b.scenes || []).map(s => s.vid)).size;
   if (done) {
+    const nRisk = (b.scenes || []).filter(isRisk).length;
     const tab = S.tab === 'facts' && b.research?.facts?.length ? 'facts' : 'src';
     $('prog').innerHTML = progTop(c, b) + `
       <div class="done-bar"><span class="st-ico">${ic('check')}</span><div class="tx"><b>Video siap diedit</b><small>Cek dan edit subtitle di Clip Studio, lalu render.</small></div>
@@ -800,6 +802,8 @@ function paintProg() {
         ${b.project_id ? `<a class="btn primary" href="studio?id=${encodeURIComponent(b.project_id)}">${ic('scissors')} Buka di Clip Studio</a>` : '<span class="spin"></span>'}</div>
       <div class="stats"><div><b>${fmtDur(b.dur || 0)}</b><small>Durasi</small></div><div><b>${nScenes}</b><small>Potongan</small></div>
         <div><b>${nSrc}</b><small>Sumber footage</small></div><div><b>${b.research?.facts?.length || 0}</b><small>Fakta dipakai</small></div></div>
+      ${!b.safe && nRisk ? `<div class="risk-bar">⚠<div><b>${nRisk} dari ${(b.scenes || []).length} potongan memakai footage YouTube milik orang lain.</b>
+        <small>Video ini berpotensi kena klaim hak cipta (Content ID) saat diunggah: pendapatan bisa diambil pemegang hak atau video diblokir di sebagian negara.</small></div></div>` : ''}
       ${b.safe || b.credits ? `<div class="cred"><div class="cred-h">${b.safe ? `<span class="tag safe">${ic('lock')} Aman hak cipta</span>` : ''}<span>Kredit sumber</span><span class="grow"></span>
         ${b.credits ? `<button class="btn sm ghost" type="button" data-copy-cred>${ic('copy')} Salin</button>` : ''}</div>
         <p>${b.credits ? esc(b.credits) : 'Semua footage dari bahan sendiri, tidak perlu kredit.'}</p>
@@ -811,7 +815,7 @@ function paintProg() {
         const href = s.url || (kind === 'YouTube' ? `https://www.youtube.com/watch?v=${s.vid}&t=${Math.floor(s.start || 0)}s` : '');
         const lbl = `${s.channel || s.title || s.vid}${kind === 'YouTube' ? ' · ' + fmtDur(s.start || 0) : ''}`;
         return `<li><span class="n">${i + 1}</span><div><p>${esc(s.text || '')}</p>${href ? `<a href="${esc(href)}" target="_blank" rel="noopener">${esc(lbl)} ↗</a>` : `<span style="color:var(--muted)">${esc(lbl)}</span>`}</div>
-          <span class="k${s.fallback ? ' fb' : ''}">${s.fallback ? 'Pengganti' : kind}</span></li>`; }).join('')}</ol>`}</div>`;
+          <span class="kk"><span class="k${s.fallback ? ' fb' : ''}">${s.fallback ? 'Pengganti' : kind}</span>${!b.safe && isRisk(s) ? RISK_TAG : ''}</span></li>`; }).join('')}</ol>`}</div>`;
     return;
   }
   if (err) {

@@ -95,7 +95,7 @@ async function openRpz(it, ctx) {
           <div class="rz-list" data-sum></div>`
         : `<div class="rz-one"><div class="rz-cover" data-cover>${coverHtml(it)}
           </div><div class="rz-fields"><label for="rz-desc">Caption <em>TikTok · Reels</em></label>
-            <textarea class="input" id="rz-desc" rows="9" maxlength="2200">${esc([cap.title, cap.caption, (cap.hashtags || []).join(' ')].filter(Boolean).join('\n\n'))}</textarea>
+            <textarea class="input" id="rz-desc" rows="9" maxlength="2200">${esc((it.own ? [cap.caption || cap.title] : [cap.title, cap.caption, (cap.hashtags || []).join(' ')]).filter(Boolean).join('\n\n'))}</textarea>
             <div class="rz-yt"><label for="rz-yt">Judul YouTube Shorts</label><input class="input" id="rz-yt" maxlength="100" value="${esc(cap.title || '')}"></div></div></div>`}
       </div>
     </div>

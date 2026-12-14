@@ -88,6 +88,68 @@ $acc = preg_match('/^[A-Za-z0-9_-]{1,64}$/', (string) ($_GET['g'] ?? '')) ? $_GE
   .pfdots .pfi { width: 11px; height: 11px; }
   .rbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; height: 3px; background: rgba(255, 255, 255, .15); }
   .rbar i { display: block; height: 100%; background: var(--accent); transition: width .4s; }
+  /* Unggah video sendiri ke akun ini */
+  .up .np-card { max-width: 600px; width: 100%; padding: 0; display: flex; flex-direction: column; max-height: min(90vh, 820px); overflow: hidden; }
+  .up-h { display: flex; align-items: center; gap: 12px; padding: 18px 20px; border-bottom: 1px solid var(--border); }
+  .up-ico { width: 38px; height: 38px; flex: none; display: grid; place-items: center; border-radius: 11px; background: var(--accent-soft); color: var(--accent-fg); }
+  .up-ico .i { width: 18px; height: 18px; }
+  .up-h b { display: block; font-size: 15.5px; letter-spacing: -.01em; }
+  .up-h small { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .up-h small em { font-style: normal; color: var(--text-2); font-weight: 600; }
+  .up-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: 11px; }
+  .up-chip .pfi { width: 11px; height: 11px; }
+  .up-b { padding: 16px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+  .up-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; border: 1.5px dashed var(--border-strong); border-radius: 14px; padding: 34px 16px; text-align: center; color: var(--muted); font-size: 12.5px; cursor: pointer; transition: .15s; }
+  .up-drop .up-ico { width: 46px; height: 46px; border-radius: 50%; margin-bottom: 8px; }
+  .up-drop b { color: var(--text); font-size: 14px; font-weight: 600; }
+  .up-drop u { color: var(--accent-fg); text-decoration: none; font-weight: 600; }
+  .up-drop:hover, .up-drop.on { border-color: var(--accent); background: rgba(30, 112, 240, .06); }
+  .up-more { display: flex; align-items: center; justify-content: center; gap: 7px; padding: 11px; border: 1px dashed var(--border-strong); border-radius: 12px; color: var(--text-2); font-size: 12.5px; font-weight: 600; cursor: pointer; transition: .15s; }
+  .up-more:hover, .up-more.on { border-color: var(--accent); color: var(--text); background: rgba(30, 112, 240, .06); }
+  .up-more .i { width: 15px; height: 15px; }
+  .up-f { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); }
+  .up-th { position: relative; width: 96px; aspect-ratio: 9 / 16; border-radius: 10px; overflow: hidden; background: #000; align-self: start; }
+  .up-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .up-th span { position: absolute; right: 5px; bottom: 5px; padding: 1px 5px; border-radius: 5px; background: rgba(0, 0, 0, .72); color: #fff; font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .up-th.done::after { content: ''; position: absolute; inset: 0; background: rgba(10, 11, 13, .35); }
+  .up-c { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+  .up-top { display: flex; align-items: flex-start; gap: 10px; }
+  .up-top div { flex: 1; min-width: 0; }
+  .up-top b { display: block; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .up-top small { color: var(--muted); font-size: 11.5px; }
+  .up-top button { flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; }
+  .up-top button:hover { background: var(--surface-3); color: var(--text); }
+  .up-top button .i { width: 14px; height: 14px; }
+  .up-fl { display: flex; flex-direction: column; gap: 5px; }
+  .up-fl > span { display: flex; justify-content: space-between; font-size: 11.5px; font-weight: 600; color: var(--text-2); }
+  .up-fl > span i { font-style: normal; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .up-fl .input { width: 100%; font-size: 13px; }
+  .up-fl textarea.input { min-height: 84px; resize: vertical; font: inherit; font-size: 13px; line-height: 1.45; }
+  .up-ai { display: flex; align-items: center; gap: 8px; padding: 5px 5px 5px 11px; border-radius: 11px; border: 1px solid rgba(167, 139, 250, .28); background: linear-gradient(135deg, rgba(167, 139, 250, .09), rgba(91, 155, 255, .05)); }
+  .up-ai > .i { width: 15px; height: 15px; color: #b9a4ff; flex: none; }
+  .up-ai input { flex: 1; min-width: 0; border: 0; background: none; outline: none; color: var(--text); font: inherit; font-size: 12.5px; padding: 6px 0; }
+  .up-ai input::placeholder { color: var(--muted); }
+  .up-ai button { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: #7c5cf0; color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap; transition: .15s; }
+  .up-ai button:hover:not(:disabled) { background: #8b6cf5; }
+  .up-ai button:disabled { opacity: .6; cursor: default; }
+  .up-st { padding: 10px 12px; border-radius: 10px; background: var(--surface-3); }
+  .up-st > div { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--text-2); }
+  .up-st > div i { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .up-st .pg { height: 4px; border-radius: 4px; background: rgba(255, 255, 255, .08); margin-top: 8px; overflow: hidden; }
+  .up-st .pg i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+  .up-st.err { background: rgba(255, 107, 107, .1); } .up-st.err > div { color: var(--err); }
+  .up-st.ok { background: var(--ok-soft); } .up-st.ok > div { color: var(--ok); }
+  .up-st.ok .pg { display: none; }
+  .up-ft { display: flex; align-items: center; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border); background: rgba(255, 255, 255, .015); }
+  .up-sw { display: flex; align-items: center; gap: 9px; margin-right: auto; font-size: 12.5px; color: var(--text-2); cursor: pointer; user-select: none; }
+  .up-sw input { position: absolute; opacity: 0; pointer-events: none; }
+  .up-sw s { position: relative; width: 32px; height: 18px; border-radius: 999px; background: var(--surface-3); border: 1px solid var(--border-strong); transition: .15s; flex: none; }
+  .up-sw s::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--text-2); transition: .15s; }
+  .up-sw input:checked + s { background: var(--accent); border-color: var(--accent); }
+  .up-sw input:checked + s::after { left: 16px; background: #fff; }
+  .up-sw input:focus-visible + s { box-shadow: var(--ring); }
+  .up-sw input:disabled + s { opacity: .5; }
+  @media (max-width: 520px) { .up-f { grid-template-columns: 1fr; } .up-th { width: 84px; } }
   /* Detail clip (klik video): pemutar 9:16 + info + aksi */
   .dt .np-card { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 20px; max-width: 760px; padding: 18px; }
   .dt video { width: 300px; aspect-ratio: 9 / 16; border-radius: 12px; background: #000; display: block; }
@@ -219,11 +281,12 @@ function paintRoom() {
       <div class="stats">${[['all', C.length, 'Clip'], ['sch', cnt('sch'), 'Terjadwal'], ['posted', cnt('posted'), 'Tayang'], ['none', uns, 'Belum dijadwalkan']]
         .map(([k, n, l]) => `<button type="button" data-f="${k}"><b class="${k === 'none' && n ? 'warn' : ''}">${nf.format(n)}</b><small>${l}</small></button>`).join('')}</div>
       <div class="pf-acts"><button type="button" class="btn primary" id="sch-all" ${uns ? '' : 'disabled title="Semua clip sudah dijadwalkan"'}>${ic('calendar')} Jadwalkan post${uns ? ` (${uns})` : ''}</button>
+        <button type="button" class="btn ghost" id="own-up" title="Unggah video milikmu sendiri (bukan hasil clip) lalu jadwalkan ke akun ini">${ic('upload')} Unggah video</button>
         <button type="button" class="btn ghost" id="cal-open" title="Jadwal posting per tanggal">${ic('calendar')} Kalender</button>
         ${C.some(cleanable) ? `<button type="button" class="btn ghost" id="room-clean" title="Hapus dari daftar clip yang file-nya sudah terhapus">${ic('trash')} Bersihkan (${C.filter(cleanable).length})</button>` : ''}</div></div>
     <div class="tabs" id="flt">${[['all', 'Semua'], ['none', 'Belum dijadwalkan'], ['sch', 'Terjadwal'], ['posted', 'Tayang'], ['render', 'Proses render']]
       .map(([k, n]) => `<button type="button" data-f="${k}" class="${flt === k ? 'on' : ''}">${n}<i>${cnt(k)}</i></button>`).join('')}</div>
-    ${!C.length ? `<div class="empty-box"><b>Belum ada clip</b><br>Di editor, klik ikon akun di kartu clip (galeri kiri), pilih akun ini, lalu render.</div>`
+    ${!C.length ? `<div class="empty-box"><b>Belum ada clip</b><br>Di editor, klik ikon akun di kartu clip (galeri kiri), pilih akun ini, lalu render.<br>Atau klik <b>Unggah video</b> untuk memposting video milikmu sendiri.</div>`
       : !rows.length ? '<div class="empty-box">Tidak ada clip untuk filter ini.</div>'
       : `<div class="feed">${rows.map(c => `<button type="button" class="tile" data-k="${esc(keyOf(c))}" title="${esc(c.title)}"><img src="${frame(c)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='api.php?action=frame&id=${esc(c.aid)}&t=${Math.round((c.start + c.end) / 2 * 10) / 10}'">${badge(c)}
           ${live(c).length ? `<span class="pfdots">${live(c).map(p => `<span class="${{ sch: 'sch', posted: 'ok' }[pSt(p)] || ''}">${pfIcon(p.type)}</span>`).join('')}</span>` : ''}
@@ -249,12 +312,12 @@ function openDetail(c) {
   m.innerHTML = `<div class="np-card" role="dialog" aria-modal="true">
     ${c.file ? `<video src="downloads/${encodeURIComponent(c.file)}?v=${esc(c.job)}" poster="${frame(c)}" controls autoplay playsinline></video>` : `<img src="${frame(c)}" alt="" style="width:300px;aspect-ratio:9/16;object-fit:cover;border-radius:12px">`}
     <div class="side"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start"><h3>${esc(c.title)}</h3><button type="button" class="np-x" data-x aria-label="Tutup">${ic('x')}</button></div>
-      <div class="r">${esc(c.room || '–')} · ${fmtDur(c.end - c.start)}</div>
+      <div class="r">${esc(c.own ? 'Unggahan sendiri' : (c.room || '–'))} · ${fmtDur(c.end - c.start)}</div>
       <div>${badge(c)}</div>
       <div class="plats">${R.room.accounts.map(x => { const p = c.platforms.find(q => q.acc === x.id && q.schedule !== 'error'); const k = p ? { sch: 'sch', posted: 'ok' }[pSt(p)] || '' : '';
         return `<span class="plat ${k}">${pfIcon(x.type)}${PF[x.type] || x.type} · ${!p ? 'belum' : pSt(p) === 'posted' ? 'tayang' : p.schedule_at ? when(p.schedule_at) : 'terjadwal'}</span>`; }).join('')}</div>
       <div class="acts">${c.file && st === 'none' ? `<button type="button" class="btn primary sm" data-one>${ic('calendar')} Jadwalkan clip ini</button>` : ''}
-        <a class="btn ghost sm" href="studio.php?id=${encodeURIComponent(c.project)}">Buka room clip</a>
+        ${c.own ? '' : `<a class="btn ghost sm" href="studio.php?id=${encodeURIComponent(c.project)}">Buka room clip</a>`}
         ${c.file ? `<a class="btn ghost sm" href="downloads/${encodeURIComponent(c.file)}?v=${esc(c.job)}" download>${ic('download')} Download</a>` : ''}
         <button type="button" class="btn ghost sm danger" data-rm title="Hapus clip ini dari daftar akun (file & jadwal tidak tersentuh)">${ic('trash')} Hapus dari daftar</button></div></div></div>`;
   document.body.appendChild(m);
@@ -319,6 +382,167 @@ async function schedule(list) {
 }
 
 
+/* Unggah video sendiri: file milik user (bukan hasil clip) → jadi clip di akun ini → langsung bisa dijadwalkan ke Repliz.
+   Diunggah per potongan 8 MB; video selain H.264/AAC diencode ulang di server supaya diterima semua platform. */
+const OWN_MAX = 1024 * 1024 * 1024, OWN_CHUNK = 8 * 1024 * 1024;
+function openUpload() {
+  const m = document.createElement('div');
+  m.className = 'np-modal up';
+  const F = [];   // { file, url, title, caption, pct, msg, state, res }
+  let busy = false;
+  const mmss = s => s ? `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}` : '';
+  const ACC_EXT = 'video/mp4,video/quicktime,video/webm,video/x-m4v,.mp4,.mov,.webm,.m4v';
+  const paint = () => {
+    const todo = F.filter(f => f.state !== 'done').length;
+    m.querySelector('.np-card').innerHTML = `<div class="up-h"><span class="up-ico">${ic('upload')}</span>
+        <div style="flex:1;min-width:0"><b>Unggah video</b>
+          <small>ke <em>${esc(R.room.name)}</em>${R.room.accounts.map(a => `<span class="up-chip">${pfIcon(a.type)}${esc(PF[a.type] || a.type)}</span>`).join('')}</small></div>
+        <button type="button" class="np-x" data-x aria-label="Tutup">${ic('x')}</button></div>
+      <div class="up-b">
+        ${F.map((f, i) => { const lock = busy || f.state === 'done' || f.state === 'up';
+          const st = f.state ? `<div class="up-st ${f.state === 'error' ? 'err' : f.state === 'done' ? 'ok' : ''}"><div><span>${f.state === 'done' ? ic('check') + ' ' : ''}${esc(f.msg)}</span>${f.state === 'up' ? `<i>${f.pct}%</i>` : ''}</div><div class="pg"><i style="width:${f.pct}%"></i></div></div>` : '';
+          return `<div class="up-f"><div class="up-th${f.state === 'done' ? ' done' : ''}">${f.thumb ? `<img src="${f.thumb}" alt="">` : ''}${f.dur ? `<span>${mmss(f.dur)}</span>` : ''}</div>
+          <div class="up-c"><div class="up-top"><div><b title="${esc(f.file.name)}">${esc(f.file.name)}</b><small>${(f.file.size / 1048576).toFixed(1).replace('.', ',')} MB${f.w ? ` · ${f.w}×${f.h}` : ''}</small></div>
+            ${lock ? '' : `<button type="button" data-rmf="${i}" aria-label="Hapus dari daftar" title="Hapus dari daftar">${ic('x')}</button>`}</div>
+            <label class="up-fl"><span>Judul <i data-cnt="title-${i}">${f.title.length}/100</i></span>
+              <input class="input" data-k="title" data-i="${i}" maxlength="100" placeholder="Judul video (dipakai untuk YouTube)" value="${esc(f.title)}" ${lock ? 'disabled' : ''}></label>
+            <label class="up-fl"><span>Caption & hashtag <i data-cnt="caption-${i}">${f.caption.length}/2200</i></span>
+              <textarea class="input" data-k="caption" data-i="${i}" maxlength="2200" placeholder="Boleh dikosongkan dan diisi nanti di dialog jadwal" ${lock ? 'disabled' : ''}>${esc(f.caption)}</textarea></label>
+            ${lock || f.state === 'error' ? '' : `<div class="up-ai">${ic('sparkles')}<input data-k="hint" data-i="${i}" maxlength="300" placeholder="Konteks untuk AI (opsional): siapa / acara apa" value="${esc(f.hint)}" ${f.ai ? 'disabled' : ''}>
+              <button type="button" data-ai="${i}" ${f.ai ? 'disabled' : ''} title="AI melihat beberapa frame video lalu menulis judul, caption, dan hashtag">${f.ai ? '<span class="spin"></span> Membuat…' : (f.title !== f.base || f.caption ? 'Buat ulang' : 'Isi dengan AI')}</button></div>`}
+            ${st}</div></div>`; }).join('')}
+        ${busy ? '' : F.length ? `<label class="up-more" id="up-drop">${ic('plus')} Tambah video lain<input type="file" id="up-in" accept="${ACC_EXT}" multiple hidden></label>`
+          : `<label class="up-drop" id="up-drop"><span class="up-ico">${ic('upload')}</span><b>Seret video ke sini</b><span>atau <u>pilih dari komputer</u></span>
+            <small style="margin-top:6px">MP4, MOV, atau WEBM · maks. 1 GB & 20 menit per video</small><input type="file" id="up-in" accept="${ACC_EXT}" multiple hidden></label>`}
+      </div>
+      <div class="up-ft"><label class="up-sw"><input type="checkbox" id="up-sch" ${store.get('own-up-sch') === '0' ? '' : 'checked'} ${busy ? 'disabled' : ''}><s></s>Jadwalkan setelah diunggah</label>
+        <button type="button" class="btn ghost" data-x ${busy ? 'disabled' : ''}>Batal</button>
+        <button type="button" class="btn primary" id="up-go" ${busy || !todo ? 'disabled' : ''}>${busy ? '<span class="spin"></span> Mengunggah…' : `${ic('upload')} Unggah${todo > 1 ? ` ${todo} video` : ''}`}</button></div>`;
+  };
+  // Thumbnail + durasi sekali saat file dipilih (tanpa elemen <video> yang dirender ulang tiap paint)
+  const probe = f => {
+    const v = document.createElement('video');
+    v.muted = true; v.preload = 'metadata'; v.src = f.url;
+    v.onloadedmetadata = () => { f.dur = isFinite(v.duration) ? v.duration : 0; f.w = v.videoWidth; f.h = v.videoHeight; v.currentTime = Math.min(1, (f.dur || 2) * .1); };
+    v.onseeked = () => {
+      const sc = Math.min(1, 240 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+      c.width = Math.round(v.videoWidth * sc); c.height = Math.round(v.videoHeight * sc);
+      if (c.width) { c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); f.thumb = c.toDataURL('image/jpeg', .8); }
+      v.removeAttribute('src'); v.load(); paint();
+    };
+    v.onerror = () => paint();
+  };
+  const add = files => {
+    for (const f of files) {
+      if (!/^video\//.test(f.type) && !/\.(mp4|mov|webm|m4v)$/i.test(f.name)) { toast(`${f.name} bukan video.`); continue; }
+      if (f.size > OWN_MAX) { toast(`${f.name} terlalu besar (maks. 1 GB).`); continue; }
+      const t = f.name.replace(/\.[^.]+$/, '').slice(0, 100);
+      const x = { file: f, url: URL.createObjectURL(f), title: t, base: t, caption: '', hint: '', ai: false, pct: 0, msg: '', state: '' };
+      F.push(x); probe(x);
+    }
+    paint();
+  };
+  const upOne = async f => {
+    const total = Math.max(1, Math.ceil(f.file.size / OWN_CHUNK));
+    let uid = '', d = null;
+    f.state = 'up'; f.msg = 'Mengunggah…';
+    for (let i = 0; i < total; i++) {
+      const fd = new FormData();
+      fd.append('idx', i); fd.append('total', total); fd.append('size', f.file.size); fd.append('name', f.file.name); fd.append('g', ACC);
+      if (uid) fd.append('uid', uid);
+      if (i === total - 1) { fd.append('title', f.title); fd.append('caption', f.caption); }
+      fd.append('chunk', f.file.slice(i * OWN_CHUNK, (i + 1) * OWN_CHUNK), 'chunk');
+      if (i === total - 1) { f.msg = 'Memproses video… (format selain H.264 diubah dulu, bisa beberapa menit)'; paint(); }
+      const res = await fetch('api.php?action=own_post_chunk', { method: 'POST', body: fd });
+      d = await res.json().catch(() => ({ error: 'Respons server tidak valid.' }));
+      if (!res.ok || d.error) throw new Error(d.error || 'Video gagal diunggah.');
+      uid = d.uid || uid;
+      f.pct = Math.round((i + 1) / total * (i === total - 1 ? 100 : 95)); paint();
+    }
+    return d;
+  };
+  // Ambil beberapa frame video langsung di browser (tanpa unggah) untuk dibaca AI
+  const grabFrames = f => new Promise((ok, fail) => {
+    const v = document.createElement('video'), out = [];
+    v.muted = true; v.preload = 'auto'; v.src = f.url;
+    const pos = [.08, .3, .5, .7, .9];
+    let k = 0, dur = 0;
+    const err = () => fail(new Error('Video ini tidak bisa dibaca browser untuk AI (format tidak didukung). Isi judul & caption manual.'));
+    const t = setTimeout(err, 30000);
+    v.onerror = () => { clearTimeout(t); err(); };
+    v.onloadedmetadata = () => { dur = v.duration || 0; if (!dur || !isFinite(dur)) { clearTimeout(t); return err(); } v.currentTime = dur * pos[0]; };
+    v.onseeked = () => {
+      const sc = Math.min(1, 512 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+      c.width = Math.round(v.videoWidth * sc); c.height = Math.round(v.videoHeight * sc);
+      if (c.width && c.height) { c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); out.push(c.toDataURL('image/jpeg', .78)); }
+      if (++k < pos.length) { v.currentTime = dur * pos[k]; return; }
+      clearTimeout(t); v.removeAttribute('src'); v.load();
+      out.length ? ok({ frames: out, duration: Math.round(dur) }) : err();
+    };
+  });
+  const genAI = async i => {
+    const f = F[i];
+    if (!f || f.ai) return;
+    f.ai = true; paint();
+    try {
+      const { frames, duration } = await grabFrames(f);
+      const d = await api('own_post_ai', {
+        frames, duration, name: f.file.name, hint: f.hint, room: R.room.name,
+        platforms: R.room.accounts.map(a => PF[a.type] || a.type).join(', '),
+        recent: R.clips.map(c => c.title).filter(Boolean).slice(0, 6),
+      });
+      f.title = d.title || f.title;
+      f.caption = [d.caption, (d.hashtags || []).map(h => '#' + h).join(' ')].filter(Boolean).join('\n\n');
+    } catch (e) { toast(e.message); }
+    f.ai = false; paint();
+  };
+  const go = async () => {
+    if (F.some(f => f.ai)) return toast('Tunggu AI selesai membuat judul & caption.');
+    busy = true; paint();
+    const made = [];
+    for (const f of F.filter(x => x.state !== 'done')) {
+      try { f.res = await upOne(f); f.state = 'done'; f.pct = 100; f.msg = 'Terunggah'; made.push(f.res); }
+      catch (e) { f.state = 'error'; f.msg = e.message; }
+      paint();
+    }
+    busy = false;
+    const sch = m.querySelector('#up-sch')?.checked;
+    store.set('own-up-sch', sch ? '1' : '0');
+    await room();
+    if (F.every(f => f.state === 'done')) {
+      close();
+      toast(`${made.length} video diunggah ke ${R.room.name}.`);
+      if (sch && made.length) schedule(R.clips.filter(c => made.some(x => x.project === c.project && x.iid === c.iid)));
+    } else paint();
+  };
+  const esck = e => { if (e.key === 'Escape') close(); };
+  const close = () => { if (busy) return; document.removeEventListener('keydown', esck); F.forEach(f => URL.revokeObjectURL(f.url)); m.classList.remove('show'); setTimeout(() => { m.remove(); paintRoom(); }, 200); };
+  document.addEventListener('keydown', esck);
+  m.innerHTML = '<div class="np-card" role="dialog" aria-modal="true"></div>';
+  document.body.appendChild(m);
+  paint();
+  requestAnimationFrame(() => m.classList.add('show'));
+  m.addEventListener('click', e => {
+    if (e.target === m || e.target.closest('[data-x]')) return close();
+    const rm = e.target.closest('[data-rmf]');
+    if (rm) { const [f] = F.splice(+rm.dataset.rmf, 1); URL.revokeObjectURL(f.url); return paint(); }
+    const ai = e.target.closest('[data-ai]');
+    if (ai) return genAI(+ai.dataset.ai);
+    if (e.target.closest('#up-go')) return go();
+  });
+  m.addEventListener('input', e => {
+    const k = e.target.dataset.k, i = e.target.dataset.i;
+    if (!k) return;
+    F[+i][k] = e.target.value;
+    const c = m.querySelector(`[data-cnt="${k}-${i}"]`);
+    if (c) c.textContent = `${e.target.value.length}/${k === 'title' ? 100 : 2200}`;
+  });
+  m.addEventListener('change', e => { if (e.target.id === 'up-in') { add([...e.target.files]); } });
+  m.addEventListener('dragover', e => { e.preventDefault(); m.querySelector('#up-drop')?.classList.add('on'); });
+  m.addEventListener('dragleave', e => { if (e.target.id === 'up-drop') e.target.classList.remove('on'); });
+  m.addEventListener('drop', e => { e.preventDefault(); if (!busy) add([...e.dataTransfer.files]); });
+}
+
 /* Kalender simpel (modal, tanpa pindah halaman): jadwal posting Repliz per tanggal. Bawaan: hanya akun room ini; bisa semua akun. */
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const norm = x => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -380,6 +604,7 @@ function openCal() {
 document.addEventListener('click', e => {
   const f = e.target.closest('[data-f]');
   if (e.target.closest('#cal-open')) return openCal();
+  if (e.target.closest('#own-up')) return openUpload();
   if (e.target.closest('#room-clean')) { const l = R.clips.filter(cleanable); return l.length && cleanRoom(l, `Bersihkan ${l.length} clip yang file-nya sudah terhapus?`); }
   if (f) { flt = f.dataset.f; paintRoom(); document.getElementById('flt')?.scrollIntoView({ block: 'nearest' }); return; }
   if (e.target.closest('#sch-all')) return schedule(R.clips.filter(c => c.file && schedOf(c) === 'none'));

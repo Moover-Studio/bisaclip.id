@@ -551,6 +551,10 @@ function repliz_caption(array $item, string $lang = 'id'): array
     $title = trim((string) ($src['title'] ?? ''));
     $caption = trim((string) ($src['caption'] ?? ''));
     $tags = trim(implode(' ', array_map(fn($h) => '#' . ltrim((string) $h, '#'), (array) ($src['hashtags'] ?? []))));
+    if (!empty($item['own'])) {
+        // Unggahan sendiri: caption dipakai apa adanya (judul hanya untuk YouTube)
+        return ['title' => mb_substr($title, 0, 100), 'caption' => $caption, 'full' => $caption !== '' ? $caption : $title];
+    }
     return ['title' => mb_substr($title, 0, 100), 'caption' => trim($caption . ($tags !== '' ? "\n\n" . $tags : '')),
         'full' => trim(($title !== '' ? $title . "\n\n" : '') . $caption . ($tags !== '' ? "\n\n" . $tags : ''))];
 }

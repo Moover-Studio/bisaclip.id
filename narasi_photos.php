@@ -6,7 +6,7 @@
 // previews/campaign/<cid>/ph_<hash>.jpg (juga jadi thumbnail di layar Cek footage).
 
 const NAR_PHOTO_MIN = 900;    // sisi terpanjang minimal (px)
-const NAR_PHOTO_MAX = 16;     // foto yang dinilai AI per video
+const NAR_PHOTO_MAX = 30;     // foto yang dinilai AI per video
 const NAR_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
 // Wikimedia menolak (429) user agent yang menyamar sebagai browser: permintaan ke Wikimedia memakai identitas aplikasi
 const NAR_UA_WIKI = 'BisaClip/1.0 (video editing tool) PHP-curl';
@@ -123,14 +123,19 @@ function nar_collect_photos(string $cid, array $research, array $scenes, string 
 {
     // Mode aman hak cipta: foto artikel berita tidak dipakai (berhak cipta), hanya Wikimedia Commons berlisensi bebas
     $list = $safe ? [] : nar_photos_from_articles((array) ($research['sources'] ?? []));
-    $qs = [(string) ($research['subject'] ?? '') ?: $topic];
+    // Subjek utama (tokoh / tempat / peristiwa) dapat jatah foto terbanyak: dipakai juga sebagai pengganti footage yang tidak lolos
+    $subj = (string) ($research['subject'] ?? '') ?: $topic;
+    $qs = [];
     foreach ($scenes as $s) {
         if (count($qs) >= 4) {
             break;
         }
-        $qs[] = (string) ($s['query'] ?? '');
+        $q = trim((string) ($s['query'] ?? ''));
+        if ($q !== '' && mb_strtolower($q) !== mb_strtolower($subj)) {
+            $qs[] = $q;
+        }
     }
-    array_push($list, ...nar_photos_from_commons($qs, $safe ? 5 : 3));
+    array_push($list, ...nar_photos_from_commons([$subj], $safe ? 24 : 10), ...nar_photos_from_commons($qs, $safe ? 5 : 3));
     $seen = [];
     $urls = [];
     foreach ($list as $i => [$img]) {
@@ -203,6 +208,7 @@ function nar_photo_moments(array $photos, array $scenes, string $topic): array
     }
     $parts[] = ['text' => "Foto-foto di atas untuk video narasi tentang \"$topic\". Adegan narasinya:\n" . implode("\n", $list) . "\n\n"
         . 'Untuk tiap foto, sebutkan hingga 2 adegan yang PALING cocok (subjek / tempat / peristiwa yang sama dengan makna kalimatnya) dan skor 0–10. '
+        . nar_topic_rule($topic)
         . 'Skor ≤3 kalau: foto tidak berhubungan, berisi banyak teks / judul / grafik / infografis / kolase / tangkapan layar, logo, watermark besar, '
         . 'gambar AI / ilustrasi, atau jelas dari tempat / negara / peristiwa lain (cek juga keterangannya, mis. Papua Nugini ≠ Papua Indonesia, hewan / spesimen yang tidak dibahas). Foto yang tidak cocok dengan adegan mana pun: kosongkan daftar adegannya.'];
     $schema = ['type' => 'OBJECT', 'properties' => ['photos' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT', 'properties' => [

@@ -213,6 +213,12 @@ function film_edit_extras($film, float $t0 = 0, float $t1 = 0): array
                 'dur' => (float) $lib[$x['file']]['dur'], 'ref' => 'main', 'at' => round(max($t0, (float) $x['at']), 3), 'vol' => (int) ($x['vol'] ?? 50)];
         }
     }
+    // Clip narasi: tiap footage jadi lapisan video sendiri di track Media (bisa dipilih, digeser, diperbesar / diperkecil, dihapus)
+    foreach (array_slice((array) ($film['layers'] ?? []), 0, 150) as $L) {
+        if (is_array($L) && media_video_ok($L['file'] ?? null)) {
+            $out['media'][] = ['video' => true, 'gfx' => null, 'opacity' => 100, 'anim' => anim_sanitize($L['anim'] ?? null)] + $L;
+        }
+    }
     $h = $film['hook'] ?? null;
     if (is_array($h) && footage_file_ok($h['file'] ?? null)) {
         $fid = 'hook' . substr(sha1($h['file']), 0, 6);
@@ -1548,12 +1554,39 @@ function sanitize_edit(array $in, array $current): array
         ? [['ref' => preg_replace('/[^a-z0-9]/', '', $it['ref'])], -600.0, 3600.0] : [[], $p0 - 600.0, $p1 + 600.0];   // item clip boleh memanjang ke footage tambahan (lihat edit_spill_main)
     // Media (gambar) di timeline: waktu tampil absolut, posisi titik tengah & lebar sebagai pecahan layar 1080x1920
     $edit['media'] = [];
-    foreach (array_slice((array) ($in['media'] ?? []), 0, 30) as $m) {
-        if (!overlay_file_ok($m['file'] ?? null)) {
+    foreach (array_slice((array) ($in['media'] ?? []), 0, 150) as $m) {
+        $isVid = media_video_ok($m['file'] ?? null);
+        if (!$isVid && !overlay_file_ok($m['file'] ?? null)) {
             continue;
         }
         [$ref, $lo, $hi] = $refRange($m);
         $s = $num($m['s'] ?? $lo, $lo, $hi);
+        if ($isVid) {
+            // Lapisan video (mis. footage clip narasi): diputar dari detik vin file-nya, boleh lebih besar dari layar (dipotong di tepi)
+            // & dibatasi kotak 'box' (area video bingkai, pecahan layar [kiri, atas, kanan, bawah])
+            $vdur = $num($m['vdur'] ?? 0, 0, 3600);
+            $vin = $num($m['vin'] ?? 0, 0, max(0, $vdur - 0.2));
+            $b = array_map(fn($v) => (float) $v, array_slice(array_values((array) ($m['box'] ?? [])), 0, 4));
+            $box = count($b) === 4 && $b[2] - $b[0] > 0.05 && $b[3] - $b[1] > 0.05 && min($b) >= 0 && max($b) <= 1 ? array_map(fn($v) => round($v, 4), $b) : null;
+            $edit['media'][] = $ref + [
+                'id' => preg_replace('/[^a-z0-9]/', '', (string) ($m['id'] ?? '')) ?: bin2hex(random_bytes(4)),
+                'file' => $m['file'],
+                'name' => mb_substr((string) ($m['name'] ?? ''), 0, 80),
+                's' => round($s, 3),
+                'e' => round($num($m['e'] ?? $s + 3, $s + 0.2, $vdur > 0 ? min($hi, $s + max(0.2, $vdur - $vin)) : $hi), 3),
+                'x' => round($num($m['x'] ?? 0.5, -3, 4), 4),
+                'y' => round($num($m['y'] ?? 0.5, -3, 4), 4),
+                'w' => round($num($m['w'] ?? 1, 0.05, 6), 4),
+                'opacity' => (int) $num($m['opacity'] ?? 100, 0, 100),
+                'anim' => anim_sanitize($m['anim'] ?? null),
+                'gfx' => null,
+                'video' => true,
+                'vin' => round($vin, 3),
+                'vdur' => round($vdur, 3),
+                'ar' => round($num($m['ar'] ?? 0.5625, 0.1, 10), 5),   // tinggi / lebar
+            ] + ($box ? ['box' => $box] : []) + (isset($m['scene']) ? ['scene' => (int) $num($m['scene'] ?? 0, 0, 999)] : []);
+            continue;
+        }
         $edit['media'][] = $ref + [
             'id' => preg_replace('/[^a-z0-9]/', '', (string) ($m['id'] ?? '')) ?: bin2hex(random_bytes(4)),
             'file' => $m['file'],
@@ -2302,6 +2335,81 @@ function overlay_file_ok($file): bool
     return is_string($file) && preg_match('/^[a-f0-9]{40}\.(png|jpg|webp)$/', $file) && is_file(OVERLAY_DIR . "/$file");
 }
 
+/** Lapisan video di track Media (footage clip narasi): MP4 nama sha1 di OVERLAY_DIR. */
+function media_video_ok($file): bool
+{
+    return is_string($file) && preg_match('/^[a-f0-9]{40}\.mp4$/', $file) && is_file(OVERLAY_DIR . "/$file");
+}
+
+/** Ukuran file lapisan video [lebar, tinggi] (disimpan sementara per proses). */
+function media_video_dims(string $file): array
+{
+    static $memo = [];
+    if (!isset($memo[$file])) {
+        $i = cprobe_lite(OVERLAY_DIR . "/$file");
+        $memo[$file] = [$i[0] ?: 1080, $i[1] ?: 1920];
+    }
+    return $memo[$file];
+}
+
+function cprobe_lite(string $path): array
+{
+    $j = json_decode((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=width,height -of json ' . escapeshellarg($path)), true);
+    return [(int) ($j['streams'][0]['width'] ?? 0), (int) ($j['streams'][0]['height'] ?? 0)];
+}
+
+/**
+ * Lapisan video [$cur] -> [$outLabel]: bagian file yang terlihat (di dalam layar & kotak 'box') saja yang dipotong lalu diskalakan,
+ * jadi footage yang jauh lebih besar dari layar tetap ringan dirender. Animasi masuk / keluar = fade (sama dengan pratinjau editor).
+ */
+function media_video_graph(array $m, int $i, string $cur, string $outLabel, float $s, float $e, float $k, string $tag): array
+{
+    $CW = 1080 * $k;
+    $CH = 1920 * $k;
+    [$iw, $ih] = media_video_dims($m['file']);
+    $lw = $CW * (float) $m['w'];
+    $lh = $lw * $ih / max(1, $iw);
+    $lx = $CW * (float) $m['x'] - $lw / 2;
+    $ly = $CH * (float) $m['y'] - $lh / 2;
+    $b = $m['box'] ?? [0, 0, 1, 1];
+    $vx0 = max($lx, $b[0] * $CW, 0);
+    $vy0 = max($ly, $b[1] * $CH, 0);
+    $vx1 = min($lx + $lw, $b[2] * $CW, $CW);
+    $vy1 = min($ly + $lh, $b[3] * $CH, $CH);
+    // Dibulatkan ke piksel genap terdekat (tepi yang menempel ke tepi layar / kotak tetap menempel, tanpa celah 1–2 px)
+    $ev = fn($v) => (int) round($v / 2) * 2;
+    [$vx0, $vy0, $vx1, $vy1] = [$ev($vx0), $ev($vy0), min($ev($vx1), (int) floor($CW / 2) * 2), min($ev($vy1), (int) floor($CH / 2) * 2)];
+    $ow = $vx1 - $vx0;
+    $oh = $vy1 - $vy0;
+    if ($ow < 4 || $oh < 4) {
+        return [];
+    }
+    $sx = max(0, ($vx0 - $lx) / $lw * $iw);
+    $sy = max(0, ($vy0 - $ly) / $lh * $ih);
+    $sw = min($iw - $sx, $ow / $lw * $iw);
+    $sh = min($ih - $sy, $oh / $lh * $ih);
+    $vin = (float) ($m['vin'] ?? 0);
+    $anim = $m['anim'] ?? null;
+    [$din, $dout] = anim_durations($anim, $e - $s);
+    $op = (int) ($m['opacity'] ?? 100);
+    $chain = 'movie=' . OVERLAY_DIR . '/' . $m['file'] . sprintf(',trim=start=%.3f:duration=%.3f,setpts=PTS-STARTPTS+%.3f/TB', $vin, $e - $s + 0.05, $s)
+        . sprintf(',crop=%.2f:%.2f:%.2f:%.2f,scale=%d:%d:flags=lanczos,setsar=1', $sw, $sh, $sx, $sy, $ow, $oh)
+        . ($ow / max(1, $sw) > 1.6 ? ',unsharp=5:5:0.8:5:5:0' : ($ow / max(1, $sw) > 1.15 ? ',unsharp=5:5:0.5:5:5:0' : ''));   // diperbesar: dipertajam tipis
+    if ($din > 0 || $dout > 0 || $op < 100) {
+        $chain .= ',format=rgba' . ($op < 100 ? sprintf(',colorchannelmixer=aa=%.3f', max(0, $op) / 100) : '');
+        if ($din > 0) {
+            $chain .= sprintf(',fade=t=in:st=%.3f:d=%.3f:alpha=1', $s, $din);
+        }
+        if ($dout > 0) {
+            $chain .= sprintf(',fade=t=out:st=%.3f:d=%.3f:alpha=1', $e - $dout, $dout);
+        }
+    }
+    return [
+        "{$chain}[mvid$tag$i]",
+        sprintf("[$cur][mvid$tag$i]overlay=x=%d:y=%d:eof_action=pass:enable='between(t,%.3f,%.3f)':format=auto[$outLabel]", $vx0, $vy0, $s, $e),
+    ];
+}
+
 /**
  * Potongan filtergraph untuk menempel gambar overlay (lower third) di video 1080x1920 berlabel [$in] -> [$out].
  * Mengembalikan '' kalau overlay tidak aktif. Posisi sama dengan pratinjau di editor.
@@ -2511,6 +2619,17 @@ function media_graph(array $edit, string $in, string $out, float $k = 1.0, strin
     foreach (array_values($edit['media'] ?? []) as $i => $m) {
         $s = max(0, $m['s'] - $t0);
         $e = min($dur, $m['e'] - $t0);
+        if (!empty($m['video'])) {
+            if ($e - $s < 0.05 || $hideMed || !media_video_ok($m['file'] ?? null)) {
+                continue;
+            }
+            $vg = media_video_graph($m, $i, $cur, "med$tag$i", $s, $e, $k, $tag);
+            if ($vg) {
+                array_push($parts, ...$vg);
+                $cur = "med$tag$i";
+            }
+            continue;
+        }
         if ($e - $s < 0.05 || !overlay_file_ok($m['file'] ?? null) || (!empty($m['gfx']) ? $hideGfx : $hideMed)) {
             continue;
         }

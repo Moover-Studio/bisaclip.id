@@ -279,6 +279,69 @@ function account_link_log(array $project, array $item, string $jobId): void
     @chmod(ACCOUNT_LINKS, 0666);
 }
 
+/* ---------- Unggahan sendiri: video milik user (bukan hasil clip) dijadikan "clip" di room akun, lalu dijadwalkan ke Repliz ---------- */
+const OWN_POST_MAX = 1024 * 1024 * 1024;   // 1 GB
+const OWN_POST_MAX_DUR = 20 * 60;          // 20 menit
+
+/**
+ * File unggahan ($part) → MP4 H.264 siap posting di downloads/, plus proyek & job "selesai" supaya alur Repliz yang sama
+ * (Jadwalkan post, kirim, status, kalender, room akun) langsung bisa dipakai. Hasil: ['project' => , 'iid' => , 'job' => ].
+ */
+function own_post_create(string $part, string $name, array $room, string $title, string $caption): array
+{
+    [$code, $out] = run_with_timeout(escapeshellarg(FFPROBE) . ' -v error -print_format json -show_format -show_streams ' . escapeshellarg($part), 60);
+    $pr = json_decode(implode("\n", (array) $out), true) ?: [];
+    $v = $a = null;
+    foreach ((array) ($pr['streams'] ?? []) as $st) {
+        if (($st['codec_type'] ?? '') === 'video' && !$v && empty($st['disposition']['attached_pic'])) {
+            $v = $st;
+        } elseif (($st['codec_type'] ?? '') === 'audio' && !$a) {
+            $a = $st;
+        }
+    }
+    $dur = (float) ($pr['format']['duration'] ?? 0);
+    if (!$v || $dur < 1) {
+        throw new InvalidArgumentException('File ini bukan video yang bisa diputar.');
+    }
+    if ($dur > OWN_POST_MAX_DUR) {
+        throw new InvalidArgumentException('Video maksimal ' . (OWN_POST_MAX_DUR / 60) . ' menit.');
+    }
+    $jid = bin2hex(random_bytes(8));
+    $pid = bin2hex(random_bytes(8));
+    $iid = bin2hex(random_bytes(4));
+    $file = "own_$jid.mp4";
+    $dest = DOWNLOAD_DIR . "/$file";
+    // Sudah H.264 + AAC (format yang diterima semua platform): cukup dirapikan tanpa encode ulang; selain itu diencode ulang
+    $copy = ($v['codec_name'] ?? '') === 'h264' && in_array($v['pix_fmt'] ?? '', ['yuv420p', 'yuvj420p'], true) && (!$a || ($a['codec_name'] ?? '') === 'aac');
+    $args = $copy ? '-map 0:v:0 -map 0:a:0? -c copy'
+        : '-map 0:v:0 -map 0:a:0? -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -c:a aac -b:a 160k';
+    [$code, $log] = run_with_timeout(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -i ' . escapeshellarg($part) . " $args -movflags +faststart " . escapeshellarg($dest), 1500);
+    if ($code !== 0 || !is_file($dest) || filesize($dest) < 1000) {
+        @unlink($dest);
+        throw new RuntimeException('Video gagal diproses: ' . mb_substr(trim(implode(' ', (array) $log)), 0, 200));
+    }
+    @chmod($dest, 0666);
+    @unlink($part);
+    $title = mb_substr(trim($title) !== '' ? trim($title) : pathinfo($name, PATHINFO_FILENAME), 0, 100);
+    $item = ['iid' => $iid, 'own' => true, 'title' => $title, 'caption' => mb_substr(trim($caption), 0, 2200), 'hashtags' => [],
+        'start' => 0, 'end' => round($dur, 2), 'layout' => 'own', 'subtitles' => false, 'hook_text' => '', 'job_id' => $jid,
+        'link_room' => ['key' => (string) $room['key'], 'name' => (string) $room['name']]];
+    $project = ['id' => $pid, 'own' => true, 'analysis_id' => '', 'created_at' => time(), 'items' => [$item],
+        'video' => ['title' => 'Unggahan sendiri', 'url' => '', 'thumbnail' => '', 'duration' => round($dur, 2)]];
+    write_project($project);
+    $now = time();
+    write_job(['id' => $pid, 'kind' => 'project', 'own' => true, 'analysis_id' => '', 'title' => 'Unggahan sendiri', 'thumbnail' => '', 'url' => '',
+        'clip_count' => 1, 'status' => 'done', 'created_at' => $now, 'updated_at' => $now]);
+    write_job(['id' => $jid, 'mode' => 'own', 'mode_label' => 'Unggahan sendiri', 'own' => true, 'url' => '', 'title' => $title,
+        'project_id' => $pid, 'item_id' => $iid, 'analysis_id' => '', 'start' => 0, 'end' => round($dur, 2),
+        'status' => 'done', 'stage' => 'Selesai', 'progress' => 100, 'file' => $file, 'path' => $dest, 'size' => filesize($dest),
+        'room_link' => $item['link_room'], 'source_name' => mb_substr($name, 0, 120),
+        'result' => ['duration' => round($dur, 2), 'resolution' => ($v['width'] ?? 0) . '×' . ($v['height'] ?? 0), 'vcodec' => 'h264', 'acodec' => $a ? 'aac' : null],
+        'created_at' => $now, 'updated_at' => $now]);
+    account_link_log($project, $item, $jid);
+    return ['project' => $pid, 'iid' => $iid, 'job' => $jid];
+}
+
 /** Kunci room akun: nama akun Repliz dinormalkan (akun bernama sama di beberapa platform = satu room). */
 function repliz_room_key(array $a): string
 {
@@ -1966,6 +2029,125 @@ switch ($action) {
             respond(['error' => $e->getMessage()], 502);
         }
 
+    case 'own_post_ai':
+        // Judul + caption + hashtag untuk video unggahan sendiri: AI melihat beberapa frame (diambil di browser) + nama file + keterangan user
+        require_once __DIR__ . '/gemini.php';
+        $body = input();
+        $frames = array_slice(array_values(array_filter((array) ($body['frames'] ?? []), 'is_string')), 0, 6);
+        $parts = [];
+        $pre = 'data:image/jpeg;base64,';
+        foreach ($frames as $f) {
+            $b64 = str_starts_with($f, $pre) ? substr($f, strlen($pre)) : '';
+            if ($b64 !== '' && strlen($b64) < 900000 && strspn($b64, 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=') === strlen($b64)) {
+                $parts[] = ['inlineData' => ['mimeType' => 'image/jpeg', 'data' => $b64]];
+            }
+        }
+        if (!$parts) {
+            respond(['error' => 'Frame video tidak terbaca. Coba pilih ulang videonya.'], 400);
+        }
+        $clean = fn($s, $n) => mb_substr(trim(preg_replace('/\s+/u', ' ', (string) $s)), 0, $n);
+        $fname = $clean(preg_replace('/\.[^.]+$/', '', (string) ($body['name'] ?? '')), 120);
+        $hint = $clean($body['hint'] ?? '', 500);
+        $roomName = $clean($body['room'] ?? '', 80);
+        $plats = $clean($body['platforms'] ?? '', 80);
+        $dur = (int) ($body['duration'] ?? 0);
+        $prev = array_slice(array_filter(array_map(fn($t) => $clean($t, 100), (array) ($body['recent'] ?? []))), 0, 6);
+        $prompt = "Kamu social media copywriter untuk konten video pendek di Indonesia.\n"
+            . "Berikut " . count($parts) . " frame berurutan dari satu video" . ($dur ? " berdurasi ±{$dur} detik" : '') . ".\n"
+            . ($fname !== '' ? "Nama file: \"$fname\" (bisa tidak bermakna, abaikan kalau acak).\n" : '')
+            . ($roomName !== '' ? "Akun tujuan: \"$roomName\"" . ($plats !== '' ? " ($plats)" : '') . ".\n" : '')
+            . ($prev ? "Judul konten akun ini sebelumnya (ikuti gaya bahasanya):\n- " . implode("\n- ", $prev) . "\n" : '')
+            . ($hint !== '' ? "Keterangan dari kreator (WAJIB diikuti, ini sumber fakta utama): \"$hint\"\n" : '')
+            . "\nTulis:\n"
+            . "1. title: judul video maks. 80 karakter, memancing rasa penasaran tapi jujur sesuai isi video, tanpa hashtag, boleh 1 emoji.\n"
+            . "2. caption: 1–3 kalimat pendek untuk TikTok/Reels/Shorts, natural (bukan bahasa iklan), boleh ajakan ringan komentar. Tanpa hashtag.\n"
+            . "3. hashtags: 4–6 hashtag relevan tanpa spasi (campur umum & spesifik), tanpa tanda #.\n"
+            . "Aturan: hanya tulis yang terlihat di frame atau disebut keterangan. Jangan mengarang nama orang, tempat, angka, atau kejadian yang tidak terlihat. "
+            . "Kalau ada teks di layar, boleh dipakai. Bahasa Indonesia santai kecuali teks video jelas berbahasa lain.";
+        array_unshift($parts, ['text' => $prompt]);
+        $schema = ['type' => 'OBJECT', 'properties' => [
+            'title' => ['type' => 'STRING'], 'caption' => ['type' => 'STRING'],
+            'hashtags' => ['type' => 'ARRAY', 'items' => ['type' => 'STRING']],
+        ], 'required' => ['title', 'caption', 'hashtags']];
+        try {
+            [$res] = gemini_generate($parts, $schema, '', null, 0.8);
+        } catch (Throwable $e) {
+            respond(['error' => 'AI gagal membuat judul & caption: ' . $e->getMessage()], 502);
+        }
+        $tags = [];
+        foreach ((array) ($res['hashtags'] ?? []) as $t) {
+            $t = preg_replace('/[^\p{L}\p{N}_]/u', '', (string) $t);
+            if ($t !== '' && !in_array(mb_strtolower($t), array_map('mb_strtolower', $tags), true)) {
+                $tags[] = $t;
+            }
+        }
+        respond([
+            'title' => mb_substr(trim((string) ($res['title'] ?? '')), 0, 100),
+            'caption' => mb_substr(trim((string) ($res['caption'] ?? '')), 0, 1800),
+            'hashtags' => array_slice($tags, 0, 8),
+        ]);
+
+    case 'own_post_chunk':
+        // Unggahan sendiri ke room akun: file video diunggah per potongan 8 MB; potongan terakhir → diproses jadi clip room akun itu
+        $idx = (int) ($_POST['idx'] ?? 0);
+        $total = max(1, (int) ($_POST['total'] ?? 1));
+        $size = (int) ($_POST['size'] ?? 0);
+        $chunk = $_FILES['chunk'] ?? null;
+        if (!$chunk || ($chunk['error'] ?? 1) !== UPLOAD_ERR_OK) {
+            respond(['error' => 'Potongan file gagal diterima. Coba lagi.'], 400);
+        }
+        if ($size > OWN_POST_MAX) {
+            respond(['error' => 'Ukuran video maksimal ' . (OWN_POST_MAX >> 30) . ' GB.'], 400);
+        }
+        $dir = TMP_DIR . '/uploads';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0777, true);
+            @chmod($dir, 0777);
+        }
+        if ($idx === 0) {
+            foreach (glob("$dir/*.part") ?: [] as $old) {
+                if (filemtime($old) < time() - 86400) {
+                    @unlink($old);
+                }
+            }
+            $uid = bin2hex(random_bytes(8));
+        } else {
+            $uid = (string) ($_POST['uid'] ?? '');
+            if (!valid_job_id($uid) || !is_file("$dir/$uid.part")) {
+                respond(['error' => 'Unggahan tidak dikenal. Coba unggah ulang.'], 400);
+            }
+        }
+        $part = "$dir/$uid.part";
+        file_put_contents($part, file_get_contents($chunk['tmp_name']), ($idx === 0 ? 0 : FILE_APPEND) | LOCK_EX);
+        clearstatcache(true, $part);
+        if (filesize($part) > OWN_POST_MAX) {
+            @unlink($part);
+            respond(['error' => 'Ukuran video maksimal ' . (OWN_POST_MAX >> 30) . ' GB.'], 400);
+        }
+        if ($idx < $total - 1) {
+            respond(['uid' => $uid, 'ok' => true]);
+        }
+        // Potongan terakhir: room akun tujuan harus ada di Repliz
+        $g = (string) ($_POST['g'] ?? '');
+        try {
+            $rooms = repliz_key() ? repliz_rooms(repliz_accounts(false, true)) : [];
+        } catch (Throwable $e) {
+            $rooms = [];
+        }
+        if (empty($rooms[$g])) {
+            @unlink($part);
+            respond(['error' => 'Akun tujuan tidak ditemukan di Repliz.'], 404);
+        }
+        set_time_limit(1800);
+        try {
+            $r = own_post_create($part, (string) ($_POST['name'] ?? 'video'), ['key' => $g, 'name' => $rooms[$g][0]['name'] ?: $rooms[$g][0]['username']],
+                (string) ($_POST['title'] ?? ''), (string) ($_POST['caption'] ?? ''));
+        } catch (Throwable $e) {
+            @unlink($part);
+            respond(['error' => $e->getMessage()], 400);
+        }
+        respond(['done' => true] + $r);
+
     case 'account_room_clean':
         // Bersihkan daftar clip di room akun: buang clip yang dipilih (mis. file-nya sudah terhapus) dari daftar room ini saja
         $in = input();
@@ -2009,7 +2191,7 @@ switch ($action) {
                     'aid' => $r['aid'], 'start' => $r['start'], 'end' => $r['end'], 't' => $r['t'],
                     'status' => $job['status'] ?? 'gone', 'progress' => (float) ($job['progress'] ?? 0),
                     'file' => ($job['status'] ?? '') === 'done' && !empty($job['file']) && is_file(DOWNLOAD_DIR . '/' . basename($job['file'])) ? $job['file'] : '',
-                    'platforms' => $plats];
+                    'platforms' => $plats, 'own' => !empty($job['own'])];
             }
             usort($out, fn($a, $b) => $b['t'] <=> $a['t']);
             return $out;
@@ -4965,7 +5147,8 @@ switch ($action) {
         $jobs = [];
         foreach (glob(JOBS_DIR . '/*.json') as $file) {
             $job = json_decode((string) file_get_contents($file), true);
-            if (is_array($job)) {
+            // Unggahan sendiri (video user yang dijadwalkan dari halaman akun) bukan room clip: tidak tampil di daftar room / riwayat
+            if (is_array($job) && empty($job['own'])) {
                 $jobs[] = $job;
             }
         }
