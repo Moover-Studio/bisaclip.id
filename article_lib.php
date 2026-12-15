@@ -85,7 +85,7 @@ function art_http(string $url, string $referer = '', int $timeout = 25, int $max
 
 function art_http_once(string $url, string $referer, int $timeout, int $max, bool $wiki): array
 {
-    $ch = curl_init($url);
+    $ch = http_init($url);
     $buf = '';
     curl_setopt_array($ch, [
         CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 6, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 12,
@@ -244,8 +244,8 @@ function art_store_image(string $cid, string $bytes, string $src, string $url = 
     if (!is_file($file)) {
         $raw = $file . '.src';
         file_put_contents($raw, $bytes);
-        exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($raw)
-            . " -frames:v 1 -vf \"scale='min(2400,iw)':'min(2400,ih)':force_original_aspect_ratio=decrease,format=yuvj420p\" -q:v 2 " . escapeshellarg($file) . ' 2>&1', $o, $code);
+        sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($raw)
+            . " -frames:v 1 -vf \"scale='min(2400,iw)':'min(2400,ih)':force_original_aspect_ratio=decrease,format=yuvj420p\" -q:v 2 " . sh_arg($file) . ' 2>&1', $o, $code);
         @unlink($raw);
         if ($code !== 0 || !is_file($file)) {
             @unlink($file);
@@ -259,7 +259,7 @@ function art_store_image(string $cid, string $bytes, string $src, string $url = 
         return null;
     }
     $thumb = campaign_pub_dir($cid) . "/img_$imid.jpg";
-    exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($file) . ' -vf scale=360:-2 -q:v 4 ' . escapeshellarg($thumb));
+    sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($file) . ' -vf scale=360:-2 -q:v 4 ' . sh_arg($thumb));
     @chmod($thumb, 0666);
     return ['id' => $imid, 'src' => $src, 'url' => $url, 'w' => $sz[0], 'h' => $sz[1], 'thumb' => "previews/campaign/$cid/img_$imid.jpg",
         'label' => '', 'kind' => '', 'relevant' => null, 'parts' => [], 'off' => false, 'added' => time()];
@@ -270,7 +270,7 @@ function art_inline(string $file, int $w = 640): array
 {
     $tmp = $file . ".g$w.jpg";
     if (!is_file($tmp)) {
-        exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($file) . " -vf \"scale='min($w,iw)':-2\" -q:v 5 " . escapeshellarg($tmp));
+        sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($file) . " -vf \"scale='min($w,iw)':-2\" -q:v 5 " . sh_arg($tmp));
     }
     return ['inline_data' => ['mime_type' => 'image/jpeg', 'data' => base64_encode((string) @file_get_contents($tmp))]];
 }
@@ -580,8 +580,8 @@ function art_tts(string $script, string $voice, string $tone, string $lang, stri
     file_put_contents($raw, $audio[0]);
     $in = stripos($audio[1], 'l16') !== false ? '-f s16le -ar ' . (preg_match('/rate=(\d+)/', $audio[1], $r) ? $r[1] : 24000) . ' -ac 1 -i ' : '-i ';
     $trim = 'silenceremove=start_periods=1:start_threshold=-45dB,areverse,silenceremove=start_periods=1:start_threshold=-45dB,areverse';
-    exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error ' . $in . escapeshellarg($raw)
-        . " -af '$trim,loudnorm=I=-15:TP=-1.5:LRA=11,aformat=sample_rates=48000:channel_layouts=stereo' " . escapeshellarg($out) . ' 2>&1', $tail, $code);
+    sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error ' . $in . sh_arg($raw)
+        . " -af '$trim,loudnorm=I=-15:TP=-1.5:LRA=11,aformat=sample_rates=48000:channel_layouts=stereo' " . sh_arg($out) . ' 2>&1', $tail, $code);
     @unlink($raw);
     if ($code !== 0 || !is_file($out)) {
         throw new RuntimeException('Gagal menyiapkan voice over.');
@@ -733,7 +733,7 @@ function run_article_build(string $id, array $job, string $tmpDir, string $cance
     // 3. Waktu tiap scene dari transkrip voice over
     $stage('Menyelaraskan visual dengan suara…', 35);
     $wav16 = "$tmpDir/vo16.wav";
-    exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($vo) . ' -ac 1 -ar 16000 -c:a pcm_s16le ' . escapeshellarg($wav16));
+    sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($vo) . ' -ac 1 -ar 16000 -c:a pcm_s16le ' . sh_arg($wav16));
     try {
         $words = whisper_words($wav16, $set['lang'], $tmpDir, $cancelFlag);
     } catch (Cancelled $e) {
@@ -778,9 +778,9 @@ function run_article_build(string $id, array $job, string $tmpDir, string $cance
         $im = $byImg[$sh['img']];
         $vf = art_shot_filter($im, $sh['part'], $sh['motion'], $W, $H, $frames, $fps);
         $out = sprintf('%s/s%03d.mp4', $tmpDir, $k);
-        [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -loop 1 -framerate ' . $fps . ' -i '
-            . escapeshellarg(art_img_file($cid, $im['id'])) . ' -filter_complex ' . escapeshellarg("[0:v]$vf,trim=end_frame={$frames}[v]")
-            . " -map '[v]' -frames:v $frames -c:v libx264 -preset veryfast -crf 17 -pix_fmt yuv420p -r $fps " . escapeshellarg($out), fn() => null, $cancelFlag, 300);
+        [$code, $tail] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -loop 1 -framerate ' . $fps . ' -i '
+            . sh_arg(art_img_file($cid, $im['id'])) . ' -filter_complex ' . sh_arg("[0:v]$vf,trim=end_frame={$frames}[v]")
+            . " -map '[v]' -frames:v $frames -c:v libx264 -preset veryfast -crf 17 -pix_fmt yuv420p -r $fps " . sh_arg($out), fn() => null, $cancelFlag, 300);
         if ($code !== 0 || !is_file($out)) {
             throw new RuntimeException('Gagal merender visual: ' . error_from($tail));
         }
@@ -798,9 +798,9 @@ function run_article_build(string $id, array $job, string $tmpDir, string $cance
         @chmod(SOURCES_DIR, 0777);
     }
     $src = source_file($aid);
-    [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . escapeshellarg($list)
-        . ' -i ' . escapeshellarg($vo) . " -map 0:v -map 1:a -c:v copy -af apad -t $total -c:a aac -b:a 256k -ar 48000 -movflags +faststart "
-        . escapeshellarg($src), fn() => null, $cancelFlag, 600);
+    [$code, $tail] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . sh_arg($list)
+        . ' -i ' . sh_arg($vo) . " -map 0:v -map 1:a -c:v copy -af apad -t $total -c:a aac -b:a 256k -ar 48000 -movflags +faststart "
+        . sh_arg($src), fn() => null, $cancelFlag, 600);
     if ($code !== 0 || !is_file($src)) {
         throw new RuntimeException('Gagal menggabungkan video: ' . error_from($tail));
     }

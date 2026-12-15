@@ -169,7 +169,7 @@ switch ($action) {
             $mh = curl_multi_init();
             $hs = [];
             foreach ($wave as $model) {
-                $ch = curl_init(GEMINI_BASE . "/v1beta/models/$model:generateContent");
+                $ch = http_init(GEMINI_BASE . "/v1beta/models/$model:generateContent");
                 curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $payload, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 150,
                     CURLOPT_CONNECTTIMEOUT => 20, CURLOPT_HTTPHEADER => ['x-goog-api-key: ' . gemini_key(), 'Content-Type: application/json']]);
                 curl_multi_add_handle($mh, $ch);

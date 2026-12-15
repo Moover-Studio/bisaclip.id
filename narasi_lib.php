@@ -114,9 +114,9 @@ function nar_asset_add(string $owner, string $tmp, string $name): array
         'w' => (int) $info['width'], 'h' => (int) $info['height'], 'dur' => $kind === 'video' ? round((float) $info['duration'], 2) : 0];
     rename($tmp, nar_asset_file($owner, $a));
     @chmod(nar_asset_file($owner, $a), 0666);
-    exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . ($kind === 'video' ? ' -ss ' . sprintf('%.2f', $a['dur'] / 2) : '')
-        . ' -i ' . escapeshellarg(nar_asset_file($owner, $a)) . ' -frames:v 1 -vf ' . escapeshellarg('scale=640:640:force_original_aspect_ratio=decrease')
-        . ' -q:v 4 ' . escapeshellarg("$dir/$aid.jpg"));
+    sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . ($kind === 'video' ? ' -ss ' . sprintf('%.2f', $a['dur'] / 2) : '')
+        . ' -i ' . sh_arg(nar_asset_file($owner, $a)) . ' -frames:v 1 -vf ' . sh_arg('scale=640:640:force_original_aspect_ratio=decrease')
+        . ' -q:v 4 ' . sh_arg("$dir/$aid.jpg"));
     @chmod("$dir/$aid.jpg", 0666);
     $list = nar_assets($owner);
     $list[] = $a;
@@ -158,7 +158,7 @@ const NAR_IDEA_FLAVORS = ['fakta', 'kisah nyata', 'dokumenter', 'kenapa', 'bagai
 /** Judul video YouTube nyata untuk bahan ide: [[title, views, channel], …] (cepat, tanpa unduh). */
 function nar_idea_sources(string $query, int $n = 30, bool $newest = false): array
 {
-    $cmd = ytdlp_cmd() . ' --flat-playlist -J --no-warnings --socket-timeout 15 -- ' . escapeshellarg(($newest ? "ytsearchdate$n:" : "ytsearch$n:") . $query);
+    $cmd = ytdlp_cmd() . ' --flat-playlist -J --no-warnings --socket-timeout 15 -- ' . sh_arg(($newest ? "ytsearchdate$n:" : "ytsearch$n:") . $query);
     [$code, $raw] = run_with_timeout($cmd, 35);
     $d = json_decode((string) $raw, true);
     if ($code !== 0 || !is_array($d)) {
@@ -609,7 +609,7 @@ function nar_cc_check(array $ids): array
     require_once __DIR__ . '/bahan_lib.php';
     $cmds = [];
     foreach ($ids as $id) {
-        $cmds[$id] = ytdlp_cmd() . ' --skip-download --no-warnings --socket-timeout 15 --print "%(license)s" -- ' . escapeshellarg("https://www.youtube.com/watch?v=$id");
+        $cmds[$id] = ytdlp_cmd() . ' --skip-download --no-warnings --socket-timeout 15 --print "%(license)s" -- ' . sh_arg("https://www.youtube.com/watch?v=$id");
     }
     $out = [];
     foreach (array_chunk($cmds, 8, true) as $chunk) {
@@ -632,7 +632,7 @@ function nar_search(string $query, int $n, string $cancelFlag, bool $shorts = fa
         $src = $shorts ? 'https://www.youtube.com/results?search_query=' . rawurlencode($query) . '&sp=EgIQCQ%253D%253D' : "ytsearch$n:$query";
     }
     $byUrl = $shorts || nar_safe();
-    [$code, $tail] = run(ytdlp_cmd() . ' --flat-playlist -J --no-warnings --socket-timeout 20' . ($byUrl ? " --playlist-end $n" : '') . ' -- ' . escapeshellarg($src),
+    [$code, $tail] = run(ytdlp_cmd() . ' --flat-playlist -J --no-warnings --socket-timeout 20' . ($byUrl ? " --playlist-end $n" : '') . ' -- ' . sh_arg($src),
         fn() => null, $cancelFlag, 60);
     $d = json_decode(implode("\n", $tail), true);
     if ($code !== 0 || !is_array($d)) {
@@ -908,8 +908,8 @@ function nar_photo_fallback(array $moments, array $cands, int $scene, array $use
 function nar_verify(string $seg, array $scene, string $topic, string $prevJpg, string $jpg): ?float
 {
     $d = (float) cprobe($seg)['duration'];
-    exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.2f', max(0.3, $d / 2)) . ' -i ' . escapeshellarg($seg)
-        . ' -frames:v 1 -vf scale=480:-2 -q:v 4 ' . escapeshellarg($jpg));
+    sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.2f', max(0.3, $d / 2)) . ' -i ' . sh_arg($seg)
+        . ' -frames:v 1 -vf scale=480:-2 -q:v 4 ' . sh_arg($jpg));
     if (!is_file($jpg)) {
         return null;
     }
@@ -989,7 +989,7 @@ function nar_seg_valid(string $f, float $min = 0.5): bool
         return false;
     }
     $o = [];
-    exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -v error -i ' . escapeshellarg($f) . ' -map 0:v:0 -f null - 2>&1', $o, $code);
+    sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -v error -i ' . sh_arg($f) . ' -map 0:v:0 -f null - 2>&1', $o, $code);
     return $code === 0 && !preg_grep('/invalid data|error|corrupt|terminating/i', $o);
 }
 
@@ -1009,7 +1009,7 @@ function nar_dl_range(float $a, float $len, float $dur): array
 function nar_clean_window(string $seg, float $want, float $len): array
 {
     $D = (float) cprobe($seg)['duration'];
-    exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel info -i ' . escapeshellarg($seg)
+    sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -loglevel info -i ' . sh_arg($seg)
         . " -an -vf \"scale=320:-2,select='gt(scene,0.3)',showinfo\" -f null - 2>&1", $o);
     $cuts = [];
     foreach ($o as $l) {
@@ -1066,14 +1066,14 @@ function nar_download_cmd(string $vid, float $a, float $len, float $dur, string 
             return 'false';   // tidak bisa diunduh (premium / kuota habis): dianggap gagal, diganti footage lain
         }
     }
-    return ytdlp_cmd() . ' --no-playlist --no-warnings --no-mtime --socket-timeout 20 --retries 3 --ffmpeg-location ' . escapeshellarg(dirname(FFMPEG))
-        . ' -f ' . escapeshellarg(nar_vertical()
+    return ytdlp_cmd() . ' --no-playlist --no-warnings --no-mtime --socket-timeout 20 --retries 3 --ffmpeg-location ' . sh_arg(dirname(FFMPEG))
+        . ' -f ' . sh_arg(nar_vertical()
             // 9:16: footage landscape s.d. 4K (dipotong tengahnya → tetap tajam); Shorts / video vertikal s.d. 1080×1920 penuh
             ? 'bv*[height<=2160][aspect_ratio>=1]/bv*[width<=1080][aspect_ratio<1]/b'
             // 1:1: cukup 1080p. Dulu batas "tinggi ≤ 1080" membuat video vertikal ikut turun ke 608×1080
             : 'bv*[height<=1080][aspect_ratio>=1][vcodec^=avc1]/bv*[height<=1080][aspect_ratio>=1]/bv*[width<=1080][aspect_ratio<1]/b[height<=1080]/b')
-        . ' --download-sections ' . escapeshellarg(sprintf('*%.2f-%.2f', $a, $b)) . ' -o ' . escapeshellarg("$tmp.%(ext)s")
-        . ' -- ' . escapeshellarg("https://www.youtube.com/watch?v=$vid");
+        . ' --download-sections ' . sh_arg(sprintf('*%.2f-%.2f', $a, $b)) . ' -o ' . sh_arg("$tmp.%(ext)s")
+        . ' -- ' . sh_arg("https://www.youtube.com/watch?v=$vid");
 }
 
 /** Hasil unduhan yt-dlp dirapikan jadi $out; true kalau berhasil. */
@@ -1103,7 +1103,7 @@ function nar_parallel(array $cmds, int $n, string $cancelFlag, ?callable $onDone
     while ($queue || $running) {
         while ($queue && count($running) < $n) {
             $key = array_key_first($queue);
-            $p = proc_open(['/bin/sh', '-c', $queue[$key] . ' >/dev/null 2>&1'], [], $pipes);
+            $p = sh_start($queue[$key] . ' >/dev/null 2>&1');
             unset($queue[$key]);
             if (is_resource($p)) {
                 $running[$key] = $p;
@@ -1121,7 +1121,7 @@ function nar_parallel(array $cmds, int $n, string $cancelFlag, ?callable $onDone
         }
         if (file_exists($cancelFlag)) {
             foreach ($running as $p) {
-                proc_terminate($p);
+                proc_kill($p);
             }
             throw new Cancelled();
         }
@@ -1240,8 +1240,8 @@ function nar_layer_finish(string $tmp): ?array
     $thumb = OVERLAY_DIR . "/$sha.thumb.jpg";
     if (!is_file($thumb)) {
         // Thumbnail dari tengah potongan (frame awal sering masih gelap / transisi)
-        exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.2f', max(0, (float) $i['duration'] / 2)) . ' -i ' . escapeshellarg($dest)
-            . ' -frames:v 1 -vf scale=320:-2 -q:v 4 ' . escapeshellarg($thumb));
+        sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.2f', max(0, (float) $i['duration'] / 2)) . ' -i ' . sh_arg($dest)
+            . ' -frames:v 1 -vf scale=320:-2 -q:v 4 ' . sh_arg($thumb));
         @chmod($thumb, 0666);
     }
     return $i['width'] ? ['file' => "$sha.mp4", 'iw' => (int) $i['width'], 'ih' => (int) $i['height'], 'dur' => (float) $i['duration']] : null;
@@ -1252,9 +1252,9 @@ function nar_layer_video(string $seg, float $off, float $speed, int $fps, int $f
 {
     [$lw, $lh] = nar_layer_size($sw, $sh, $W, $H);
     $slow = $speed < 0.999 ? sprintf('setpts=PTS/%.3f,', $speed) : '';
-    [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $off) . ' -i ' . escapeshellarg($seg)
-        . ' -filter_complex ' . escapeshellarg("[0:v]{$slow}fps=$fps,{$denoise}scale=$lw:$lh:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=2,trim=end_frame={$frames},format=yuv420p[v]")
-        . " -map '[v]' -an -frames:v $frames -c:v libx264 -preset veryfast -crf 19 -g 15 -pix_fmt yuv420p -r $fps -movflags +faststart " . escapeshellarg($tmp),
+    [$code] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $off) . ' -i ' . sh_arg($seg)
+        . ' -filter_complex ' . sh_arg("[0:v]{$slow}fps=$fps,{$denoise}scale=$lw:$lh:flags=lanczos,setsar=1,tpad=stop_mode=clone:stop_duration=2,trim=end_frame={$frames},format=yuv420p[v]")
+        . " -map '[v]' -an -frames:v $frames -c:v libx264 -preset veryfast -crf 19 -g 15 -pix_fmt yuv420p -r $fps -movflags +faststart " . sh_arg($tmp),
         fn() => null, $cancelFlag, 300);
     return $code === 0 ? nar_layer_finish($tmp) : null;
 }
@@ -1265,10 +1265,10 @@ function nar_layer_asset(array $cand, float $start, int $frames, int $fps, int $
     $len = $frames / $fps;
     [$lw, $lh] = nar_layer_size((int) $cand['w'], (int) $cand['h'], $W, $H);
     if ($cand['kind'] === 'image') {
-        $in = '-loop 1 -framerate ' . $fps . ' -t ' . sprintf('%.3f', $len + 1) . ' -i ' . escapeshellarg($cand['file']);
+        $in = '-loop 1 -framerate ' . $fps . ' -t ' . sprintf('%.3f', $len + 1) . ' -i ' . sh_arg($cand['file']);
     } else {
         $start = max(0, min($start, $cand['dur'] - $len));
-        $in = '-ss ' . sprintf('%.3f', $start) . ' -i ' . escapeshellarg($cand['file']);
+        $in = '-ss ' . sprintf('%.3f', $start) . ' -i ' . sh_arg($cand['file']);
     }
     $zoom = '';
     if ($push > 0) {
@@ -1278,10 +1278,10 @@ function nar_layer_asset(array $cand, float $start, int $frames, int $fps, int $
         $zoom = sprintf(",scale=%d:%d:flags=lanczos,zoompan=z='1+%.4f*on/%d':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=%dx%d:fps=%d",
             $zw, $zh, $push, max(1, $frames), $lw, $lh, $fps);
     }
-    [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error ' . $in
-        . ' -filter_complex ' . escapeshellarg("[0:v]fps=$fps,scale=$lw:$lh:flags=lanczos,setsar=1{$zoom}" . nar_grain_filter($grain)
+    [$code] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error ' . $in
+        . ' -filter_complex ' . sh_arg("[0:v]fps=$fps,scale=$lw:$lh:flags=lanczos,setsar=1{$zoom}" . nar_grain_filter($grain)
             . ",tpad=stop_mode=clone:stop_duration=60,trim=end_frame={$frames},setsar=1,format=yuv420p[v]")
-        . " -map '[v]' -an -frames:v $frames -c:v libx264 -preset veryfast -crf 19 -g 15 -pix_fmt yuv420p -r $fps -movflags +faststart " . escapeshellarg($tmp),
+        . " -map '[v]' -an -frames:v $frames -c:v libx264 -preset veryfast -crf 19 -g 15 -pix_fmt yuv420p -r $fps -movflags +faststart " . sh_arg($tmp),
         fn() => null, $cancelFlag, 300);
     return $code === 0 ? nar_layer_finish($tmp) : null;
 }
@@ -1315,19 +1315,19 @@ function nar_render_asset(array $cand, float $start, int $frames, int $fps, int 
     [$fw, $fh] = $same ? [$W, $H] : [(int) (round($W * 0.9 / 2) * 2), (int) (round($H * 0.88 / 2) * 2)];
     $cover = !empty($cand['cover']);   // penuh layar (dipotong sedikit di tepi)
     if ($cand['kind'] === 'image') {
-        $in = '-loop 1 -framerate ' . $fps . ' -t ' . sprintf('%.3f', $len + 1) . ' -i ' . escapeshellarg($cand['file']);
+        $in = '-loop 1 -framerate ' . $fps . ' -t ' . sprintf('%.3f', $len + 1) . ' -i ' . sh_arg($cand['file']);
     } else {
         $start = max(0, min($start, $cand['dur'] - $len));
-        $in = '-ss ' . sprintf('%.3f', $start) . ' -i ' . escapeshellarg($cand['file']);
+        $in = '-ss ' . sprintf('%.3f', $start) . ' -i ' . sh_arg($cand['file']);
     }
     $fg = "scale=$fw:$fh:force_original_aspect_ratio=decrease:flags=lanczos,setsar=1";
     $vf = $cover ? "[0:v]fps=$fps," . nar_cover_filter((int) $cand['w'], (int) $cand['h'], $W, $H, (float) ($cand['cx'] ?? 0.5), (float) ($cand['cy'] ?? 0.5)) . ',setsar=1[c]'
         : ($same ? "[0:v]fps=$fps,$fg,pad=$W:$H:(ow-iw)/2:(oh-ih)/2,setsar=1[c]"
         : "[0:v]fps=$fps,split[a][b];[a]scale=$W:$H:force_original_aspect_ratio=increase,crop=$W:$H,boxblur=40:3,eq=brightness=-0.22:saturation=0.85[bg];"
             . "[b]$fg"."[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[c]");
-    [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error ' . $in
-        . ' -filter_complex ' . escapeshellarg("$vf;[c]tpad=stop_mode=clone:stop_duration=60,trim=end_frame={$frames}{$post},setsar=1,format=yuv420p[v]")
-        . " -map '[v]' -an -frames:v $frames -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps " . escapeshellarg($out), fn() => null, $cancelFlag, 300);
+    [$code, $tail] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error ' . $in
+        . ' -filter_complex ' . sh_arg("$vf;[c]tpad=stop_mode=clone:stop_duration=60,trim=end_frame={$frames}{$post},setsar=1,format=yuv420p[v]")
+        . " -map '[v]' -an -frames:v $frames -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps " . sh_arg($out), fn() => null, $cancelFlag, 300);
     if ($code !== 0 || !is_file($out)) {
         throw new RuntimeException('Gagal menyiapkan bahan "' . $cand['title'] . '": ' . error_from($tail));
     }
@@ -1348,16 +1348,16 @@ function nar_subject_track(string $file, float $off = 0.0, float $len = 0.0, flo
         return $none;
     }
     $h = max(2, (int) (round($w * $info['height'] / $info['width'] / 2) * 2));
-    $in = $image ? ' -i ' . escapeshellarg($file) . ' -frames:v 1'
-        : ' -ss ' . sprintf('%.3f', $off) . ' -i ' . escapeshellarg($file) . ($len > 0 ? ' -t ' . sprintf('%.3f', $len) : '');
+    $in = $image ? ' -i ' . sh_arg($file) . ' -frames:v 1'
+        : ' -ss ' . sprintf('%.3f', $off) . ' -i ' . sh_arg($file) . ($len > 0 ? ' -t ' . sprintf('%.3f', $len) : '');
     $vf = ($image ? '' : "fps=$fps,") . "scale=$w:$h";
-    $arg = $anchor ? ' --anchor ' . escapeshellarg(implode(',', array_map(fn($v) => sprintf('%.4f', $v), $anchor))) : '';
+    $arg = $anchor ? ' --anchor ' . sh_arg(implode(',', array_map(fn($v) => sprintf('%.4f', $v), $anchor))) : '';
     // Pergantian shot di dalam bagian yang dipakai (detik dari $off): tiap shot dicari patokannya sendiri
     $cuts = array_values(array_filter(array_map(fn($t) => $t - $off, $cuts), fn($t) => $t > 0.05 && ($len <= 0 || $t < $len - 0.05)));
-    $arg .= $cuts ? ' --cuts ' . escapeshellarg(implode(',', array_map(fn($t) => sprintf('%.3f', $t), $cuts))) : '';
-    $out = (string) shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel error' . $in . " -an -vf $vf -f rawvideo -pix_fmt bgr24 - 2>/dev/null | "
-        . escapeshellarg(PYTHON) . ' ' . escapeshellarg(APP_DIR . '/tools/subject_center.py') . " --width $w --height $h --fps $fps"
-        . ' --frac ' . sprintf('%.4f', max(0.05, min(1, $frac))) . $arg . ' --model ' . escapeshellarg(FACE_MODEL) . ' 2>/dev/null');
+    $arg .= $cuts ? ' --cuts ' . sh_arg(implode(',', array_map(fn($t) => sprintf('%.3f', $t), $cuts))) : '';
+    $out = (string) sh_out(sh_arg(FFMPEG) . ' -hide_banner -nostdin -loglevel error' . $in . " -an -vf $vf -f rawvideo -pix_fmt bgr24 - 2>/dev/null | "
+        . sh_arg(PYTHON) . ' ' . sh_arg(APP_DIR . '/tools/subject_center.py') . " --width $w --height $h --fps $fps"
+        . ' --frac ' . sprintf('%.4f', max(0.05, min(1, $frac))) . $arg . ' --model ' . sh_arg(FACE_MODEL) . ' 2>/dev/null');
     $r = json_decode(trim($out), true);
     if (!is_array($r) || empty($r['keys'])) {
         return $none;
@@ -1433,8 +1433,8 @@ function nar_cover_filter(int $sw, int $sh, int $W, int $H, float|array $cx, flo
 /** Sidik kecil satu frame (abu-abu 16×28 + warna rata-rata) untuk mengukur seberapa beda dua shot. */
 function nar_frame_sig(string $file, int $frame): ?array
 {
-    $raw = (string) shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . escapeshellarg($file)
-        . ' -vf ' . escapeshellarg("select=eq(n\\,$frame),scale=16:28") . ' -frames:v 1 -f rawvideo -pix_fmt rgb24 - 2>/dev/null');
+    $raw = (string) sh_out(sh_arg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . sh_arg($file)
+        . ' -vf ' . sh_arg("select=eq(n\\,$frame),scale=16:28") . ' -frames:v 1 -f rawvideo -pix_fmt rgb24 - 2>/dev/null');
     return strlen($raw) === 16 * 28 * 3 ? array_values(unpack('C*', $raw)) : null;
 }
 
@@ -1484,7 +1484,7 @@ function nar_xfade_join(array $parts, array $frames, array $sty, int $fps, strin
     $in = '';
     $fc = [];
     foreach ($parts as $i => $p) {
-        $in .= ' -i ' . escapeshellarg($p);
+        $in .= ' -i ' . sh_arg($p);
         // ekor transisi hanya dipakai di sambungan yang diberi transisi; sambungan lain = potongan langsung
         $F = $frames[$i] + ($i < $n - 1 && ($use[$i] ?? true) ? $xfN : 0);
         $fc[] = "[$i:v]trim=end_frame=$F,setpts=PTS-STARTPTS,settb=1/{$fps}[p{$i}]";
@@ -1511,8 +1511,8 @@ function nar_xfade_join(array $parts, array $frames, array $sty, int $fps, strin
     if ($n === 1) {
         $fc[] = '[p0]null[v]';
     }
-    [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . $in . ' -filter_complex ' . escapeshellarg(implode(';', $fc))
-        . " -map '[v]' -an -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps " . escapeshellarg($out), fn() => null, $cancelFlag, 1800);
+    [$code, $tail] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . $in . ' -filter_complex ' . sh_arg(implode(';', $fc))
+        . " -map '[v]' -an -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps " . sh_arg($out), fn() => null, $cancelFlag, 1800);
     if ($code !== 0 || !is_file($out)) {
         throw new RuntimeException('Gagal menggabungkan transisi: ' . error_from($tail));
     }
@@ -1681,7 +1681,7 @@ function nar_apply_decisions(array $dec, array &$st, string $tmpDir, string $can
                 }
                 $vid = $m[1];
                 if (!isset($st['cands'][$vid])) {
-                    [$code, $tail] = run(ytdlp_cmd() . ' -J --no-playlist --no-warnings --socket-timeout 20 -- ' . escapeshellarg("https://www.youtube.com/watch?v=$vid"),
+                    [$code, $tail] = run(ytdlp_cmd() . ' -J --no-playlist --no-warnings --socket-timeout 20 -- ' . sh_arg("https://www.youtube.com/watch?v=$vid"),
                         fn() => null, $cancelFlag, 90);
                     $j = json_decode(implode("\n", $tail), true);
                     if ($code !== 0 || !is_array($j) || empty($j['duration'])) {
@@ -1824,7 +1824,7 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
     }
     $stage('Menyelaraskan adegan dengan suara…', 16);
     $wav16 = "$tmpDir/vo16.wav";
-    exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($vo) . ' -ac 1 -ar 16000 -c:a pcm_s16le ' . escapeshellarg($wav16));
+    sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($vo) . ' -ac 1 -ar 16000 -c:a pcm_s16le ' . sh_arg($wav16));
     try {
         $words = whisper_words($wav16, $set['lang'], $tmpDir, $cancelFlag);
     } catch (Cancelled $e) {
@@ -1981,7 +1981,7 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
             foreach (magnific_search($s['query2'] ?: mb_substr($s['visual'], 0, 80), 3, nar_vertical()) as $v) {
                 $cands[$v['id']] ??= $v;
                 $jpg = "$tmpDir/mgt_{$v['mid']}_$k.jpg";
-                $ch = curl_init($v['thumb']);
+                $ch = http_init($v['thumb']);
                 curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15, CURLOPT_FOLLOWLOCATION => true]);
                 $img = curl_exec($ch);
                 if (is_string($img) && strlen($img) > 1000 && (int) curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200) {
@@ -2058,7 +2058,7 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
     $fetch = function (array $want, string $tag, int $p0, int $p1) use (&$cands, &$geo, $slen, $tmpDir, $cancelFlag, $stage, $check, $scenes, $slots, $c, $W, $H): array {
         // Pesan terakhir yt-dlp / ffmpeg tiap unduhan dicatat di dl.log (dulu dibuang, jadi penyebab gagal tidak bisa dilacak)
         $mk = fn(array $keys) => array_map(fn($k) => '({ ' . nar_download_cmd($want[$k]['vid'], $want[$k]['start'], $slen[$k], (float) $cands[$want[$k]['vid']]['dur'],
-            "$tmpDir/$tag$k.mp4") . '; echo "[' . $tag . $k . ' ' . $want[$k]['vid'] . '] exit $?"; } 2>&1 | grep -v "^frame=" | tail -n 4 >> ' . escapeshellarg("$tmpDir/dl.log") . ')',
+            "$tmpDir/$tag$k.mp4") . '; echo "[' . $tag . $k . ' ' . $want[$k]['vid'] . '] exit $?"; } 2>&1 | grep -v "^frame=" | tail -n 4 >> ' . sh_arg("$tmpDir/dl.log") . ')',
             array_combine($keys, $keys));
         $okOf = fn(int $k) => nar_download_done("$tmpDir/$tag$k.mp4", nar_seg_min($slen[$k], (float) $want[$k]['start'], (float) $cands[$want[$k]['vid']]['dur']));
         nar_parallel($mk(array_keys($want)), 4, $cancelFlag, fn($d, $n) => $stage("Mengunduh potongan footage $d/$n…", $p0 + (int) (($p1 - $p0) * 0.6 * $d / max(1, $n))));
@@ -2087,8 +2087,8 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
             [$a0, , $aa] = nar_dl_range($want[$k]['start'], $slen[$k], (float) $cands[$want[$k]['vid']]['dur']);
             $d = min((float) cprobe($f)['duration'] - 0.1, $aa - $a0 + $slen[$k] / 2);   // tengah potongan yang akan dipakai
             $tm[$k] = max(0.3, $d);
-            exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.2f', max(0.3, $d)) . ' -i ' . escapeshellarg($f)
-                . ' -frames:v 1 -vf scale=384:-2 -q:v 5 ' . escapeshellarg("$tmpDir/$tag$k.jpg"));
+            sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.2f', max(0.3, $d)) . ' -i ' . sh_arg($f)
+                . ' -frames:v 1 -vf scale=384:-2 -q:v 5 ' . sh_arg("$tmpDir/$tag$k.jpg"));
             if (is_file("$tmpDir/$tag$k.jpg")) {
                 $items[$k] = ["$tmpDir/$tag$k.jpg", $scenes[$slots[$k]['scene']]];
             }
@@ -2314,8 +2314,8 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
                 $v = null;
                 [$a0, , $aa] = nar_dl_range($alt['start'], $len, (float) $cands[$alt['vid']]['dur']);
                 $d = min((float) cprobe($f)['duration'] - 0.1, $aa - $a0 + $len / 2);
-                exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.2f', max(0.3, $d)) . ' -i ' . escapeshellarg($f)
-                    . ' -frames:v 1 -vf scale=384:-2 -q:v 5 ' . escapeshellarg("$tmpDir/pool$k.jpg"));
+                sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.2f', max(0.3, $d)) . ' -i ' . sh_arg($f)
+                    . ' -frames:v 1 -vf scale=384:-2 -q:v 5 ' . sh_arg("$tmpDir/pool$k.jpg"));
                 if (is_file("$tmpDir/pool$k.jpg")) {
                     $v = nar_verify_batch([$k => ["$tmpDir/pool$k.jpg", $scenes[$sl['scene']]]], $c['topic'])[$k] ?? null;
                 }
@@ -2394,9 +2394,9 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
                 . "[b]scale=$W:-2:flags=lanczos{$sharp}[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2";
         $out = sprintf('%s/s%02d.mp4', $tmpDir, $k);
         $slow = $speed < 0.999 ? sprintf('setpts=PTS/%.3f,', $speed) : '';
-        [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $off) . ' -i ' . escapeshellarg($seg)
-            . ' -filter_complex ' . escapeshellarg("[0:v]{$slow}fps=$fps,{$denoise}$vf,setsar=1,tpad=stop_mode=clone:stop_duration=2,trim=end_frame={$outF},setsar=1,format=yuv420p[v]")
-            . " -map '[v]' -an -frames:v $outF -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps " . escapeshellarg($out), fn() => null, $cancelFlag, 300);
+        [$code, $tail] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $off) . ' -i ' . sh_arg($seg)
+            . ' -filter_complex ' . sh_arg("[0:v]{$slow}fps=$fps,{$denoise}$vf,setsar=1,tpad=stop_mode=clone:stop_duration=2,trim=end_frame={$outF},setsar=1,format=yuv420p[v]")
+            . " -map '[v]' -an -frames:v $outF -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps " . sh_arg($out), fn() => null, $cancelFlag, 300);
         if ($code !== 0 || !is_file($out)) {
             throw new RuntimeException('Gagal memotong footage: ' . error_from($tail));
         }
@@ -2436,8 +2436,8 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
     } else {
         $list = "$tmpDir/list.txt";
         file_put_contents($list, implode("\n", array_map(fn($p) => "file '" . str_replace("'", "'\\''", $p) . "'", $parts)));
-        [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . escapeshellarg($list)
-            . ' -c copy ' . escapeshellarg($vid), fn() => null, $cancelFlag, 600);
+        [$code, $tail] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . sh_arg($list)
+            . ' -c copy ' . sh_arg($vid), fn() => null, $cancelFlag, 600);
     }
     // Lapisan footage terpisah untuk editor: waktu tampil sama dengan potongan di video gabungan; sambungan bertransisi = crossfade
     // (lapisan berikutnya fade-in di atas ekor lapisan sebelumnya)
@@ -2463,10 +2463,10 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
     if ($code === 0 && is_file($vid)) {
         // Video dasar room: kalau semua footage jadi lapisan, dasar = versi blur (terlihat saat footage diperkecil / digeser), bukan footage dobel
         $blur = $mediaLayers ? sprintf(' -vf %s -c:v libx264 -preset veryfast -crf 23 -pix_fmt yuv420p',
-            escapeshellarg("scale=iw/4:ih/4,boxblur=10:2,eq=brightness=-0.1:saturation=0.9,scale=$W:$H,setsar=1")) : ' -c:v copy';
-        [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($vid)
-            . ' -i ' . escapeshellarg($vo) . " -map 0:v -map 1:a{$blur} -af apad -t $total -c:a aac -b:a 256k -ar 48000 -movflags +faststart "
-            . escapeshellarg($src), fn() => null, $cancelFlag, 900);
+            sh_arg("scale=iw/4:ih/4,boxblur=10:2,eq=brightness=-0.1:saturation=0.9,scale=$W:$H,setsar=1")) : ' -c:v copy';
+        [$code, $tail] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($vid)
+            . ' -i ' . sh_arg($vo) . " -map 0:v -map 1:a{$blur} -af apad -t $total -c:a aac -b:a 256k -ar 48000 -movflags +faststart "
+            . sh_arg($src), fn() => null, $cancelFlag, 900);
     }
     if ($code !== 0 || !is_file($src)) {
         throw new RuntimeException('Gagal menggabungkan video: ' . error_from($tail));

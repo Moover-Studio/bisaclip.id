@@ -82,8 +82,8 @@ $saveRun();
 // hanya menambah / memperbarui, tidak pernah menghapus. Supaya rekap modal & hasil aman walau laptop bermasalah.
 if ($run['done']) {
     $root = experiment_settings()['drive_root'];
-    exec(drive_rclone(['copy', USAGE_DIR, DRIVE_REMOTE . ':' . $root . '/_data_modal', '--include', '*.jsonl']) . ' 2>&1', $o1, $c1);
-    exec(drive_rclone(['copyto', EXPERIMENT_FILE, DRIVE_REMOTE . ':' . $root . '/_data_modal/experiment.json']) . ' 2>&1', $o2, $c2);
+    sh_exec(drive_rclone(['copy', USAGE_DIR, DRIVE_REMOTE . ':' . $root . '/_data_modal', '--include', '*.jsonl']) . ' 2>&1', $o1, $c1);
+    sh_exec(drive_rclone(['copyto', EXPERIMENT_FILE, DRIVE_REMOTE . ':' . $root . '/_data_modal/experiment.json']) . ' 2>&1', $o2, $c2);
     if ($c1 || $c2) {
         echo date('c') . ' cadangan data gagal: ' . implode(' ', array_slice(array_merge($o1, $o2), -2)) . "\n";
     }

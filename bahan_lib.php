@@ -104,8 +104,8 @@ function bh_examples(array $p, array &$st): array
     foreach ($p['examples'] ?? [] as $id) {
         if (!isset($st['ex'][$id])) {
             $cmds[$id] = ytdlp_cmd() . ' --skip-download --no-warnings --socket-timeout 15 --print '
-                . escapeshellarg('%(channel_id)s|%(view_count)s|%(duration)s|%(channel_follower_count)s|%(channel)s|%(title)s')
-                . ' -- ' . escapeshellarg("https://www.youtube.com/watch?v=$id");
+                . sh_arg('%(channel_id)s|%(view_count)s|%(duration)s|%(channel_follower_count)s|%(channel)s|%(title)s')
+                . ' -- ' . sh_arg("https://www.youtube.com/watch?v=$id");
         }
     }
     foreach (array_chunk($cmds, 8, true) as $chunk) {
@@ -170,7 +170,7 @@ function bh_shorts_search(array $queries, int $pages = 2): array
             }
             $body = ['context' => ['client' => ['clientName' => 'WEB', 'clientVersion' => '2.20251201.00.00', 'hl' => 'en', 'gl' => 'ID']]]
                 + ($pg === 0 ? ['query' => ltrim((string) $q, '#'), 'params' => 'EgIQCQ=='] : ['continuation' => $cont[$k]]);
-            $h = curl_init('https://www.youtube.com/youtubei/v1/search?prettyPrint=false');
+            $h = http_init('https://www.youtube.com/youtubei/v1/search?prettyPrint=false');
             curl_setopt_array($h, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => json_encode($body), CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 25,
                 CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36']]);
             curl_multi_add_handle($mh, $h);
@@ -230,7 +230,7 @@ function bh_shorts_search(array $queries, int $pages = 2): array
 /** Teks di thumbnail Shorts (OCR tesseract), huruf kecil. Untuk jenis "core": kata core / mentality sering hanya ada di layar. */
 function bh_thumb_text(array $ids): array
 {
-    $tess = trim((string) @shell_exec('command -v tesseract || ls /opt/homebrew/bin/tesseract 2>/dev/null'));
+    $tess = trim((string) @sh_out('command -v tesseract || ls /opt/homebrew/bin/tesseract 2>/dev/null'));
     if ($tess === '' || !$ids) {
         return [];
     }
@@ -239,7 +239,7 @@ function bh_thumb_text(array $ids): array
     $mh = curl_multi_init();
     $hs = [];
     foreach ($ids as $id) {
-        $h = curl_init("https://i.ytimg.com/vi/$id/oardefault.jpg");
+        $h = http_init("https://i.ytimg.com/vi/$id/oardefault.jpg");
         curl_setopt_array($h, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 15]);
         curl_multi_add_handle($mh, $h);
         $hs[$id] = $h;
@@ -253,7 +253,7 @@ function bh_thumb_text(array $ids): array
         $img = curl_multi_getcontent($h);
         if (curl_getinfo($h, CURLINFO_HTTP_CODE) === 200 && strlen((string) $img) > 2000) {
             file_put_contents("$dir/$id.jpg", $img);
-            $cmds[$id] = escapeshellarg($tess) . ' ' . escapeshellarg("$dir/$id.jpg") . ' stdout --psm 11 -l eng 2>/dev/null';
+            $cmds[$id] = sh_arg($tess) . ' ' . sh_arg("$dir/$id.jpg") . ' stdout --psm 11 -l eng 2>/dev/null';
         }
         curl_multi_remove_handle($mh, $h);
         curl_close($h);
@@ -397,6 +397,9 @@ function bh_clipped_ids(): array
 /** Jalankan beberapa perintah sekaligus, kembalikan stdout tiap perintah (key sama dengan $cmds). */
 function bh_parallel(array $cmds, int $timeout = 40): array
 {
+    if (IS_WIN) {
+        return bh_parallel_win($cmds, $timeout);
+    }
     $procs = $pipes = $out = [];
     foreach ($cmds as $k => $cmd) {
         $p = proc_open('exec ' . $cmd . ' 2>/dev/null', [1 => ['pipe', 'w']], $pp);
@@ -431,9 +434,43 @@ function bh_parallel(array $cmds, int $timeout = 40): array
         }
     }
     foreach ($procs as $k => $p) {
-        proc_terminate($p, 9);
+        proc_kill($p, 9);
         @fclose($pipes[$k]);
         proc_close($p);
+    }
+    return $out;
+}
+
+/** bh_parallel() untuk Windows asli: pipe proses tidak bisa di-select, jadi output tiap perintah ditulis ke file. */
+function bh_parallel_win(array $cmds, int $timeout): array
+{
+    @mkdir(TMP_DIR, 0777, true);
+    $procs = $files = $out = [];
+    foreach ($cmds as $k => $cmd) {
+        $files[$k] = TMP_DIR . '/bhp-' . getmypid() . '-' . bin2hex(random_bytes(4)) . '.out';
+        $p = sh_start('{ ' . $cmd . '; } > ' . sh_arg($files[$k]) . ' 2>/dev/null');
+        if (is_resource($p)) {
+            $procs[$k] = $p;
+        }
+        $out[$k] = '';
+    }
+    $deadline = microtime(true) + $timeout;
+    while ($procs && microtime(true) < $deadline) {
+        foreach ($procs as $k => $p) {
+            if (!proc_get_status($p)['running']) {
+                proc_close($p);
+                unset($procs[$k]);
+            }
+        }
+        usleep(200000);
+    }
+    foreach ($procs as $p) {
+        proc_kill($p, 9);
+        proc_close($p);
+    }
+    foreach ($files as $k => $f) {
+        $out[$k] = (string) @file_get_contents($f);
+        @unlink($f);
     }
     return $out;
 }
@@ -644,7 +681,7 @@ function bh_fill_dates(array &$items): void
     $cmds = [];
     foreach ($items as $k => $it) {
         if (empty($it['ts'])) {
-            $cmds[$k] = ytdlp_cmd() . ' --skip-download --no-warnings --socket-timeout 15 --print "%(timestamp)s %(upload_date)s" -- ' . escapeshellarg($it['url']);
+            $cmds[$k] = ytdlp_cmd() . ' --skip-download --no-warnings --socket-timeout 15 --print "%(timestamp)s %(upload_date)s" -- ' . sh_arg($it['url']);
         }
     }
     foreach (array_chunk($cmds, 8, true) as $chunk) {
@@ -683,8 +720,8 @@ function bh_fill_meta(array &$items, array &$st): void
     foreach ($items as $k => $it) {
         if ((empty($it['duration']) || $it['channel_id'] === '' || trim((string) $it['title']) === '') && count($cmds) < 48) {
             $cmds[$k] = ytdlp_cmd() . ' --skip-download --no-warnings --socket-timeout 15 --print '
-                . escapeshellarg('%(duration)s|%(view_count)s|%(timestamp)s|%(upload_date)s|%(channel_id)s|%(channel_is_verified)s|%(channel_follower_count)s|%(channel)s|%(title)s')
-                . ' -- ' . escapeshellarg($it['url']);
+                . sh_arg('%(duration)s|%(view_count)s|%(timestamp)s|%(upload_date)s|%(channel_id)s|%(channel_is_verified)s|%(channel_follower_count)s|%(channel)s|%(title)s')
+                . ' -- ' . sh_arg($it['url']);
         }
     }
     foreach (array_chunk($cmds, 8, true) as $chunk) {
@@ -718,7 +755,7 @@ function bh_resolve_channels(array &$chs): void
     $cmds = [];
     foreach ($chs as $i => $c) {
         if (empty($c['cid']) && empty($c['bad'])) {
-            $cmds[$i] = ytdlp_cmd() . ' --flat-playlist -J --no-warnings --socket-timeout 15 -- ' . escapeshellarg('ytsearch6:' . ($c['handle'] ?: $c['name']));
+            $cmds[$i] = ytdlp_cmd() . ' --flat-playlist -J --no-warnings --socket-timeout 15 -- ' . sh_arg('ytsearch6:' . ($c['handle'] ?: $c['name']));
         }
     }
     if (!$cmds) {
@@ -763,7 +800,7 @@ function bh_fill_subs(array $cids, array &$st): array
     foreach (array_unique($cids) as $cid) {
         if (preg_match('/^UC[A-Za-z0-9_-]{22}$/', $cid) && (($st['subs'][$cid][1] ?? 0) < time() - BH_SUBS_TTL)) {
             $cmds[$cid] = ytdlp_cmd() . ' --flat-playlist -J --no-warnings --socket-timeout 15 --playlist-end 1 -- '
-                . escapeshellarg("https://www.youtube.com/channel/$cid/videos");
+                . sh_arg("https://www.youtube.com/channel/$cid/videos");
         }
     }
     foreach ($cmds ? bh_parallel(array_slice($cmds, 0, 40, true), 40) : [] as $cid => $raw) {
@@ -911,22 +948,22 @@ function bh_search(string $pid, bool $moreChannels = false): array
     $flat = ytdlp_cmd() . ' --flat-playlist -J --no-warnings --socket-timeout 15 ';
     foreach ($pickCh as $i) {
         if ($fmt !== 'shorts') {
-            $cmds["c{$i}_v"] = $flat . '--playlist-end 30 --extractor-args youtubetab:approximate_date -- ' . escapeshellarg("https://www.youtube.com/channel/{$chs[$i]['cid']}/videos");
+            $cmds["c{$i}_v"] = $flat . '--playlist-end 30 --extractor-args youtubetab:approximate_date -- ' . sh_arg("https://www.youtube.com/channel/{$chs[$i]['cid']}/videos");
         }
         if ($fmt !== 'long') {
-            $cmds["c{$i}_s"] = $flat . '--playlist-end 15 -- ' . escapeshellarg("https://www.youtube.com/channel/{$chs[$i]['cid']}/shorts");
+            $cmds["c{$i}_s"] = $flat . '--playlist-end 15 -- ' . sh_arg("https://www.youtube.com/channel/{$chs[$i]['cid']}/shorts");
         }
     }
     foreach ($pickQ as $j => $q) {
         if ($fmt !== 'shorts') {
-            $cmds["q{$j}_v"] = $flat . '--playlist-end 25 --extractor-args youtube:approximate_date -- ' . escapeshellarg(bh_search_url($q, $p['max_age'], $p['min_dur']));
+            $cmds["q{$j}_v"] = $flat . '--playlist-end 25 --extractor-args youtube:approximate_date -- ' . sh_arg(bh_search_url($q, $p['max_age'], $p['min_dur']));
         }
         if ($fmt !== 'long') {
             // Shorts: pencarian biasa + "#shorts" (Shorts ikut muncul) & halaman hashtag (isinya Shorts semua)
             // Pencarian Shorts lewat API pencarian YouTube (bh_shorts_search, di bawah); yt-dlp tidak membaca rak Shorts
             $tag = preg_replace('/[^\p{L}\p{N}]+/u', '', mb_strtolower($q));
             if ($tag !== '' && mb_strlen($tag) <= 30 && (str_starts_with($q, '#') || !str_contains(trim($q), ' '))) {   // halaman hashtag hanya untuk hashtag / 1 kata
-                $cmds["q{$j}_h"] = $flat . '--playlist-end 36 -- ' . escapeshellarg('https://www.youtube.com/hashtag/' . rawurlencode($tag) . '/shorts');
+                $cmds["q{$j}_h"] = $flat . '--playlist-end 36 -- ' . sh_arg('https://www.youtube.com/hashtag/' . rawurlencode($tag) . '/shorts');
             }
         }
     }

@@ -20,7 +20,7 @@ function magnific_http(string $path, array $query = [], int $timeout = 20, strin
     if ($key === '') {
         return [0, null];
     }
-    $ch = curl_init(MAGNIFIC_BASE . $path . ($query ? '?' . http_build_query($query) : ''));
+    $ch = http_init(MAGNIFIC_BASE . $path . ($query ? '?' . http_build_query($query) : ''));
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 10,
         CURLOPT_HTTPHEADER => ['x-magnific-api-key: ' . $key, 'Accept: application/json', 'Accept-Language: en-US']]);
     $body = curl_exec($ch);
@@ -154,15 +154,15 @@ function magnific_segment_cmd(int $mid, float $a, float $b, string $out): string
     $get = '';
     $src = $file;
     if ($url !== null && $full) {
-        $get = 'curl -sSL --fail --max-time 300 -o ' . escapeshellarg("$file.part") . ' ' . escapeshellarg($url) . ' && mv ' . escapeshellarg("$file.part") . ' ' . escapeshellarg($file) . ' && ';
+        $get = 'curl -sSL --fail --max-time 300 -o ' . sh_arg("$file.part") . ' ' . sh_arg($url) . ' && mv ' . sh_arg("$file.part") . ' ' . sh_arg($file) . ' && ';
     } elseif ($url !== null) {
         $src = $url;
     }
-    return 'sh -c ' . escapeshellarg($get . escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -rw_timeout 60000000 -ss ' . sprintf('%.2f', $a)
-        . ' -i ' . escapeshellarg($src) . ' -t ' . sprintf('%.2f', max(0.5, $b - $a))
+    return 'sh -c ' . sh_arg($get . sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -rw_timeout 60000000 -ss ' . sprintf('%.2f', $a)
+        . ' -i ' . sh_arg($src) . ' -t ' . sprintf('%.2f', max(0.5, $b - $a))
         . " -an -vf \"" . (function_exists('nar_vertical') && nar_vertical()
             // 9:16: sisi pendek s.d. 2160 (4K landscape tidak diperkecil dulu, supaya setelah dipotong ke 9:16 tetap tajam)
             ? "scale=w='if(gt(iw,ih),-2,min(1080,iw))':h='if(gt(iw,ih),min(2160,ih),-2)':flags=lanczos"
             : "scale=w='min(1920,iw)':h='min(1920,ih)':force_original_aspect_ratio=decrease:flags=lanczos")
-        . ",scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p\" -c:v libx264 -preset veryfast -crf 18 -movflags +faststart " . escapeshellarg($out));
+        . ",scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p\" -c:v libx264 -preset veryfast -crf 18 -movflags +faststart " . sh_arg($out));
 }

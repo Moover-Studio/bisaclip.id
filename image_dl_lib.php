@@ -12,7 +12,7 @@ const IMG_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.
 /** GET sederhana (ikut redirect). Mengembalikan [isi, url akhir, content-type]. */
 function img_http(string $url, int $timeout = 25, array $headers = [], ?string $saveTo = null): array
 {
-    $ch = curl_init($url);
+    $ch = http_init($url);
     $fh = $saveTo ? fopen($saveTo, 'wb') : null;
     curl_setopt_array($ch, [
         CURLOPT_FOLLOWLOCATION => true,
@@ -257,7 +257,7 @@ function img_refresh_media(array $job): array
     }
     if (preg_match('/(^|\.)instagram\.com$/', strtolower((string) parse_url($url, PHP_URL_HOST)))) {
         $cmd = ytdlp_cmd() . ' --dump-single-json --no-playlist --no-warnings --socket-timeout 20 --ignore-no-formats-error -- '
-            . escapeshellarg($url);
+            . sh_arg($url);
         [, $raw] = run_with_timeout($cmd, 60);
         foreach (explode("\n", $raw) as $line) {
             if (str_starts_with($line, '{') && is_array($info = json_decode($line, true))) {
@@ -307,10 +307,10 @@ function run_image_download(string $id, array $job, string $tmpDir, string $canc
         $ext = img_ext($tmp, $type);
         if (in_array($ext, ['webp', 'heic'], true)) {
             $jpg = "$tmp.jpg";
-            exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -i ' . escapeshellarg($tmp)
-                . ' -frames:v 1 -q:v 2 ' . escapeshellarg($jpg) . ' 2>&1', $o, $code);
+            sh_exec(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y -i ' . sh_arg($tmp)
+                . ' -frames:v 1 -q:v 2 ' . sh_arg($jpg) . ' 2>&1', $o, $code);
             if (($code !== 0 || !is_file($jpg) || !filesize($jpg)) && IS_MAC) {
-                exec('/usr/bin/sips -s format jpeg ' . escapeshellarg($tmp) . ' --out ' . escapeshellarg($jpg) . ' 2>&1', $o, $code);
+                sh_exec('/usr/bin/sips -s format jpeg ' . sh_arg($tmp) . ' --out ' . sh_arg($jpg) . ' 2>&1', $o, $code);
             }
             if (is_file($jpg) && filesize($jpg) > 0) {
                 @unlink($tmp);

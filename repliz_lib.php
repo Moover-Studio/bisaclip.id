@@ -281,7 +281,7 @@ function repliz_http(string $method, string $path, ?array $body = null, int $tim
     $host = parse_url(REPLIZ_BASE, PHP_URL_HOST);
     $ipFile = REPLIZ_DIR . '/ip.txt';
     for ($try = 0; $try < 2; $try++) {
-        $ch = curl_init(REPLIZ_BASE . $path);
+        $ch = http_init(REPLIZ_BASE . $path);
         curl_setopt_array($ch, [
             CURLOPT_CUSTOMREQUEST => $method,
             CURLOPT_RETURNTRANSFER => true,
@@ -360,7 +360,7 @@ function repliz_post_stats(array $items): array
         foreach ($chunk as $post => [$acc]) {
             $k = $keys[$kidOf[$acc] ?? ''] ?? reset($keys);   // key akun Repliz pemilik akun media sosial ini
             $auth = 'Authorization: Basic ' . base64_encode($k['access'] . ':' . $k['secret']);
-            $ch = curl_init(REPLIZ_BASE . '/public/content/' . rawurlencode($post) . '/statistic?accountId=' . $acc);
+            $ch = http_init(REPLIZ_BASE . '/public/content/' . rawurlencode($post) . '/statistic?accountId=' . $acc);
             curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 8,
                 CURLOPT_HTTPHEADER => [$auth, 'Accept: application/json']]);
             curl_multi_add_handle($mh, $ch);
@@ -634,8 +634,7 @@ function repliz_clip_platforms(string $project, string $item): array
 function repliz_spawn_sender(): void
 {
     if (repliz_keys()) {
-        exec(escapeshellarg(PHP_CLI) . ' ' . escapeshellarg(APP_DIR . '/tools/repliz_send.php')
-            . ' < /dev/null >> ' . escapeshellarg(REPLIZ_DIR . '/send.log') . ' 2>&1 &');
+        spawn_php([APP_DIR . '/tools/repliz_send.php'], REPLIZ_DIR . '/send.log');
     }
 }
 
@@ -650,7 +649,7 @@ function repliz_put_file(string $path, string $filename, string $mime, ?callable
         throw new RuntimeException(repliz_error_text($code, $init));
     }
     $fh = fopen($path, 'rb');
-    $ch = curl_init($init['upload']);
+    $ch = http_init($init['upload']);
     curl_setopt_array($ch, [
         CURLOPT_PUT => true, CURLOPT_INFILE => $fh, CURLOPT_INFILESIZE => $size, CURLOPT_RETURNTRANSFER => true,
         CURLOPT_HTTPHEADER => ['Content-Type: ' . $mime], CURLOPT_TIMEOUT => 3600, CURLOPT_CONNECTTIMEOUT => 20,
@@ -713,8 +712,8 @@ function repliz_upload_thumb(string $jobId, string $videoPath): string
     }
     @mkdir(TMP_DIR, 0777, true);
     $jpg = TMP_DIR . "/rz-thumb-$jobId.jpg";
-    exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -ss 1.5 -i ' . escapeshellarg($videoPath)
-        . " -frames:v 1 -vf 'scale=720:-2' -q:v 3 " . escapeshellarg($jpg) . ' 2>&1', $o, $code);
+    sh_exec(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y -ss 1.5 -i ' . sh_arg($videoPath)
+        . " -frames:v 1 -vf 'scale=720:-2' -q:v 3 " . sh_arg($jpg) . ' 2>&1', $o, $code);
     if ($code !== 0 || !is_file($jpg) || filesize($jpg) < 1000) {
         return '';
     }

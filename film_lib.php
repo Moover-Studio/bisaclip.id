@@ -443,7 +443,7 @@ function film_cropdetect(string $file, float $dur, int $W, int $H): ?array
 {
     $box = null;
     foreach ([0.15, 0.35, 0.55, 0.75, 0.9] as $p) {
-        $out = (string) shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -ss ' . sprintf('%.2f', $dur * $p) . ' -i ' . escapeshellarg($file)
+        $out = (string) sh_out(sh_arg(FFMPEG) . ' -hide_banner -nostdin -ss ' . sprintf('%.2f', $dur * $p) . ' -i ' . sh_arg($file)
             . ' -frames:v 24 -an -vf cropdetect=limit=24:round=2:reset=0 -f null - 2>&1');
         if (!preg_match_all('/crop=(\d+):(\d+):(\d+):(\d+)/', $out, $m, PREG_SET_ORDER)) {
             continue;
@@ -525,9 +525,9 @@ function film_usable_span(array $f, array $s): array
 function film_hook_footage(string $src, string $tmpDir, string $cancelFlag): array
 {
     $tmp = "$tmpDir/hook.mp4";
-    [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($src)
-        . " -map 0:v:0 -map '0:a:0?' -vf " . escapeshellarg("scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2")
-        . ' -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -c:a aac -b:a 192k -ar 48000 -movflags +faststart -t ' . FILM_HOOK_DUR . ' ' . escapeshellarg($tmp),
+    [$code, $tail] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($src)
+        . " -map 0:v:0 -map '0:a:0?' -vf " . sh_arg("scale='min(1920,iw)':'min(1920,ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2")
+        . ' -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -c:a aac -b:a 192k -ar 48000 -movflags +faststart -t ' . FILM_HOOK_DUR . ' ' . sh_arg($tmp),
         fn() => null, $cancelFlag, 900);
     if ($code !== 0 || !is_file($tmp)) {
         throw new RuntimeException('Gagal menyiapkan footage hook: ' . error_from($tail));
@@ -610,7 +610,7 @@ function run_film_build(string $id, array $job, string $tmpDir, string $cancelFl
         $cat = $acat = '';
         foreach ($segs as $n => $s) {
             $f = $byFid[$s['fid']];
-            $inputs .= sprintf(' -ss %.3f -t %.3f -i %s', $s['start'], $s['len'] + 0.1, escapeshellarg(cfile_media($c['id'], $f)));
+            $inputs .= sprintf(' -ss %.3f -t %.3f -i %s', $s['start'], $s['len'] + 0.1, sh_arg(cfile_media($c['id'], $f)));
             [$fw, $fh] = $f['crop'] ? [$f['crop'][0], $f['crop'][1]] : [$f['width'], $f['height']];
             $crop = $f['crop'] ? sprintf('crop=%d:%d:%d:%d,', ...$f['crop']) : '';
             // Orientasi sama (mis. film 2,39:1 setelah bar hitam dipotong → kanvas 16:9): penuhi kanvas, sisi dipotong sedikit.
@@ -630,7 +630,7 @@ function run_film_build(string $id, array $job, string $tmpDir, string $cancelFl
         }
         $k = count($segs);
         $mlen = round($m['end'] - $m['start'], 3);
-        $inputs .= sprintf(' -ss %.3f -t %.3f -i %s', $m['start'], $mlen, escapeshellarg(cfile_media($c['id'], $main)));
+        $inputs .= sprintf(' -ss %.3f -t %.3f -i %s', $m['start'], $mlen, sh_arg(cfile_media($c['id'], $main)));
         $g[] = $cat . "concat=n=$k:v=1:a=0,trim=0:$mlen,setpts=PTS-STARTPTS[v]";
         $voice = !empty($main['audio'])
             ? "[$k:a]aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=0:$mlen,asetpts=PTS-STARTPTS"
@@ -644,9 +644,9 @@ function run_film_build(string $id, array $job, string $tmpDir, string $cancelFl
         $lastError = '';
         foreach (clip_encoders(24, 'max') as $enc) {
             $stage('Merakit clip ' . ($mi + 1) . '/' . count($moments) . ' (' . $k . ' potongan visual)…', 40);
-            [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -nostats -progress pipe:1' . $inputs
-                . ' -/filter_complex ' . escapeshellarg($graph) . " -map '[v]' -map '[a]' $enc -c:a aac -b:a 320k -ar 48000 -movflags +faststart " . escapeshellarg($out)
-                . " -map '[amb]' -c:a pcm_s16le -ar 48000 " . escapeshellarg("$tmpDir/amb$mi.wav"),
+            [$code, $tail] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -nostats -progress pipe:1' . $inputs
+                . ' -/filter_complex ' . sh_arg($graph) . " -map '[v]' -map '[a]' $enc -c:a aac -b:a 320k -ar 48000 -movflags +faststart " . sh_arg($out)
+                . " -map '[amb]' -c:a pcm_s16le -ar 48000 " . sh_arg("$tmpDir/amb$mi.wav"),
                 function (string $line) use ($id, $doneLen, $total) {
                     if (str_starts_with($line, 'out_time_us=')) {
                         update_job($id, ['progress' => round(min(99, 40 + 55 * ($doneLen + ((int) substr($line, 12)) / 1e6) / max(0.1, $total)), 1)]);
@@ -678,8 +678,8 @@ function run_film_build(string $id, array $job, string $tmpDir, string $cancelFl
     } else {
         $list = "$tmpDir/list.txt";
         file_put_contents($list, implode("\n", array_map(fn($p) => "file '" . str_replace("'", "'\\''", $p) . "'", $parts)));
-        [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . escapeshellarg($list)
-            . ' -c copy -movflags +faststart ' . escapeshellarg($src), fn() => null, $cancelFlag, 600);
+        [$code, $tail] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . sh_arg($list)
+            . ' -c copy -movflags +faststart ' . sh_arg($src), fn() => null, $cancelFlag, 600);
         if ($code !== 0 || !is_file($src)) {
             throw new RuntimeException('Gagal menyambung clip: ' . error_from($tail));
         }
@@ -692,8 +692,8 @@ function run_film_build(string $id, array $job, string $tmpDir, string $cancelFl
     $ambList = "$tmpDir/amb.txt";
     file_put_contents($ambList, implode("\n", array_map(fn($p) => "file '" . str_replace("'", "'\\''", $p) . "'", $ambParts)));
     $ambOut = "$tmpDir/ambience.m4a";
-    [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . escapeshellarg($ambList)
-        . ' -c:a aac -b:a 192k ' . escapeshellarg($ambOut), fn() => null, $cancelFlag, 600);
+    [$code] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . sh_arg($ambList)
+        . ' -c:a aac -b:a 192k ' . sh_arg($ambOut), fn() => null, $cancelFlag, 600);
     if ($code === 0 && is_file($ambOut)) {
         if (!is_dir(MUSIC_DIR)) {
             @mkdir(MUSIC_DIR, 0777, true);

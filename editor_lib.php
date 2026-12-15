@@ -120,8 +120,8 @@ function frame_mask(array $edit): ?string
         $y1 = $y0 + $h - 1;
         $d = "hypot(max(0,max($r-X,X-(1079-$r))),max(0,max($y0+$r-Y,Y-($y1-$r))))";
         $a = $r > 0 ? "if(between(Y,$y0,$y1),clip(($d-$r+0.5)*255,0,255),255)" : "if(between(Y,$y0,$y1),0,255)";
-        shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -f lavfi -i color=c=black:s=1080x1920:d=1 -frames:v 1 -vf '
-            . escapeshellarg("format=rgba,geq=r=0:g=0:b=0:a='$a'") . ' ' . escapeshellarg($file));
+        sh_out(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y -f lavfi -i color=c=black:s=1080x1920:d=1 -frames:v 1 -vf '
+            . sh_arg("format=rgba,geq=r=0:g=0:b=0:a='$a'") . ' ' . sh_arg($file));
         @chmod($file, 0666);
     }
     return is_file($file) ? $file : null;
@@ -164,8 +164,8 @@ function frame_dark(array $edit): ?string
         };
         $c = "hypot(max(0,max($r-X,X-(1079-$r))),max(0,max($y0+$r-Y,Y-($y1-$r))))";
         $in = $r > 0 ? "between(Y,$y0,$y1)*lte($c,$r)" : "between(Y,$y0,$y1)";
-        shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -f lavfi -i color=c=black:s=1080x1920:d=1 -frames:v 1 -vf '
-            . escapeshellarg("format=rgba,geq=r=0:g=0:b=0:a='if($in,$v,0)'") . ' ' . escapeshellarg($file));
+        sh_out(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y -f lavfi -i color=c=black:s=1080x1920:d=1 -frames:v 1 -vf '
+            . sh_arg("format=rgba,geq=r=0:g=0:b=0:a='if($in,$v,0)'") . ' ' . sh_arg($file));
         @chmod($file, 0666);
     }
     return is_file($file) ? $file : null;
@@ -538,23 +538,23 @@ function make_proxy_parallel(array $v, ?array $a, float $start, float $dur, stri
         $amap = $ai !== null ? "-map $ai:a:0 -c:a aac -b:a 128k" : '-an';
         // Bagian terakhir dibiarkan sampai akhir rentang supaya tidak ada sisa karena pembulatan
         $t = $k === $n - 1 ? $dur - $k * $len : $len;
-        $script .= escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . $inputs
+        $script .= sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . $inputs
             . ' -t ' . number_format($t, 3, '.', '') . " -map $vi:v:0 -vf scale=-2:" . PROXY_H . " -pix_fmt yuv420p $amap"
-            . " $enc " . escapeshellarg($part) . " &\n";
+            . " $enc " . sh_arg($part) . " &\n";
         $list .= "file '" . str_replace("'", "'\\''", $part) . "'\n";
     }
     $script .= "wait\n";
     file_put_contents("$tmpDir/proxy.sh", $script);
     file_put_contents("$tmpDir/proxy_list.txt", $list);
-    run('/bin/sh ' . escapeshellarg("$tmpDir/proxy.sh"), fn() => null, $cancelFlag, 300);
+    run('/bin/sh ' . sh_arg("$tmpDir/proxy.sh"), fn() => null, $cancelFlag, 300);
     clearstatcache();
     for ($k = 0; $k < $n; $k++) {
         if (!is_file("$tmpDir/proxy_$k.mp4") || filesize("$tmpDir/proxy_$k.mp4") === 0) {
             return false;
         }
     }
-    [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i '
-        . escapeshellarg("$tmpDir/proxy_list.txt") . ' -c copy -movflags +faststart ' . escapeshellarg($out),
+    [$code] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i '
+        . sh_arg("$tmpDir/proxy_list.txt") . ' -c copy -movflags +faststart ' . sh_arg($out),
         fn() => null, $cancelFlag, 120);
     clearstatcache();
     return $code === 0 && is_file($out) && filesize($out) > 0;
@@ -603,7 +603,7 @@ function prepare_edit(string $jobId, array $job, string $cancelFlag): array
     }
     $padDur = $padEnd - $padStart;
     // Persiapan clip yang tidak sedang dibuka di editor berjalan dengan prioritas CPU rendah
-    $nice = empty($job['priority']) ? 'nice -n 15 ' : '';
+    $nice = empty($job['priority']) && !IS_WIN ? 'nice -n 15 ' : ''; // Windows: tanpa nice (proses .exe)
 
     // Pakai video sumber lokal kalau ada (tunggu kalau masih diunduh); kalau tidak ada, ambil lewat link
     $local = !empty($job['analysis_id']) ? wait_local_source($job['analysis_id'], $jobId, $cancelFlag, $padStart, $padEnd) : null;
@@ -629,9 +629,9 @@ function prepare_edit(string $jobId, array $job, string $cancelFlag): array
         update_job($jobId, ['stage' => 'Menyiapkan editor: membuat video preview…', 'progress' => 0]);
         [$inputs] = clip_inputs(local_format($local), null, $padStart);
         foreach (venc_list(PROXY_ENC) as $enc) {
-            [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . $inputs
+            [$code] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . $inputs
                 . ' -t ' . number_format($padDur, 3, '.', '') . " -map 0:v:0 -map '0:a:0?' -vf scale=-2:" . PROXY_H . " -pix_fmt yuv420p"
-                . " -c:a aac -b:a 128k $enc -movflags +faststart " . escapeshellarg($proxy), fn() => null, $cancelFlag, 300);
+                . " -c:a aac -b:a 128k $enc -movflags +faststart " . sh_arg($proxy), fn() => null, $cancelFlag, 300);
             clearstatcache();
             if ($ok = $code === 0 && is_file($proxy) && filesize($proxy) > 0) {
                 break;
@@ -646,8 +646,8 @@ function prepare_edit(string $jobId, array $job, string $cancelFlag): array
         }
         $raw = '';
         run(ytdlp_cmd() . ' -j --no-playlist --no-warnings'
-            . ' -f ' . escapeshellarg('bv*[height<=' . PROXY_H . '][protocol=https]+ba[protocol=https]/b[height<=' . PROXY_H . ']/bv*[height<=' . PROXY_H . ']+ba')
-            . ' -S ' . escapeshellarg('res,fps') . ' --socket-timeout 20 -- ' . escapeshellarg($job['url']),
+            . ' -f ' . sh_arg('bv*[height<=' . PROXY_H . '][protocol=https]+ba[protocol=https]/b[height<=' . PROXY_H . ']/bv*[height<=' . PROXY_H . ']+ba')
+            . ' -S ' . sh_arg('res,fps') . ' --socket-timeout 20 -- ' . sh_arg($job['url']),
             function ($line) use (&$raw) {
                 if ($line !== '' && $line[0] === '{') {
                     $raw = $line;
@@ -699,8 +699,8 @@ function prepare_edit(string $jobId, array $job, string $cancelFlag): array
     $words = [];
     $wav = "$tmpDir/audio.wav";
     update_job($jobId, ['stage' => 'Menyiapkan editor: transkrip subtitle (Whisper)…', 'progress' => 0]);
-    run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($proxy)
-        . ' -vn -ac 1 -ar 16000 -c:a pcm_s16le ' . escapeshellarg($wav), fn() => null, $cancelFlag, 120);
+    run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($proxy)
+        . ' -vn -ac 1 -ar 16000 -c:a pcm_s16le ' . sh_arg($wav), fn() => null, $cancelFlag, 120);
     if (is_file($wav)) {
         try {
             $words = whisper_words($wav, (string) ($job['language'] ?? ''), $tmpDir, $cancelFlag, $nice);
@@ -719,8 +719,8 @@ function prepare_edit(string $jobId, array $job, string $cancelFlag): array
     if (is_array($amb) && music_file_ok($amb['file'] ?? null)) {
         $awav = "$tmpDir/ambience.wav";
         update_job($jobId, ['stage' => 'Menyiapkan editor: transkrip dialog footage clip…', 'progress' => 0]);
-        run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $padStart) . ' -t ' . sprintf('%.3f', $proxyDur)
-            . ' -i ' . escapeshellarg(MUSIC_DIR . '/' . $amb['file']) . ' -vn -ac 1 -ar 16000 -c:a pcm_s16le ' . escapeshellarg($awav), fn() => null, $cancelFlag, 120);
+        run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $padStart) . ' -t ' . sprintf('%.3f', $proxyDur)
+            . ' -i ' . sh_arg(MUSIC_DIR . '/' . $amb['file']) . ' -vn -ac 1 -ar 16000 -c:a pcm_s16le ' . sh_arg($awav), fn() => null, $cancelFlag, 120);
         $extra = [];
         if (is_file($awav)) {
             try {
@@ -751,11 +751,11 @@ function prepare_edit(string $jobId, array $job, string $cancelFlag): array
     $pw = TRACK_W;
     $ph = $pp['width'] ? (int) (round(TRACK_W * $pp['height'] / $pp['width'] / 2) * 2) : (int) (TRACK_W * 9 / 16);
     $trackOut = "$tmpDir/track.json";
-    run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . escapeshellarg($proxy)
-        . " -an -vf fps=10,scale=$pw:$ph -f rawvideo -pix_fmt bgr24 - | $nice" . escapeshellarg(PYTHON) . ' '
-        . escapeshellarg(APP_DIR . '/tools/speaker_track.py') . " --width $pw --height $ph --fps 10"
-        . ' --model ' . escapeshellarg(FACE_MODEL) . ' --words ' . escapeshellarg("$tmpDir/words_clip.json")
-        . ' --out ' . escapeshellarg($trackOut), fn() => null, $cancelFlag, 300);
+    run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . sh_arg($proxy)
+        . " -an -vf fps=10,scale=$pw:$ph -f rawvideo -pix_fmt bgr24 - | $nice" . sh_arg(PYTHON) . ' '
+        . sh_arg(APP_DIR . '/tools/speaker_track.py') . " --width $pw --height $ph --fps 10"
+        . ' --model ' . sh_arg(FACE_MODEL) . ' --words ' . sh_arg("$tmpDir/words_clip.json")
+        . ' --out ' . sh_arg($trackOut), fn() => null, $cancelFlag, 300);
     $track = json_decode((string) @file_get_contents($trackOut), true);
     [$segments, $shots, $cam] = track_to_edit($track, $padStart, precise_cuts($proxy));
     return merge_prepared($pid, $iid, ['segments' => $segments, 'shots' => $shots, 'cam' => $cam, 'precise' => TRACK_VERSION], false);
@@ -807,8 +807,8 @@ function whisper_fill_gaps(array $words, string $wav, string $lang, string $tmpD
         $dir = "$tmpDir/gap$g";
         @mkdir($dir, 0777, true);
         $part = "$dir/gap.wav";
-        run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $s) . ' -t ' . sprintf('%.3f', $e - $s)
-            . ' -i ' . escapeshellarg($wav) . ' -c:a pcm_s16le ' . escapeshellarg($part), fn() => null, $cancelFlag, 60);
+        run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $s) . ' -t ' . sprintf('%.3f', $e - $s)
+            . ' -i ' . sh_arg($wav) . ' -c:a pcm_s16le ' . sh_arg($part), fn() => null, $cancelFlag, 60);
         try {
             $found = is_file($part) ? whisper_words($part, $lang, $dir, $cancelFlag, $nice) : [];
         } catch (Cancelled $ex) {
@@ -846,8 +846,8 @@ function resub_edit(string $jobId, array $job, string $cancelFlag): void
     $lang = (string) ($job['language'] ?? '');
     update_job($jobId, ['status' => 'converting', 'stage' => 'Membaca audio clip…', 'progress' => 10]);
     $wav = "$tmpDir/audio.wav";
-    run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($proxy)
-        . ' -vn -ac 1 -ar 16000 -c:a pcm_s16le ' . escapeshellarg($wav), fn() => null, $cancelFlag, 120);
+    run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($proxy)
+        . ' -vn -ac 1 -ar 16000 -c:a pcm_s16le ' . sh_arg($wav), fn() => null, $cancelFlag, 120);
     if (!is_file($wav)) {
         throw new RuntimeException('Audio clip tidak bisa dibaca.');
     }
@@ -864,8 +864,8 @@ function resub_edit(string $jobId, array $job, string $cancelFlag): void
             continue;
         }
         $awav = "$tmpDir/ambience.wav";
-        run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $p0) . ' -t ' . sprintf('%.3f', (float) $edit['pad'][1] - $p0)
-            . ' -i ' . escapeshellarg(MUSIC_DIR . '/' . $m['file']) . ' -vn -ac 1 -ar 16000 -c:a pcm_s16le ' . escapeshellarg($awav), fn() => null, $cancelFlag, 120);
+        run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . sprintf('%.3f', $p0) . ' -t ' . sprintf('%.3f', (float) $edit['pad'][1] - $p0)
+            . ' -i ' . sh_arg(MUSIC_DIR . '/' . $m['file']) . ' -vn -ac 1 -ar 16000 -c:a pcm_s16le ' . sh_arg($awav), fn() => null, $cancelFlag, 120);
         try {
             $extra = is_file($awav) ? whisper_words($awav, $lang, "$tmpDir", $cancelFlag) : [];
         } catch (Cancelled $ex) {
@@ -896,7 +896,7 @@ function resub_edit(string $jobId, array $job, string $cancelFlag): void
  */
 function precise_cuts(string $proxy): array
 {
-    $out = (string) shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -i ' . escapeshellarg($proxy)
+    $out = (string) sh_out(sh_arg(FFMPEG) . ' -hide_banner -nostdin -i ' . sh_arg($proxy)
         . " -an -vf \"scale=160:-2,select='gt(scene,0.1)',metadata=print:file=-\" -f null - 2>/dev/null");
     preg_match_all('/pts_time:([\d.]+)/', $out, $m);
     return array_map('floatval', $m[1]);
@@ -942,7 +942,7 @@ function track_to_edit(?array $track, float $padStart, array $cuts = []): array
 /** Tinggi video proxy (px), 0 kalau tidak terbaca. */
 function proxy_height(string $file): int
 {
-    $s = json_decode((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=height -of json ' . escapeshellarg($file)), true);
+    $s = json_decode((string) sh_out(sh_arg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=height -of json ' . sh_arg($file)), true);
     return (int) ($s['streams'][0]['height'] ?? 0);
 }
 
@@ -968,13 +968,13 @@ function upgrade_proxy(array $project, string $iid): bool
     }
     $tmp = "$proxy.hd.mp4";
     // Sama dengan clip_inputs() untuk sumber lokal (dipanggil dari API, clip.php tidak dimuat): posisi relatif ke awal potongan
-    $inputs = ' -ss ' . number_format(max(0, $p0 - (float) $local['shift']), 3, '.', '') . ' -i ' . escapeshellarg($local['path']);
+    $inputs = ' -ss ' . number_format(max(0, $p0 - (float) $local['shift']), 3, '.', '') . ' -i ' . sh_arg($local['path']);
     $ok = false;
     foreach (venc_list(PROXY_ENC) as $enc) {
         @unlink($tmp);
-        [$code] = run_with_timeout(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . $inputs
+        [$code] = run_with_timeout(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . $inputs
             . ' -t ' . number_format($p1 - $p0, 3, '.', '') . " -map 0:v:0 -map '0:a:0?' -vf scale=-2:" . PROXY_H . ' -pix_fmt yuv420p'
-            . " -c:a aac -b:a 128k $enc -movflags +faststart " . escapeshellarg($tmp), 300);
+            . " -c:a aac -b:a 128k $enc -movflags +faststart " . sh_arg($tmp), 300);
         clearstatcache();
         if ($ok = $code === 0 && is_file($tmp) && filesize($tmp) > 0) {
             break;
@@ -1012,14 +1012,14 @@ function retrack_edit(string $pid, string $iid): array
         }
     }
     file_put_contents("$tmp/words.json", json_encode($words));
-    $pp = json_decode((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=width,height -of json '
-        . escapeshellarg($proxy)), true)['streams'][0] ?? ['width' => 854, 'height' => 480];
+    $pp = json_decode((string) sh_out(sh_arg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=width,height -of json '
+        . sh_arg($proxy)), true)['streams'][0] ?? ['width' => 854, 'height' => 480];
     $h = (int) (round(TRACK_W * $pp['height'] / $pp['width'] / 2) * 2);
-    [$code] = run_with_timeout(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . escapeshellarg($proxy)
-        . " -an -vf fps=10,scale=" . TRACK_W . ":$h -f rawvideo -pix_fmt bgr24 - | " . escapeshellarg(PYTHON) . ' '
-        . escapeshellarg(APP_DIR . '/tools/speaker_track.py') . ' --width ' . TRACK_W . " --height $h --fps 10"
-        . ' --model ' . escapeshellarg(FACE_MODEL) . ' --words ' . escapeshellarg("$tmp/words.json")
-        . ' --out ' . escapeshellarg("$tmp/track.json"), 120);
+    [$code] = run_with_timeout(sh_arg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . sh_arg($proxy)
+        . " -an -vf fps=10,scale=" . TRACK_W . ":$h -f rawvideo -pix_fmt bgr24 - | " . sh_arg(PYTHON) . ' '
+        . sh_arg(APP_DIR . '/tools/speaker_track.py') . ' --width ' . TRACK_W . " --height $h --fps 10"
+        . ' --model ' . sh_arg(FACE_MODEL) . ' --words ' . sh_arg("$tmp/words.json")
+        . ' --out ' . sh_arg("$tmp/track.json"), 120);
     $track = json_decode((string) @file_get_contents("$tmp/track.json"), true);
     rrmdir($tmp);
     if (!is_array($track)) {
@@ -1882,7 +1882,7 @@ function music_library_put(string $file, string $name, float $dur, string $from)
 function music_library_import(string $path, string $name): void
 {
     $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
-    $dur = (float) trim((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -show_entries format=duration -of csv=p=0 ' . escapeshellarg($path)));
+    $dur = (float) trim((string) sh_out(sh_arg(FFPROBE) . ' -v error -show_entries format=duration -of csv=p=0 ' . sh_arg($path)));
     if (!in_array($ext, ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'flac'], true) || $dur < 1) {
         return;
     }
@@ -1939,7 +1939,7 @@ function sfx_library(): array
     if (!is_file($manifest) || !is_file(SFX_DIR . '/camera_shutter.wav')) {
         @mkdir(SFX_DIR, 0777, true);
         @chmod(SFX_DIR, 0777);
-        exec(escapeshellarg(PYTHON) . ' ' . escapeshellarg(APP_DIR . '/tools/sfx_gen.py') . ' --out ' . escapeshellarg(SFX_DIR) . ' 2>&1');
+        sh_exec(sh_arg(PYTHON) . ' ' . sh_arg(APP_DIR . '/tools/sfx_gen.py') . ' --out ' . sh_arg(SFX_DIR) . ' 2>&1');
     }
     $built = (array) json_decode((string) @file_get_contents($manifest), true);
     // Detik puncak tiap SFX bawaan dihitung sekali lalu disimpan di manifest
@@ -1964,7 +1964,7 @@ function elevenlabs_key(): string
  */
 function audio_peak(string $path): float
 {
-    $pcm = (string) shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . escapeshellarg($path)
+    $pcm = (string) sh_out(sh_arg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . sh_arg($path)
         . ' -ac 1 -ar 8000 -f s16le - 2>/dev/null');
     $s = $pcm !== '' ? array_values(unpack('s*', $pcm)) : [];
     $win = 320;
@@ -1992,7 +1992,7 @@ function sfx_generate_ai(string $text, ?float $dur, string $name, string $tag = 
         throw new RuntimeException('API key ElevenLabs belum diatur.');
     }
     $body = ['text' => $text, 'prompt_influence' => 0.5] + ($dur ? ['duration_seconds' => max(0.5, min(22, $dur))] : []);
-    $ch = curl_init('https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128');
+    $ch = http_init('https://api.elevenlabs.io/v1/sound-generation?output_format=mp3_44100_128');
     curl_setopt_array($ch, [
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => json_encode($body, JSON_UNESCAPED_UNICODE),
@@ -2022,7 +2022,7 @@ function sfx_generate_ai(string $text, ?float $dur, string $name, string $tag = 
     $file = sha1((string) $res) . '.mp3';
     file_put_contents(SFX_DIR . "/$file", $res);
     @chmod(SFX_DIR . "/$file", 0666);
-    $len = (float) trim((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -show_entries format=duration -of csv=p=0 ' . escapeshellarg(SFX_DIR . "/$file")));
+    $len = (float) trim((string) sh_out(sh_arg(FFPROBE) . ' -v error -show_entries format=duration -of csv=p=0 ' . sh_arg(SFX_DIR . "/$file")));
     $user = json_decode((string) @file_get_contents(STORAGE_DIR . '/sfx.json'), true) ?: [];
     $user[] = ['file' => $file, 'name' => mb_substr($name, 0, 80), 'dur' => round($len, 3), 'ai' => true, 'prompt' => mb_substr($text, 0, 300),
         'peak' => audio_peak(SFX_DIR . "/$file")] + ($tag !== '' ? ['tag' => $tag] : []);
@@ -2354,7 +2354,7 @@ function media_video_dims(string $file): array
 
 function cprobe_lite(string $path): array
 {
-    $j = json_decode((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=width,height -of json ' . escapeshellarg($path)), true);
+    $j = json_decode((string) sh_out(sh_arg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=width,height -of json ' . sh_arg($path)), true);
     return [(int) ($j['streams'][0]['width'] ?? 0), (int) ($j['streams'][0]['height'] ?? 0)];
 }
 
@@ -2392,7 +2392,7 @@ function media_video_graph(array $m, int $i, string $cur, string $outLabel, floa
     $anim = $m['anim'] ?? null;
     [$din, $dout] = anim_durations($anim, $e - $s);
     $op = (int) ($m['opacity'] ?? 100);
-    $chain = 'movie=' . OVERLAY_DIR . '/' . $m['file'] . sprintf(',trim=start=%.3f:duration=%.3f,setpts=PTS-STARTPTS+%.3f/TB', $vin, $e - $s + 0.05, $s)
+    $chain = 'movie=' . ff_path(OVERLAY_DIR . '/' . $m['file']) . sprintf(',trim=start=%.3f:duration=%.3f,setpts=PTS-STARTPTS+%.3f/TB', $vin, $e - $s + 0.05, $s)
         . sprintf(',crop=%.2f:%.2f:%.2f:%.2f,scale=%d:%d:flags=lanczos,setsar=1', $sw, $sh, $sx, $sy, $ow, $oh)
         . ($ow / max(1, $sw) > 1.6 ? ',unsharp=5:5:0.8:5:5:0' : ($ow / max(1, $sw) > 1.15 ? ',unsharp=5:5:0.5:5:5:0' : ''));   // diperbesar: dipertajam tipis
     if ($din > 0 || $dout > 0 || $op < 100) {
@@ -2503,7 +2503,7 @@ function overlay_graph(array $edit, string $in, string $out, bool $withMedia = t
         $w = (int) round(1080 * $ov['size']);
         $m = OVERLAY_MARGIN;
         $y = match ($ov['pos']) { 'top' => "$m", 'center' => '(H-h)/2', default => "H-h-$m" } . sprintf('%+d', (int) $ov['offset']);
-        $parts[] = 'movie=' . OVERLAY_DIR . '/' . $ov['file'] . ",scale=$w:-1,format=rgba[ovimg]";
+        $parts[] = 'movie=' . ff_path(OVERLAY_DIR . '/' . $ov['file']) . ",scale=$w:-1,format=rgba[ovimg]";
         $parts[] = "[$cur][ovimg]overlay=x=(W-w)/2:y=$y:format=auto[ov0]";
         $cur = 'ov0';
     }
@@ -2591,13 +2591,13 @@ function media_fill_file(string $file, string $mode): ?string
         return $out;
     }
     @mkdir($dir, 0777, true);
-    $in = escapeshellarg(OVERLAY_DIR . "/$file");
+    $in = sh_arg(OVERLAY_DIR . "/$file");
     $graph = $mode === 'blur'
         ? '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=40:3,eq=brightness=-0.08,setsar=1[bg];'
           . '[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,setsar=1[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=rgba'
         : '[0:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,format=rgba';
-    exec(escapeshellarg(FFMPEG) . " -hide_banner -nostdin -y -loglevel error -i $in -filter_complex " . escapeshellarg($graph)
-        . ' -frames:v 1 ' . escapeshellarg($out) . ' 2>&1', $o, $code);
+    sh_exec(sh_arg(FFMPEG) . " -hide_banner -nostdin -y -loglevel error -i $in -filter_complex " . sh_arg($graph)
+        . ' -frames:v 1 ' . sh_arg($out) . ' 2>&1', $o, $code);
     @chmod($out, 0666);
     return $code === 0 && is_file($out) && filesize($out) > 0 ? $out : null;
 }
@@ -2648,7 +2648,7 @@ function media_graph(array $edit, string $in, string $out, float $k = 1.0, strin
         $op = (int) ($m['opacity'] ?? 100);
         $alpha = $op < 100 ? sprintf(',colorchannelmixer=aa=%.3f', max(0, $op) / 100) : '';
         if ($din <= 0 && $dout <= 0) {
-            $parts[] = 'movie=' . $src . ",scale=$w:-1,format=rgba{$alpha}[mimg$tag$i]";
+            $parts[] = 'movie=' . ff_path($src) . ",scale=$w:-1,format=rgba{$alpha}[mimg$tag$i]";
             $parts[] = sprintf("[$cur][mimg$tag$i]overlay=x=%d-w/2:y=%d-h/2:enable='between(t,%.3f,%.3f)':format=auto[med$tag$i]", $X, $Y, $s, $e);
         } else {
             // Animasi: gambar dijadikan stream (loop) supaya alpha (fade), skala, dan posisi bisa berubah per frame
@@ -2657,7 +2657,7 @@ function media_graph(array $edit, string $in, string $out, float $k = 1.0, strin
             [$dxi, $dyi, $sci] = $din > 0 ? anim_expr($anim['in'], 'in', $p) : ['0', '0', '1'];
             [$dxo, $dyo, $sco] = $dout > 0 ? anim_expr($anim['out'], 'out', $q) : ['0', '0', '1'];
             $scaled = $sci !== '1' || $sco !== '1';
-            $chain = 'movie=' . $src . ',scale=' . ($scaled ? (int) round($w * 1.12 / 2) * 2 : $w) . ':-1,format=rgba' . $alpha . ',loop=loop=-1:size=1,setpts=N/30/TB'
+            $chain = 'movie=' . ff_path($src) . ',scale=' . ($scaled ? (int) round($w * 1.12 / 2) * 2 : $w) . ':-1,format=rgba' . $alpha . ',loop=loop=-1:size=1,setpts=N/30/TB'
                 . sprintf(',trim=end=%.3f', $dur + 0.5);
             if ($din > 0) {
                 $pop = $anim['in'] === 'pop';
@@ -2821,7 +2821,7 @@ function layers_chain(array $edit, string $in, string $out, array $ass, float $k
             $legacyText = true;
         }
         if ($file) {
-            $parts[] = "[$cur]ass=filename=$file:fontsdir=" . SUB_FONTS_DIR . "[la$n]";
+            $parts[] = "[$cur]ass=filename=" . ff_path($file) . ":fontsdir=" . ff_path(SUB_FONTS_DIR) . "[la$n]";
             $cur = "la$n";
         }
     }

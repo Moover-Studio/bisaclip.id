@@ -79,7 +79,7 @@ function mt_delete(string $tool, string $id): void
     $dir = mt_dir($tool, $id);
     $st = json_decode((string) @file_get_contents("$dir/status.json"), true) ?: [];
     if (!empty($st['pid']) && in_array($st['state'] ?? '', ['queued', 'running'], true)) {
-        @exec('kill ' . (int) $st['pid'] . ' 2>/dev/null'); // proses yang masih berjalan dihentikan dulu
+        @sh_exec('kill ' . (int) $st['pid'] . ' 2>/dev/null'); // proses yang masih berjalan dihentikan dulu
     }
     foreach (glob("$dir/*") ?: [] as $f) {
         @unlink($f);
@@ -160,8 +160,8 @@ function mt_mb(int $bytes): string
 /** Info video: [lebar, tinggi, durasi, fps] (rotasi 90° ikut diperhitungkan); null kalau bukan video yang bisa dibaca. */
 function mt_probe_video(string $path): ?array
 {
-    $j = json_decode((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate:stream_side_data=rotation'
-        . ':stream_tags=rotate -show_entries format=duration -of json ' . escapeshellarg($path)), true) ?: [];
+    $j = json_decode((string) sh_out(sh_arg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate:stream_side_data=rotation'
+        . ':stream_tags=rotate -show_entries format=duration -of json ' . sh_arg($path)), true) ?: [];
     $s = $j['streams'][0] ?? null;
     $dur = (float) ($j['format']['duration'] ?? 0);
     if (!$s || empty($s['width']) || $dur <= 0) {
@@ -193,13 +193,13 @@ function mt_create(string $tool, array $rx, string $type, string $ext, array $me
     @chmod($dest, 0666);
     if ($type === 'image' && !in_array($ext, MT_BROWSER_IMG, true)) {
         // Format yang tidak bisa ditampilkan browser (TIFF, BMP): thumbnail JPG untuk daftar
-        shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($dest)
-            . ' -frames:v 1 -vf "scale=320:-2" ' . escapeshellarg("$dir/thumb.jpg"));
+        sh_out(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($dest)
+            . ' -frames:v 1 -vf "scale=320:-2" ' . sh_arg("$dir/thumb.jpg"));
         @chmod("$dir/thumb.jpg", 0666);
     } elseif ($type === 'video') {
         // Thumbnail untuk daftar
-        shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . min(1, ($meta['dur'] ?? 2) / 2) . ' -i ' . escapeshellarg($dest)
-            . ' -frames:v 1 -vf scale=320:-2 ' . escapeshellarg("$dir/thumb.jpg"));
+        sh_out(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . min(1, ($meta['dur'] ?? 2) / 2) . ' -i ' . sh_arg($dest)
+            . ' -frames:v 1 -vf scale=320:-2 ' . sh_arg("$dir/thumb.jpg"));
         @chmod("$dir/thumb.jpg", 0666);
     }
     mt_write_meta($dir, $meta + ['type' => $type, 'ext' => $ext, 'name' => mt_clean_name($rx['name'], $type === 'video' ? 'video' : 'gambar'),
@@ -213,8 +213,7 @@ function mt_spawn(string $tool, string $id): void
     $dir = mt_base($tool) . "/$id";
     file_put_contents("$dir/status.json", json_encode(['state' => 'queued', 'progress' => 0, 'msg' => 'Menunggu antrean…', 't' => time()]));
     @chmod("$dir/status.json", 0666);
-    exec(escapeshellarg(PHP_CLI) . ' ' . escapeshellarg(APP_DIR . '/tools/media_job.php') . ' ' . escapeshellarg($tool) . ' ' . escapeshellarg($dir)
-        . ' < /dev/null >> ' . escapeshellarg(STORAGE_DIR . "/$tool.log") . ' 2>&1 &');
+    spawn_php([APP_DIR . '/tools/media_job.php', $tool, $dir], STORAGE_DIR . "/$tool.log");
 }
 
 const MT_MIME = ['png' => 'image/png', 'jpg' => 'image/jpeg', 'webp' => 'image/webp', 'mp4' => 'video/mp4', 'mov' => 'video/quicktime',

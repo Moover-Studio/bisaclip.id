@@ -13,7 +13,7 @@ if (!class_exists('Cancelled')) {
 if (!function_exists('run')) {
     function run(string $cmd, callable $on, string $cancel, int $timeout = 600): array
     {
-        exec($cmd . ' 2>&1', $o, $c);
+        sh_exec($cmd . ' 2>&1', $o, $c);
         return [$c, $o];
     }
 }
@@ -77,14 +77,14 @@ foreach ($plans as $id => $plan) {
         if (($p[2] ?? '') === 'photo') {
             // Foto diam (frame HD) + zoom pelan, seperti foto artikel / Wikimedia di build sungguhan
             $jpg = "$tmp/{$id}_$k.jpg";
-            exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -ss ' . $ss . ' -i ' . escapeshellarg($src) . ' -frames:v 1 -q:v 2 ' . escapeshellarg($jpg));
-            $in = '-loop 1 -framerate ' . PV_FPS . ' -t ' . (($outF / PV_FPS) + 1) . ' -i ' . escapeshellarg($jpg);
+            sh_exec(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y -ss ' . $ss . ' -i ' . sh_arg($src) . ' -frames:v 1 -q:v 2 ' . sh_arg($jpg));
+            $in = '-loop 1 -framerate ' . PV_FPS . ' -t ' . (($outF / PV_FPS) + 1) . ' -i ' . sh_arg($jpg);
         } else {
-            $in = '-ss ' . $ss . ' -i ' . escapeshellarg($src);
+            $in = '-ss ' . $ss . ' -i ' . sh_arg($src);
         }
         $vf = 'fps=' . PV_FPS . ',scale=' . PV_W . ':' . PV_H . ':force_original_aspect_ratio=increase:flags=lanczos,crop=' . PV_W . ':' . PV_H
             . ",setsar=1,tpad=stop_mode=clone:stop_duration=2,trim=end_frame=$outF$post,setsar=1,format=yuv420p";
-        exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y ' . $in . ' -vf ' . escapeshellarg($vf) . " -an -frames:v $outF -c:v libx264 -preset veryfast -crf 20 -r " . PV_FPS . ' ' . escapeshellarg($out), $o, $code);
+        sh_exec(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y ' . $in . ' -vf ' . sh_arg($vf) . " -an -frames:v $outF -c:v libx264 -preset veryfast -crf 20 -r " . PV_FPS . ' ' . sh_arg($out), $o, $code);
         if ($code !== 0) {
             fwrite(STDERR, "Gagal shot $id #$k: " . implode("\n", $o) . "\n");
             exit(1);
@@ -96,7 +96,7 @@ foreach ($plans as $id => $plan) {
         nar_xfade_join($parts, $frames, $sty, PV_FPS, $joined, '/nonexistent');
     } else {
         file_put_contents("$tmp/list.txt", implode("\n", array_map(fn($p) => "file '$p'", $parts)));
-        exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -f concat -safe 0 -i ' . escapeshellarg("$tmp/list.txt") . ' -c copy ' . escapeshellarg($joined));
+        sh_exec(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y -f concat -safe 0 -i ' . sh_arg("$tmp/list.txt") . ' -c copy ' . sh_arg($joined));
     }
     $total = array_sum($frames) / PV_FPS;
 
@@ -113,23 +113,23 @@ foreach ($plans as $id => $plan) {
             $ovl[] = [$png, $i * $per + 0.25, ($i + 1) * $per - 0.15, 0.2];
         }
     }
-    $in = ' -i ' . escapeshellarg($joined);
+    $in = ' -i ' . sh_arg($joined);
     $fc = [];
     $prev = '[0:v]';
     foreach ($ovl as $j => [$png, $a, $b, $y]) {
-        $in .= ' -i ' . escapeshellarg($png);
+        $in .= ' -i ' . sh_arg($png);
         $lbl = $j === count($ovl) - 1 ? '[v]' : "[o$j]";
         $fc[] = sprintf("%s[%d:v]overlay=x=(W-w)/2:y=H*%.2f-h/2:enable='between(t,%.2f,%.2f)'%s", $prev, $j + 1, $y, $a, $b, $lbl);
         $prev = $lbl;
     }
-    exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y' . $in . ' -filter_complex ' . escapeshellarg(implode(';', $fc))
-        . " -map '[v]' -an -c:v libx264 -preset slow -crf 24 -pix_fmt yuv420p -movflags +faststart " . escapeshellarg("$dir/$id.mp4"), $o, $code);
-    exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -ss ' . sprintf('%.2f', $per * 0.5) . ' -i ' . escapeshellarg("$dir/$id.mp4") . ' -frames:v 1 -q:v 4 ' . escapeshellarg("$dir/$id.jpg"));
+    sh_exec(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y' . $in . ' -filter_complex ' . sh_arg(implode(';', $fc))
+        . " -map '[v]' -an -c:v libx264 -preset slow -crf 24 -pix_fmt yuv420p -movflags +faststart " . sh_arg("$dir/$id.mp4"), $o, $code);
+    sh_exec(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y -ss ' . sprintf('%.2f', $per * 0.5) . ' -i ' . sh_arg("$dir/$id.mp4") . ' -frames:v 1 -q:v 4 ' . sh_arg("$dir/$id.jpg"));
     @chmod("$dir/$id.mp4", 0666);
     @chmod("$dir/$id.jpg", 0666);
     printf("%s: %.1f dtk, %d shot, %.0f KB\n", $id, $total, count($plan), filesize("$dir/$id.mp4") / 1024);
 }
-exec('rm -rf ' . escapeshellarg($tmp));
+sh_exec('rm -rf ' . sh_arg($tmp));
 
 /** Subtitle putih bergaris hitam (PNG transparan), dibungkus maks. 2 baris. */
 function pv_text_png(string $out, string $text, string $size): void

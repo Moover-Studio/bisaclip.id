@@ -83,8 +83,8 @@ const SUB_HIGHLIGHT = '&H0000D4FF'; // kuning #FFD400 dalam format ASS (&HAABBGG
 function whisper_words(string $wav, string $lang, string $tmpDir, string $cancelFlag, string $prefix = ''): array
 {
     $out = "$tmpDir/words";
-    $base = $prefix . escapeshellarg(WHISPER_CLI) . ' -m ' . escapeshellarg(WHISPER_MODEL) . ' -f ' . escapeshellarg($wav)
-        . ' -l ' . escapeshellarg($lang ?: 'auto') . ' -t 4 -ml 1 -sow -np -of ' . escapeshellarg($out);
+    $base = $prefix . sh_arg(WHISPER_CLI) . ' -m ' . sh_arg(WHISPER_MODEL) . ' -f ' . sh_arg($wav)
+        . ' -l ' . sh_arg($lang ?: 'auto') . ' -t 4 -ml 1 -sow -np -of ' . sh_arg($out);
     // Cap waktu bawaan Whisper rata-rata ±0,3 dtk TERLALU CEPAT (tiap kata dimulai tepat di akhir kata sebelumnya, jeda & tarikan napas
     // ikut "dimakan"), jadi sorotan subtitle mendahului ucapan. DTW (penyelarasan token ke audio) jauh lebih presisi: diuji dengan
     // rekaman yang waktu katanya diketahui, meleset rata-rata 50–75 ms (bawaan 300–370 ms). DTW butuh flash attention dimatikan.
@@ -92,7 +92,7 @@ function whisper_words(string $wav, string $lang, string $tmpDir, string $cancel
     $code = 1;
     $tail = [];
     if ($dtw !== '') {
-        [$code, $tail] = run($base . ' -ojf -nfa -dtw ' . escapeshellarg($dtw), fn() => null, $cancelFlag, 900);
+        [$code, $tail] = run($base . ' -ojf -nfa -dtw ' . sh_arg($dtw), fn() => null, $cancelFlag, 900);
     }
     if ($code !== 0) {
         [$code, $tail] = run($base . ' -oj', fn() => null, $cancelFlag, 600); // cadangan: cara lama

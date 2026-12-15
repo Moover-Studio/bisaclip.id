@@ -120,7 +120,7 @@ function cm_drive_parse(string $link): ?array
 
 function cm_http_get(string $url, int $timeout = 30): array
 {
-    $ch = curl_init($url);
+    $ch = http_init($url);
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_TIMEOUT => $timeout, CURLOPT_CONNECTTIMEOUT => 10,
         CURLOPT_USERAGENT => 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36']);
     $body = curl_exec($ch);
@@ -159,8 +159,8 @@ function cm_drive_name(string $id): string
 /** Perintah unduh file Drive publik (file besar memakai confirm=t). */
 function cm_drive_dl_cmd(string $id, string $out): string
 {
-    return 'curl -sSL --fail --max-time 1800 -A ' . escapeshellarg('Mozilla/5.0') . ' -o ' . escapeshellarg($out)
-        . ' ' . escapeshellarg('https://drive.usercontent.google.com/download?id=' . rawurlencode($id) . '&export=download&confirm=t');
+    return 'curl -sSL --fail --max-time 1800 -A ' . sh_arg('Mozilla/5.0') . ' -o ' . sh_arg($out)
+        . ' ' . sh_arg('https://drive.usercontent.google.com/download?id=' . rawurlencode($id) . '&export=download&confirm=t');
 }
 
 /* ---------- Suara & pencocokan ---------- */
@@ -168,7 +168,7 @@ function cm_drive_dl_cmd(string $id, string $out): string
 /** Suara mono 8 kHz (float32 mentah) dari file media. */
 function cm_audio_cmd(string $in, string $out): string
 {
-    return escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($in) . ' -vn -ac 1 -ar 8000 -f f32le ' . escapeshellarg($out);
+    return sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($in) . ' -vn -ac 1 -ar 8000 -f f32le ' . sh_arg($out);
 }
 
 /** File suara sumber untuk URL video (diunduh sekali, disimpan 2 hari). */
@@ -180,8 +180,7 @@ function cm_src_audio_path(string $url): string
 /** Jalankan proses latar sesi (kalau belum berjalan). */
 function cm_spawn(string $sid): void
 {
-    exec(escapeshellarg(PHP_CLI) . ' ' . escapeshellarg(APP_DIR . '/tools/clipmatch_run.php') . ' ' . escapeshellarg($sid)
-        . ' < /dev/null >> ' . escapeshellarg(STORAGE_DIR . '/worker.log') . ' 2>&1 &');
+    spawn_php([APP_DIR . '/tools/clipmatch_run.php', $sid], STORAGE_DIR . '/worker.log');
 }
 
 /** Tambah file ke sesi; mengembalikan fid. */

@@ -49,8 +49,8 @@ try {
         $stage('Mengunduh suara video YouTube…');
         $tmpA = CM_DIR . '/src/' . md5($url) . '.dl';
         array_map('unlink', glob("$tmpA.*") ?: []);
-        [$code, $out] = run_with_timeout(ytdlp_cmd() . ' --no-warnings --no-playlist --socket-timeout 20 -f ' . escapeshellarg('ba[abr<=96]/ba/b')
-            . ' -o ' . escapeshellarg("$tmpA.%(ext)s") . ' -- ' . escapeshellarg($url), 900);
+        [$code, $out] = run_with_timeout(ytdlp_cmd() . ' --no-warnings --no-playlist --socket-timeout 20 -f ' . sh_arg('ba[abr<=96]/ba/b')
+            . ' -o ' . sh_arg("$tmpA.%(ext)s") . ' -- ' . sh_arg($url), 900);
         $got = glob("$tmpA.*") ?: [];
         if ($code !== 0 || !$got) {
             throw new RuntimeException(ytdlp_error(trim(substr($out, -600))) ?: 'Suara video YouTube gagal diunduh.');
@@ -101,7 +101,7 @@ try {
             if ($code !== 0 || !is_file($ca) || filesize($ca) < 8000 * 4) {
                 throw new RuntimeException('File ini tidak punya suara (atau formatnya tidak dikenali), jadi posisinya tidak bisa dicari.');
             }
-            [$code, $out] = run_with_timeout(escapeshellarg(PYTHON) . ' -I ' . escapeshellarg(APP_DIR . '/tools/clipmatch.py') . ' ' . escapeshellarg($src) . ' ' . escapeshellarg($ca), 600);
+            [$code, $out] = run_with_timeout(sh_arg(PYTHON) . ' -I ' . sh_arg(APP_DIR . '/tools/clipmatch.py') . ' ' . sh_arg($src) . ' ' . sh_arg($ca), 600);
             @unlink($ca);
             $lines = preg_split('/\R/', trim($out));
             $res = json_decode((string) end($lines), true);

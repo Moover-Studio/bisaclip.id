@@ -1,4 +1,26 @@
 <?php
+// Respons API harus selalu JSON. XAMPP (terutama Windows) menyalakan display_errors, sehingga warning PHP
+// ikut tercetak sebagai HTML dan browser hanya menampilkan "Respons server tidak valid".
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+ini_set('error_log', __DIR__ . '/storage/php-error.log');
+ob_start();
+register_shutdown_function(function () {
+    $e = error_get_last();
+    if (!$e || !in_array($e['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+        return;
+    }
+    while (ob_get_level()) {
+        ob_end_clean();
+    }
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: application/json; charset=utf-8');
+    }
+    $msg = preg_replace('/^Uncaught \w+: /', '', strtok($e['message'], "\n"));
+    echo json_encode(['error' => 'Error server: ' . $msg . ' (' . basename($e['file']) . ':' . $e['line'] . ')'],
+        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+});
 require __DIR__ . '/config.php';
 require_once __DIR__ . '/editor_lib.php';
 require_once __DIR__ . '/source.php';
@@ -16,8 +38,11 @@ function respond(array $data, int $code = 200): void
         $data['error'] = NET_ERROR_MSG;
         $data['net'] = true;   // halaman memunculkan dialog "cek koneksi lalu coba lagi"
     }
+    while (ob_get_level()) {
+        ob_end_clean(); // buang warning / output nyasar supaya JSON tetap bersih
+    }
     http_response_code($code);
-    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     exit;
 }
 
@@ -40,8 +65,7 @@ function spawn_worker(string $id): void
 {
     // Tanpa nohup: di macOS nohup gagal saat dijalankan dari Apache (tidak ada terminal)
     $log = STORAGE_DIR . '/worker.log';
-    exec(escapeshellarg(PHP_CLI) . ' ' . escapeshellarg(APP_DIR . '/worker.php') . ' ' . escapeshellarg($id)
-        . ' < /dev/null >> ' . escapeshellarg($log) . ' 2>&1 &');
+    spawn_php([APP_DIR . '/worker.php', $id], $log);
 }
 
 /** Hapus satu bahan campaign / clip film (file, thumbnail, job analisa yang masih jalan). */
@@ -306,7 +330,7 @@ const OWN_POST_MAX_DUR = 20 * 60;          // 20 menit
  */
 function own_post_create(string $part, string $name, array $room, string $title, string $caption): array
 {
-    [$code, $out] = run_with_timeout(escapeshellarg(FFPROBE) . ' -v error -print_format json -show_format -show_streams ' . escapeshellarg($part), 60);
+    [$code, $out] = run_with_timeout(sh_arg(FFPROBE) . ' -v error -print_format json -show_format -show_streams ' . sh_arg($part), 60);
     $pr = json_decode(implode("\n", (array) $out), true) ?: [];
     $v = $a = null;
     foreach ((array) ($pr['streams'] ?? []) as $st) {
@@ -332,7 +356,7 @@ function own_post_create(string $part, string $name, array $room, string $title,
     $copy = ($v['codec_name'] ?? '') === 'h264' && in_array($v['pix_fmt'] ?? '', ['yuv420p', 'yuvj420p'], true) && (!$a || ($a['codec_name'] ?? '') === 'aac');
     $args = $copy ? '-map 0:v:0 -map 0:a:0? -c copy'
         : '-map 0:v:0 -map 0:a:0? -c:v libx264 -preset veryfast -crf 20 -pix_fmt yuv420p -c:a aac -b:a 160k';
-    [$code, $log] = run_with_timeout(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -i ' . escapeshellarg($part) . " $args -movflags +faststart " . escapeshellarg($dest), 1500);
+    [$code, $log] = run_with_timeout(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y -i ' . sh_arg($part) . " $args -movflags +faststart " . sh_arg($dest), 1500);
     if ($code !== 0 || !is_file($dest) || filesize($dest) < 1000) {
         @unlink($dest);
         throw new RuntimeException('Video gagal diproses: ' . mb_substr(trim(implode(' ', (array) $log)), 0, 200));
@@ -556,8 +580,8 @@ function clip_thumb_file(array $job): ?string
         @mkdir(THUMB_DIR, 0777, true);
         @chmod(THUMB_DIR, 0777);
     }
-    shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -ss 1 -i ' . escapeshellarg($file)
-        . ' -frames:v 1 -vf scale=540:-2 -q:v 4 ' . escapeshellarg($thumb));
+    sh_out(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y -ss 1 -i ' . sh_arg($file)
+        . ' -frames:v 1 -vf scale=540:-2 -q:v 4 ' . sh_arg($thumb));
     @chmod($thumb, 0666);
     return is_file($thumb) ? $thumb : null;
 }
@@ -1030,8 +1054,8 @@ function save_video_file(string $tmp, bool $uploaded): array
     if (!$ext) {
         respond(['error' => 'Format video harus MP4, MOV, atau WEBM.'], 400);
     }
-    $info = json_decode((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=width,height'
-        . ' -show_entries format=duration -of json ' . escapeshellarg($f['tmp_name'])), true) ?: [];
+    $info = json_decode((string) sh_out(sh_arg(FFPROBE) . ' -v error -select_streams v:0 -show_entries stream=width,height'
+        . ' -show_entries format=duration -of json ' . sh_arg($f['tmp_name'])), true) ?: [];
     $w = (int) ($info['streams'][0]['width'] ?? 0);
     $h = (int) ($info['streams'][0]['height'] ?? 0);
     $dur = round((float) ($info['format']['duration'] ?? 0), 3);
@@ -1056,8 +1080,8 @@ function save_video_file(string $tmp, bool $uploaded): array
     @chmod($dest, 0666);
     $thumb = OVERLAY_DIR . "/$sha.thumb.jpg";
     if (!is_file($thumb)) {
-        shell_exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . min(0.5, $dur / 2) . ' -i ' . escapeshellarg($dest)
-            . ' -frames:v 1 -vf scale=320:-2 ' . escapeshellarg($thumb));
+        sh_out(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . min(0.5, $dur / 2) . ' -i ' . sh_arg($dest)
+            . ' -frames:v 1 -vf scale=320:-2 ' . sh_arg($thumb));
         @chmod($thumb, 0666);
     }
     return ["$sha.$ext", $w, $h, $dur];
@@ -1079,8 +1103,8 @@ function save_music_upload(): array
     if (!in_array($ext, ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'flac'], true)) {
         respond(['error' => 'Format musik harus MP3, M4A, AAC, WAV, OGG, atau FLAC.'], 400);
     }
-    $info = json_decode((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -select_streams a:0 -show_entries stream=codec_type'
-        . ' -show_entries format=duration -of json ' . escapeshellarg($f['tmp_name'])), true) ?: [];
+    $info = json_decode((string) sh_out(sh_arg(FFPROBE) . ' -v error -select_streams a:0 -show_entries stream=codec_type'
+        . ' -show_entries format=duration -of json ' . sh_arg($f['tmp_name'])), true) ?: [];
     $dur = round((float) ($info['format']['duration'] ?? 0), 3);
     if (($info['streams'][0]['codec_type'] ?? '') !== 'audio' || $dur < 1) {
         respond(['error' => 'File musik tidak bisa dibaca.'], 400);
@@ -1178,14 +1202,14 @@ switch ($action) {
 
         // Instagram: postingan foto tidak punya format video; tetap ambil info-nya (daftar foto ada di thumbnails)
         $cmd = ytdlp_cmd() . ' --dump-single-json --no-playlist --no-warnings --socket-timeout 20 '
-            . ($isInsta ? '--ignore-no-formats-error ' : '') . '-- ' . escapeshellarg($url);
+            . ($isInsta ? '--ignore-no-formats-error ' : '') . '-- ' . sh_arg($url);
         [$code, $raw, $timedOut] = run_with_timeout($cmd, 60);
         // TikTok kadang menolak sesaat (HTTP 403, dianggap bot): coba lagi otomatis memakai link bersih tanpa parameter
         $isTt = (bool) preg_match('/(^|\.)tiktok\.com$/', strtolower((string) parse_url($url, PHP_URL_HOST)));
         for ($try = 0; $isTt && !$timedOut && $code !== 0 && $try < 2 && preg_match('/\b403\b|Forbidden|Unable to download webpage/i', $raw); $try++) {
             sleep(2 + $try * 2);
             $clean = preg_replace('/[?#].*$/', '', $url);
-            $cmd = ytdlp_cmd() . ' --dump-single-json --no-playlist --no-warnings --socket-timeout 20 -- ' . escapeshellarg($clean);
+            $cmd = ytdlp_cmd() . ' --dump-single-json --no-playlist --no-warnings --socket-timeout 20 -- ' . sh_arg($clean);
             [$code, $raw, $timedOut] = run_with_timeout($cmd, 60);
         }
         if ($timedOut) {
@@ -1615,6 +1639,9 @@ switch ($action) {
                 $path = make_frame($id, $an['video']['url'], $t);
                 header('Content-Type: image/jpeg');
                 header('Cache-Control: max-age=31536000, immutable');
+                while (ob_get_level()) {
+                    ob_end_clean();
+                }
                 readfile($path);
                 exit;
             }
@@ -2508,13 +2535,16 @@ switch ($action) {
                 'magnific' => ['https://api.magnific.com/v1/videos?term=city', 'x-magnific-api-key: ' . $key],
                 default => ['https://api.elevenlabs.io/v1/user/subscription', 'xi-api-key: ' . $key],
             };
-            $ch = curl_init($url);
+            $ch = http_init($url);
             curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => [$hdr], CURLOPT_TIMEOUT => 20, CURLOPT_CONNECTTIMEOUT => 10]);
             $ok = curl_exec($ch) !== false;
             $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $cerr = curl_error($ch);
             curl_close($ch);
             if (!$ok) {
-                respond(['error' => 'Tidak bisa menghubungi server untuk mengecek key. Periksa internet lalu coba lagi.'], 400);
+                respond(['error' => stripos($cerr, 'SSL') !== false || stripos($cerr, 'certificate') !== false
+                    ? 'Sertifikat SSL tidak ditemukan di PHP XAMPP (' . $cerr . '). Jalankan ulang Install BisaClip.bat lalu restart Apache.'
+                    : 'Tidak bisa menghubungi server untuk mengecek key (' . $cerr . '). Periksa internet lalu coba lagi.'], 400);
             }
             if (in_array($code, [400, 401, 403], true)) {
                 respond(['error' => 'API key ditolak server. Pastikan key yang disalin benar dan masih aktif.'], 400);
@@ -2636,6 +2666,9 @@ switch ($action) {
         }
         header('Content-Type: image/jpeg');
         header('Cache-Control: max-age=31536000, immutable');
+        while (ob_get_level()) {
+            ob_end_clean();
+        }
         readfile($thumb);
         exit;
 
@@ -2739,8 +2772,8 @@ switch ($action) {
         $out = "$dir/frame_" . md5($item['iid'] . '|' . $t . '|' . ($src ? 'src' : 'proxy')) . '.jpg';
         if (!is_file($out)) {
             [$file, $at] = $src ? [$src['path'], $t - $src['shift']] : [APP_DIR . '/' . proxy_rel($project['id'], $item['iid']), $t - $p0];
-            exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . number_format(max(0, $at), 3, '.', '') . ' -i ' . escapeshellarg($file)
-                . ' -frames:v 1 -q:v 2 ' . escapeshellarg($out) . ' 2>&1', $tail, $code);
+            sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . number_format(max(0, $at), 3, '.', '') . ' -i ' . sh_arg($file)
+                . ' -frames:v 1 -q:v 2 ' . sh_arg($out) . ' 2>&1', $tail, $code);
             if ($code !== 0 || !is_file($out)) {
                 respond(['error' => 'Gagal mengambil frame clip.'], 500);
             }
@@ -2749,6 +2782,9 @@ switch ($action) {
         header('Content-Type: image/jpeg');
         header('Content-Length: ' . filesize($out));
         header('Cache-Control: private, max-age=86400');
+        while (ob_get_level()) {
+            ob_end_clean();
+        }
         readfile($out);
         exit;
 
@@ -2765,6 +2801,9 @@ switch ($action) {
         header('Content-Type: audio/wav');
         header('Content-Length: ' . filesize($path));
         header('Cache-Control: private, max-age=86400');
+        while (ob_get_level()) {
+            ob_end_clean();
+        }
         readfile($path);
         exit;
 
@@ -2972,8 +3011,8 @@ switch ($action) {
         if (!in_array($ext, ['mp3', 'm4a', 'aac', 'wav', 'ogg', 'flac'], true)) {
             respond(['error' => 'Format sound effect harus MP3, M4A, AAC, WAV, OGG, atau FLAC.'], 400);
         }
-        $info = json_decode((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -select_streams a:0 -show_entries stream=codec_type'
-            . ' -show_entries format=duration -of json ' . escapeshellarg($f['tmp_name'])), true) ?: [];
+        $info = json_decode((string) sh_out(sh_arg(FFPROBE) . ' -v error -select_streams a:0 -show_entries stream=codec_type'
+            . ' -show_entries format=duration -of json ' . sh_arg($f['tmp_name'])), true) ?: [];
         $dur = round((float) ($info['format']['duration'] ?? 0), 3);
         if (($info['streams'][0]['codec_type'] ?? '') !== 'audio' || $dur < 0.02) {
             respond(['error' => 'File sound effect tidak bisa dibaca.'], 400);
@@ -4615,6 +4654,9 @@ switch ($action) {
         }
         header('Content-Type: image/jpeg');
         header('Cache-Control: max-age=86400');
+        while (ob_get_level()) {
+            ob_end_clean();
+        }
         readfile($f);
         exit;
 

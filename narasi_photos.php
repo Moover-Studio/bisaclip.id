@@ -22,7 +22,7 @@ function nar_http_multi(array $urls, int $timeout = 15, array $headers = [], str
     $mh = curl_multi_init();
     $hs = [];
     foreach ($urls as $k => $u) {
-        $ch = curl_init($u);
+        $ch = http_init($u);
         curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_FOLLOWLOCATION => true, CURLOPT_MAXREDIRS => 6, CURLOPT_TIMEOUT => $timeout,
             CURLOPT_CONNECTTIMEOUT => 8, CURLOPT_USERAGENT => preg_match('#^https://[a-z.]*wikimedia\.org/#', $u) ? NAR_UA_WIKI : $ua, CURLOPT_ENCODING => '', CURLOPT_HTTPHEADER => $headers]);
         curl_multi_add_handle($mh, $ch);
@@ -164,8 +164,8 @@ function nar_collect_photos(string $cid, array $research, array $scenes, string 
         @mkdir(TMP_DIR, 0777, true);
         file_put_contents($raw, $bin);
         $file = "$pub/ph_$h.jpg";
-        exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -i ' . escapeshellarg($raw)
-            . " -vf \"scale='min(2400,iw)':'min(2400,ih)':force_original_aspect_ratio=decrease\" -q:v 2 " . escapeshellarg($file));
+        sh_exec(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y -i ' . sh_arg($raw)
+            . " -vf \"scale='min(2400,iw)':'min(2400,ih)':force_original_aspect_ratio=decrease\" -q:v 2 " . sh_arg($file));
         @unlink($raw);
         if (!is_file($file) || !($s2 = @getimagesize($file))) {
             continue;
@@ -200,7 +200,7 @@ function nar_photo_moments(array $photos, array $scenes, string $topic): array
     }
     foreach ($ids as $i => $id) {
         $tmp = TMP_DIR . "/phs_$id.jpg";
-        exec(escapeshellarg(FFMPEG) . ' -hide_banner -loglevel error -y -i ' . escapeshellarg($photos[$id]['file']) . ' -vf scale=512:-2 -q:v 5 ' . escapeshellarg($tmp));
+        sh_exec(sh_arg(FFMPEG) . ' -hide_banner -loglevel error -y -i ' . sh_arg($photos[$id]['file']) . ' -vf scale=512:-2 -q:v 5 ' . sh_arg($tmp));
         $cap = trim((string) ($photos[$id]['caption'] ?? ''));
         $parts[] = ['text' => 'Foto ' . ($i + 1) . ' (' . $photos[$id]['channel'] . ($cap !== '' ? ", keterangan: \"$cap\"" : '') . ')'];
         $parts[] = ['inlineData' => ['mimeType' => 'image/jpeg', 'data' => base64_encode((string) @file_get_contents($tmp))]];

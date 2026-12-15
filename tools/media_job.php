@@ -41,6 +41,28 @@ while (!flock($lock, LOCK_EX | LOCK_NB)) {
 /** Jalankan perintah; tiap baris "out_time_us=" (ffmpeg -progress) diteruskan ke $onTime (detik). [kode keluar, 20 baris terakhir]. */
 function mj_run(string $cmd, ?callable $onTime = null): array
 {
+    if (IS_WIN) {
+        // Windows: pipe proses tidak bisa di-select, output (stdout+stderr) dibaca lewat file (win_run)
+        $tail = [];
+        $buf = '';
+        [$code] = win_run($cmd, function (string $chunk) use (&$buf, &$tail, $onTime) {
+            $buf .= $chunk;
+            while (($pos = strpos($buf, "\n")) !== false) {
+                $line = trim(substr($buf, 0, $pos));
+                $buf = substr($buf, $pos + 1);
+                if ($onTime && str_starts_with($line, 'out_time_us=')) {
+                    $onTime(((int) substr($line, 12)) / 1e6);
+                } elseif ($line !== '' && !preg_match('/^[a-z_]+=/', $line)) {
+                    $tail[] = $line;
+                    $tail = array_slice($tail, -20);
+                }
+            }
+        }, function () use ($onTime) {
+            $onTime && $onTime(null); // detak supaya status tetap segar
+            return null;
+        }, true);
+        return [$code, $tail];
+    }
     $p = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (!is_resource($p)) {
         return [1, ['gagal menjalankan proses']];
@@ -99,7 +121,7 @@ try {
         // Ubah format gambar (JPG, PNG, WEBP, AVIF, GIF, BMP, TIFF)
         $outExt = $meta['out_ext'];
         $save(['msg' => 'Mengubah ke ' . strtoupper($outExt) . '…', 'progress' => 30]);
-        [$code, $tail] = mj_run(implode(' ', array_map('escapeshellarg', [PYTHON, APP_DIR . '/tools/convert_image.py', $in, "$dir/out.$outExt",
+        [$code, $tail] = mj_run(implode(' ', array_map('sh_arg', [PYTHON, APP_DIR . '/tools/convert_image.py', $in, "$dir/out.$outExt",
             (string) ($meta['quality'] ?? 90), (string) ($meta['bg'] ?? 'white')])) . ' 2>&1');
         $res = json_decode((string) end($tail), true);
         if ($code !== 0 || !is_array($res) || empty($res['w']) || !is_file("$dir/out.$outExt")) {
@@ -114,7 +136,7 @@ try {
         // Compress gambar (upscale gambar memakai tools/upscale_image.py)
         $outExt = $meta['out_ext'];
         $save(['msg' => 'Mengompres gambar…', 'progress' => 30]);
-        [$code, $tail] = mj_run(implode(' ', array_map('escapeshellarg', [PYTHON, APP_DIR . '/tools/compress_image.py', $in, "$dir/out.$outExt",
+        [$code, $tail] = mj_run(implode(' ', array_map('sh_arg', [PYTHON, APP_DIR . '/tools/compress_image.py', $in, "$dir/out.$outExt",
             (string) $meta['level'], (string) ($meta['max_side'] ?? 0)])) . ' 2>&1');
         $res = json_decode((string) end($tail), true);
         if ($code !== 0 || !is_array($res) || !is_file("$dir/out.$outExt")) {
@@ -169,13 +191,13 @@ try {
                     [$iw, $ih] = [$even($w), $even($h)];
                     $fpsArg = rtrim(rtrim(number_format($fps, 3, '.', ''), '0'), '.');
                     $post = $ow === $iw * 2 && $oh === $ih * 2 ? 'null' : "scale=$ow:$oh:flags=lanczos,cas=0.3";
-                    $cmd = '/bin/bash -c ' . escapeshellarg('set -o pipefail; ' . escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . escapeshellarg($in)
-                        . " -vf scale=$iw:$ih:flags=lanczos -f rawvideo -pix_fmt bgra - | " . escapeshellarg(APP_DIR . '/tools/superres') . " $iw $ih " . ($iw * 2) . ' ' . ($ih * 2) . ' ll | '
-                        . escapeshellarg(FFMPEG) . " -hide_banner -nostdin -y -loglevel error$prog -f rawvideo -pix_fmt bgra -s " . ($iw * 2) . 'x' . ($ih * 2)
-                        . " -framerate $fpsArg -i - -i " . escapeshellarg($in) . " -vf $post -map 0:v $enc$common " . escapeshellarg($tmp));
+                    $cmd = '/bin/bash -c ' . sh_arg('set -o pipefail; ' . sh_arg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . sh_arg($in)
+                        . " -vf scale=$iw:$ih:flags=lanczos -f rawvideo -pix_fmt bgra - | " . sh_arg(APP_DIR . '/tools/superres') . " $iw $ih " . ($iw * 2) . ' ' . ($ih * 2) . ' ll | '
+                        . sh_arg(FFMPEG) . " -hide_banner -nostdin -y -loglevel error$prog -f rawvideo -pix_fmt bgra -s " . ($iw * 2) . 'x' . ($ih * 2)
+                        . " -framerate $fpsArg -i - -i " . sh_arg($in) . " -vf $post -map 0:v $enc$common " . sh_arg($tmp));
                 } else {
-                    $cmd = escapeshellarg(FFMPEG) . " -hide_banner -nostdin -y -loglevel error$prog -i " . escapeshellarg($in) . ' -i ' . escapeshellarg($in)
-                        . " -vf scale=$ow:$oh:flags=lanczos+accurate_rnd,cas=0.4 -map 0:v:0 $enc$common " . escapeshellarg($tmp);
+                    $cmd = sh_arg(FFMPEG) . " -hide_banner -nostdin -y -loglevel error$prog -i " . sh_arg($in) . ' -i ' . sh_arg($in)
+                        . " -vf scale=$ow:$oh:flags=lanczos+accurate_rnd,cas=0.4 -map 0:v:0 $enc$common " . sh_arg($tmp);
                 }
                 [$code, $tail] = mj_run($cmd . ' 2>&1', $progress);
                 clearstatcache();
@@ -203,9 +225,9 @@ try {
     $sc = $max > 0 && max($w, $h) > $max ? $max / max($w, $h) : 1;
     [$ow, $oh] = [$even($w * $sc), $even($h * $sc)];
     $save(['msg' => 'Mengompres video…', 'progress' => 0]);
-    $cmd = escapeshellarg(FFMPEG) . " -hide_banner -nostdin -y -loglevel error$prog -i " . escapeshellarg($in)
+    $cmd = sh_arg(FFMPEG) . " -hide_banner -nostdin -y -loglevel error$prog -i " . sh_arg($in)
         . " -map 0:v:0 -map '0:a:0?' -vf scale=$ow:$oh:flags=lanczos -c:v libx264 -preset medium -crf $crf -pix_fmt yuv420p"
-        . " -c:a aac -b:a {$abr}k -movflags +faststart " . escapeshellarg($tmp);
+        . " -c:a aac -b:a {$abr}k -movflags +faststart " . sh_arg($tmp);
     [$code, $tail] = mj_run($cmd . ' 2>&1', $progress);
     clearstatcache();
     if ($code !== 0 || !is_file($tmp) || filesize($tmp) === 0) {

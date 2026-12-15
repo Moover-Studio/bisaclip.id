@@ -78,7 +78,13 @@ async function api(action, body, query = '') {
   } finally {
     clearTimeout(timer);
   }
-  const data = await res.json().catch(() => ({ error: 'Terjadi kesalahan di aplikasi. Muat ulang halaman lalu coba lagi.' }));
+  const raw = await res.text();
+  let data;
+  try { data = JSON.parse(raw); } catch {
+    // Bukan JSON (mis. error PHP berbentuk HTML): tampilkan potongan teksnya supaya penyebabnya kelihatan
+    const txt = raw.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);
+    data = { error: `Terjadi kesalahan di aplikasi (HTTP ${res.status})${txt ? ': ' + txt : '.'}` };
+  }
   if (data.net) netAlert();
   if (!res.ok || data.error) throw Object.assign(new Error(data.error || 'Terjadi kesalahan.'), { data });
   return data;

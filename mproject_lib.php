@@ -86,7 +86,7 @@ function mproj_media_file(string $pid, array $m): string
 /** Footage bisa dibaca utuh oleh ffmpeg? (video & audio didekode sampai habis, tanpa encode) */
 function mproj_decodes_ok(string $file, string $cancelFlag): bool
 {
-    [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -v error -i ' . escapeshellarg($file)
+    [$code, $tail] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -v error -i ' . sh_arg($file)
         . ' -map 0:v:0? -map 0:a:0? -f null -', fn() => null, $cancelFlag, 900);
     $bad = preg_grep('/not (yet )?implemented|patches welcome|Invalid data found|Error while decoding|decoding error/i', $tail);
     return $code === 0 && !$bad;
@@ -119,24 +119,24 @@ function mproj_repair_media(array $p, array $mids, string $tmpDir, string $cance
         $ok = false;
         if (IS_MAC && is_executable('/usr/bin/avconvert')) {
             $mov = "$tmpDir/fix-$mid.mov";
-            [$code] = run('/usr/bin/avconvert --preset PresetHighestQuality --replace --source ' . escapeshellarg($src)
-                . ' --output ' . escapeshellarg($mov), fn() => null, $cancelFlag, 3600);
+            [$code] = run('/usr/bin/avconvert --preset PresetHighestQuality --replace --source ' . sh_arg($src)
+                . ' --output ' . sh_arg($mov), fn() => null, $cancelFlag, 3600);
             // Hasil Apple bisa HEVC / ProRes: diseragamkan ke H.264 + AAC supaya pasti terbaca
             if ($code === 0 && is_file($mov) && filesize($mov) > 0 && mproj_decodes_ok($mov, $cancelFlag)) {
-                [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -v error -y -i ' . escapeshellarg($mov)
+                [$code] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -v error -y -i ' . sh_arg($mov)
                     . ' -map 0:v:0 -map 0:a:0? -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart '
-                    . escapeshellarg($tmp), fn() => null, $cancelFlag, 3600);
+                    . sh_arg($tmp), fn() => null, $cancelFlag, 3600);
                 $ok = $code === 0 && is_file($tmp) && filesize($tmp) > 0;
             }
             @unlink($mov);
         }
         if (!$ok) {
             // ffmpeg: abaikan paket rusak; audio yang tidak terbaca diganti hening (panjang = video)
-            $audioOk = !empty($m['audio']) && run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -v error -i ' . escapeshellarg($src)
+            $audioOk = !empty($m['audio']) && run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -v error -i ' . sh_arg($src)
                 . ' -map 0:a:0 -f null -', fn() => null, $cancelFlag, 900)[0] === 0;
-            [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -v error -y -err_detect ignore_err -i ' . escapeshellarg($src)
+            [$code] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -v error -y -err_detect ignore_err -i ' . sh_arg($src)
                 . ($audioOk ? ' -map 0:v:0 -map 0:a:0' : ' -f lavfi -i anullsrc=r=48000:cl=stereo -map 0:v:0 -map 1:a:0 -shortest')
-                . ' -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart ' . escapeshellarg($tmp),
+                . ' -c:v libx264 -preset veryfast -crf 16 -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart ' . sh_arg($tmp),
                 fn() => null, $cancelFlag, 3600);
             $ok = $code === 0 && is_file($tmp) && filesize($tmp) > 0 && mproj_decodes_ok($tmp, $cancelFlag);
         }
@@ -161,7 +161,7 @@ function mproj_ai_available(): bool
 /** Info video / gambar: durasi, ukuran, fps, ada audio. */
 function mproj_probe(string $file): array
 {
-    $d = json_decode((string) shell_exec(escapeshellarg(FFPROBE) . ' -v error -print_format json -show_streams -show_format ' . escapeshellarg($file)), true) ?: [];
+    $d = json_decode((string) sh_out(sh_arg(FFPROBE) . ' -v error -print_format json -show_streams -show_format ' . sh_arg($file)), true) ?: [];
     $info = ['duration' => (float) ($d['format']['duration'] ?? 0), 'width' => 0, 'height' => 0, 'fps' => 0, 'audio' => false];
     foreach ($d['streams'] ?? [] as $s) {
         if ($s['codec_type'] === 'video' && !$info['width']) {
@@ -227,16 +227,16 @@ function run_mproj_media(string $id, array $job, string $tmpDir, string $cancelF
     }
     $pub = mproj_pub_dir($pid);
     $image = $m['kind'] === 'image';
-    exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . ($image ? '' : ' -ss ' . sprintf('%.2f', min(1, $info['duration'] / 3)))
-        . ' -i ' . escapeshellarg($src) . ' -frames:v 1 -vf scale=320:-2 -q:v 4 ' . escapeshellarg("$pub/$mid.jpg"));
+    sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . ($image ? '' : ' -ss ' . sprintf('%.2f', min(1, $info['duration'] / 3)))
+        . ' -i ' . sh_arg($src) . ' -frames:v 1 -vf scale=320:-2 -q:v 4 ' . sh_arg("$pub/$mid.jpg"));
     @chmod("$pub/$mid.jpg", 0666);
     $patch = ['width' => $info['width'], 'height' => $info['height'], 'thumb' => "previews/manual/$pid/$mid.jpg"];
     if ($image) {
         // Gambar: preview = gambarnya sendiri (diperkecil), durasi bawaan di timeline 3 detik
         // PNG / WEBP (mis. logo transparan): preview PNG supaya transparansinya tetap terlihat di editor
         $pe = in_array($m['ext'], ['png', 'webp'], true) ? 'png' : 'jpg';
-        exec(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($src)
-            . " -vf \"scale='min(1280,iw)':-2\"" . ($pe === 'jpg' ? ' -q:v 3 ' : ' ') . escapeshellarg("$pub/{$mid}_p.$pe"));
+        sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($src)
+            . " -vf \"scale='min(1280,iw)':-2\"" . ($pe === 'jpg' ? ' -q:v 3 ' : ' ') . sh_arg("$pub/{$mid}_p.$pe"));
         @chmod("$pub/{$mid}_p.$pe", 0666);
         $patch += ['duration' => 0, 'fps' => 0, 'audio' => false, 'preview' => "previews/manual/$pid/{$mid}_p.$pe"];
     } else {
@@ -246,8 +246,8 @@ function run_mproj_media(string $id, array $job, string $tmpDir, string $cancelF
         $scale = $info['width'] >= $info['height'] ? 'scale=-2:' . min(540, $short) : 'scale=' . min(540, $short) . ':-2';
         $prev = "$pub/$mid.mp4";
         foreach (venc_list(['-c:v h264_videotoolbox -b:v 2500k', '-c:v libx264 -preset veryfast -crf 24']) as $enc) {
-            [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($src)
-                . " -map 0:v:0 -map '0:a:0?' -vf $scale -pix_fmt yuv420p $enc -c:a aac -b:a 128k -movflags +faststart " . escapeshellarg($prev),
+            [$code] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($src)
+                . " -map 0:v:0 -map '0:a:0?' -vf $scale -pix_fmt yuv420p $enc -c:a aac -b:a 128k -movflags +faststart " . sh_arg($prev),
                 fn() => null, $cancelFlag, 1800);
             if ($code === 0 && is_file($prev) && filesize($prev) > 0) {
                 break;
@@ -314,8 +314,8 @@ function mproj_graph(array $p, array $clips, int $W, int $H, float $fps, array $
         $len = round($c['out'] - $c['in'], 3);
         $file = mproj_media_file($p['id'], $m);
         $inputs .= $m['kind'] === 'image'
-            ? sprintf(' -loop 1 -framerate %s -t %.3f -i %s', $fps, $len, escapeshellarg($file))
-            : sprintf(' -ss %.3f -t %.3f -i %s', $c['in'], $len, escapeshellarg($file));
+            ? sprintf(' -loop 1 -framerate %s -t %.3f -i %s', $fps, $len, sh_arg($file))
+            : sprintf(' -ss %.3f -t %.3f -i %s', $c['in'], $len, sh_arg($file));
         $fit = $c['fit'] ?? $p['fit'] ?? 'blur';
         if (!empty($c['tr'])) {
             // Ukuran & posisi pilihan: latar blur (atau hitam) + footage diperkecil/diperbesar di titik tengah tr (sama dengan editor)
@@ -376,8 +376,8 @@ function mproj_graph(array $p, array $clips, int $W, int $H, float $fps, array $
         }
         $file = mproj_media_file($p['id'], $m);
         $img = $m['kind'] === 'image';
-        $inputs .= $img ? sprintf(' -loop 1 -framerate %s -t %.3f -i %s', $fps, $len, escapeshellarg($file))
-            : sprintf(' -ss %.3f -t %.3f -i %s', $q['in'], $len, escapeshellarg($file));
+        $inputs .= $img ? sprintf(' -loop 1 -framerate %s -t %.3f -i %s', $fps, $len, sh_arg($file))
+            : sprintf(' -ss %.3f -t %.3f -i %s', $q['in'], $len, sh_arg($file));
         if (!$hide('pip')) {
             $ow = max(2, (int) (round($q['w'] * $W / 2) * 2));
             $parts[] = sprintf("[%d:v]scale=%d:-2:flags=lanczos,fps=%s,format=yuva420p,setpts=PTS-STARTPTS+%.3f/TB[q%d]", $idx, $ow, $fps, $q['s'], $k);
@@ -409,7 +409,7 @@ function mproj_graph(array $p, array $clips, int $W, int $H, float $fps, array $
         if (!is_file($file) || $e0 - $s0 < 0.05) {
             continue;
         }
-        $inputs .= sprintf(' -loop 1 -framerate %s -t %.3f -i %s', $fps, $total, escapeshellarg($file));
+        $inputs .= sprintf(' -loop 1 -framerate %s -t %.3f -i %s', $fps, $total, sh_arg($file));
         $ow = max(2, (int) (round($o['w'] * $W / 2) * 2));
         $anim = $o['anim'] ?? null;
         [$din, $dout] = anim_durations($anim, $e0 - $s0);
@@ -440,7 +440,7 @@ function mproj_graph(array $p, array $clips, int $W, int $H, float $fps, array $
     }
     // Panjang video tepat sepanjang timeline (input PNG grafik tidak boleh memperpanjangnya)
     // Subtitle otomatis (file ASS) paling atas, di atas grafik & teks
-    $sub = $ass !== '' ? ',ass=filename=' . $ass . ':fontsdir=' . SUB_FONTS_DIR : '';
+    $sub = $ass !== '' ? ',ass=filename=' . ff_path($ass) . ':fontsdir=' . ff_path(SUB_FONTS_DIR) : '';
     $parts[] = sprintf("[$cur]trim=duration=%.3f%s,format=yuv420p[v]", $total, $sub);
     // Musik latar: dipotong, volume & fade, digeser ke posisinya, lalu dicampur dengan suara footage
     foreach ($music as $k => $mu) {
@@ -449,7 +449,7 @@ function mproj_graph(array $p, array $clips, int $W, int $H, float $fps, array $
         if (!is_file($file) || $len <= 0.1) {
             continue;
         }
-        $inputs .= ' -i ' . escapeshellarg($file);
+        $inputs .= ' -i ' . sh_arg($file);
         $ms = (int) round($mu['s'] * 1000);
         $chain = sprintf('[%d:a]atrim=start=%.3f:duration=%.3f,asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo,volume=%.3f',
             $idx, $mu['off'], $len, $mu['vol'] / 100);
@@ -529,8 +529,8 @@ function run_mproj_render(string $id, array $job, string $tmpDir, string $cancel
         foreach ($encoders as $enc) {
             update_job($id, ['status' => 'converting', 'stage' => 'Menyusun ' . count($clips) . ' footage…', 'progress' => 0]);
             // Subtitle (filter ass / libass) hanya ada di ffmpeg lengkap
-            [$code, $tail] = run(escapeshellarg($ass !== '' ? FFMPEG_FULL : FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -nostats -progress pipe:1' . $inputs
-                . ' -/filter_complex ' . escapeshellarg($gfile) . " -map '[v]' -map '[a]' $enc -c:a aac -b:a 320k -movflags +faststart " . escapeshellarg($base),
+            [$code, $tail] = run(sh_arg($ass !== '' ? FFMPEG_FULL : FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -nostats -progress pipe:1' . $inputs
+                . ' -/filter_complex ' . sh_arg($gfile) . " -map '[v]' -map '[a]' $enc -c:a aac -b:a 320k -movflags +faststart " . sh_arg($base),
                 $progress(0, $upscale ? 45 : 99), $cancelFlag);
             clearstatcache();
             if ($ok = $code === 0 && is_file($base) && filesize($base) > 0) {
@@ -593,19 +593,19 @@ function mproj_upscale(string $id, string $base, string $out, int $bW, int $bH, 
     foreach (clip_encoders($mbps) as $enc) {
         if ($sr) {
             update_job($id, ['stage' => "AI upscale ke {$W}×{$H}…", 'progress' => 45]);
-            $pipe = escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . escapeshellarg($base)
+            $pipe = sh_arg(FFMPEG) . ' -hide_banner -nostdin -loglevel error -i ' . sh_arg($base)
                 . " -vf scale=$iW:$iH:flags=area -f rawvideo -pix_fmt bgra - | $sr $iW $iH $W $H ll | "
-                . escapeshellarg(FFMPEG) . " -hide_banner -nostdin -y -loglevel error -nostats -progress pipe:1 -f rawvideo -pix_fmt bgra -s {$W}x{$H}"
-                . " -framerate $fps -i - -i " . escapeshellarg($base) . " -map 0:v -map '1:a?' -pix_fmt yuv420p $enc -c:a copy -shortest -movflags +faststart " . escapeshellarg($out);
-            [$code] = run('/bin/bash -c ' . escapeshellarg("set -o pipefail; $pipe"), $progress, $cancelFlag);
+                . sh_arg(FFMPEG) . " -hide_banner -nostdin -y -loglevel error -nostats -progress pipe:1 -f rawvideo -pix_fmt bgra -s {$W}x{$H}"
+                . " -framerate $fps -i - -i " . sh_arg($base) . " -map 0:v -map '1:a?' -pix_fmt yuv420p $enc -c:a copy -shortest -movflags +faststart " . sh_arg($out);
+            [$code] = run('/bin/bash -c ' . sh_arg("set -o pipefail; $pipe"), $progress, $cancelFlag);
             clearstatcache();
             if ($code === 0 && is_file($out) && filesize($out) > 0) {
                 return 'AI upscale';
             }
         }
         update_job($id, ['stage' => "Memperbesar ke {$W}×{$H}…", 'progress' => 45]);
-        [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -nostats -progress pipe:1 -i ' . escapeshellarg($base)
-            . " -vf scale=$W:$H:flags=lanczos+accurate_rnd+full_chroma_int,cas=0.4 -pix_fmt yuv420p $enc -c:a copy -movflags +faststart " . escapeshellarg($out),
+        [$code] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -nostats -progress pipe:1 -i ' . sh_arg($base)
+            . " -vf scale=$W:$H:flags=lanczos+accurate_rnd+full_chroma_int,cas=0.4 -pix_fmt yuv420p $enc -c:a copy -movflags +faststart " . sh_arg($out),
             $progress, $cancelFlag);
         clearstatcache();
         if ($code === 0 && is_file($out) && filesize($out) > 0) {
@@ -684,15 +684,15 @@ function run_mproj_sub(string $id, array $job, string $tmpDir, string $cancelFla
         $ok = false;
         // Potongan tanpa suara (gambar, video bisu, volume 0) diisi hening supaya waktu tetap sama dengan timeline
         if ($m['kind'] === 'video' && !empty($m['audio']) && ($c['vol'] ?? 100) > 0) {
-            [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . sprintf(' -ss %.3f -t %.3f', $c['in'], $len)
-                . ' -i ' . escapeshellarg(mproj_media_file($p['id'], $m)) . ' -vn -af ' . escapeshellarg("apad,atrim=0:$len")
-                . ' -ac 1 -ar 16000 -c:a pcm_s16le ' . escapeshellarg($part), fn() => null, $cancelFlag, 300);
+            [$code] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error' . sprintf(' -ss %.3f -t %.3f', $c['in'], $len)
+                . ' -i ' . sh_arg(mproj_media_file($p['id'], $m)) . ' -vn -af ' . sh_arg("apad,atrim=0:$len")
+                . ' -ac 1 -ar 16000 -c:a pcm_s16le ' . sh_arg($part), fn() => null, $cancelFlag, 300);
             $ok = $code === 0 && is_file($part) && filesize($part) > 100;
             $voiced = $voiced || $ok;
         }
         if (!$ok) {
-            run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f lavfi -i anullsrc=r=16000:cl=mono -t ' . sprintf('%.3f', $len)
-                . ' -c:a pcm_s16le ' . escapeshellarg($part), fn() => null, $cancelFlag, 60);
+            run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f lavfi -i anullsrc=r=16000:cl=mono -t ' . sprintf('%.3f', $len)
+                . ' -c:a pcm_s16le ' . sh_arg($part), fn() => null, $cancelFlag, 60);
         }
         $list .= "file '" . str_replace("'", "'\\''", $part) . "'\n";
         update_job($id, ['progress' => 5 + round(($n + 1) / count($clips) * 15)]);
@@ -702,8 +702,8 @@ function run_mproj_sub(string $id, array $job, string $tmpDir, string $cancelFla
     }
     file_put_contents("$tmpDir/list.txt", $list);
     $wav = "$tmpDir/audio.wav";
-    run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . escapeshellarg("$tmpDir/list.txt")
-        . ' -c:a pcm_s16le ' . escapeshellarg($wav), fn() => null, $cancelFlag, 300);
+    run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . sh_arg("$tmpDir/list.txt")
+        . ' -c:a pcm_s16le ' . sh_arg($wav), fn() => null, $cancelFlag, 300);
     if (!is_file($wav)) {
         throw new RuntimeException('Suara footage tidak bisa digabung.');
     }

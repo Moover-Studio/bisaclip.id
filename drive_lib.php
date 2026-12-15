@@ -8,7 +8,7 @@
 //   dijalankan di latar setiap ada antrian baru; tujuan "My Drive/<root>/hari-N/<nama file>".
 // - Link folder: ID folder <root> dibaca dari Drive setelah terhubung → https://drive.google.com/drive/folders/<id>.
 
-const RCLONE_BIN = APP_DIR . '/tools/rclone';
+define('RCLONE_BIN', APP_DIR . '/tools/rclone' . (IS_WIN ? '.exe' : '')); // Windows: tools/rclone.exe (dipasang install/setup-windows.ps1)
 const RCLONE_CONF = DRIVE_DIR . '/rclone.conf';
 const DRIVE_REMOTE = 'bisaclip';
 const DRIVE_REMOTE_INFO = DRIVE_DIR . '/remote.json';
@@ -17,7 +17,7 @@ const DRIVE_REMOTE_INFO = DRIVE_DIR . '/remote.json';
 function drive_rclone(array $args): string
 {
     // HOME & cache di storage/: Apache (user daemon) tidak punya home yang bisa ditulis
-    return 'HOME=' . escapeshellarg(STORAGE_DIR) . ' RCLONE_CACHE_DIR=' . escapeshellarg(STORAGE_DIR . '/cache/rclone') . ' ' . escapeshellarg(RCLONE_BIN) . ' ' . implode(' ', array_map('escapeshellarg', $args)) . ' --config ' . escapeshellarg(RCLONE_CONF);
+    return 'HOME=' . sh_arg(STORAGE_DIR) . ' RCLONE_CACHE_DIR=' . sh_arg(STORAGE_DIR . '/cache/rclone') . ' ' . sh_arg(RCLONE_BIN) . ' ' . implode(' ', array_map('sh_arg', $args)) . ' --config ' . sh_arg(RCLONE_CONF);
 }
 
 function drive_remote_ready(): bool
@@ -70,14 +70,14 @@ function drive_connect_start(): string
     @chmod($log, 0666);
     // Remote lama (mis. token kedaluwarsa) dihapus dulu supaya config create membuat yang baru
     if (is_file(RCLONE_CONF)) {
-        exec(drive_rclone(['config', 'delete', DRIVE_REMOTE]) . ' 2>/dev/null');
+        sh_exec(drive_rclone(['config', 'delete', DRIVE_REMOTE]) . ' 2>/dev/null');
     }
     // Client ID Google milik sendiri (disarankan: client ID bawaan rclone sedang dipensiunkan Google) — lihat drive_client()
     $cl = drive_client();
     $extra = $cl ? ['client_id=' . $cl['id'], 'client_secret=' . $cl['secret']] : [];
     $cmd = drive_rclone(['config', 'create', DRIVE_REMOTE, 'drive', 'scope=drive.file', ...$extra])
-        . ' < /dev/null > ' . escapeshellarg($log) . ' 2>&1 & echo $!';
-    $pid = (int) trim((string) shell_exec($cmd));
+        . ' < /dev/null > ' . sh_arg($log) . ' 2>&1 & echo $!';
+    $pid = (int) trim((string) sh_out($cmd));
     @file_put_contents(DRIVE_DIR . '/connect.pid', (string) $pid);
     @chmod(DRIVE_DIR . '/connect.pid', 0666);
     for ($i = 0; $i < 40; $i++) {
@@ -143,15 +143,15 @@ function drive_finalize(bool $force = false): array
     if (!drive_remote_ready() || (!$force && ($info['root'] ?? '') === $root && !empty($info['folder_id']))) {
         return $info;
     }
-    exec(drive_rclone(['mkdir', DRIVE_REMOTE . ':' . $root]) . ' 2>&1', $o1, $c1);
-    $dirs = json_decode((string) shell_exec(drive_rclone(['lsjson', DRIVE_REMOTE . ':', '--dirs-only']) . ' 2>/dev/null'), true) ?: [];
+    sh_exec(drive_rclone(['mkdir', DRIVE_REMOTE . ':' . $root]) . ' 2>&1', $o1, $c1);
+    $dirs = json_decode((string) sh_out(drive_rclone(['lsjson', DRIVE_REMOTE . ':', '--dirs-only']) . ' 2>/dev/null'), true) ?: [];
     $id = '';
     foreach ($dirs as $d) {
         if (($d['Name'] ?? '') === $root) {
             $id = (string) ($d['ID'] ?? '');
         }
     }
-    $user = json_decode((string) shell_exec(drive_rclone(['config', 'userinfo', DRIVE_REMOTE . ':', '--json']) . ' 2>/dev/null'), true) ?: [];
+    $user = json_decode((string) sh_out(drive_rclone(['config', 'userinfo', DRIVE_REMOTE . ':', '--json']) . ' 2>/dev/null'), true) ?: [];
     $info = ['root' => $root, 'folder_id' => $id, 'email' => (string) ($user['Email'] ?? $info['email'] ?? ''),
         'name' => (string) ($user['Name'] ?? ''), 'at' => time()] + ($c1 ? ['error' => drive_error_text(implode("\n", $o1))] : []);
     drive_write_json(DRIVE_REMOTE_INFO, $info);
@@ -226,8 +226,7 @@ function drive_spawn_uploader(): void
     if (!drive_remote_ready()) {
         return;
     }
-    exec(escapeshellarg(PHP_CLI) . ' ' . escapeshellarg(APP_DIR . '/tools/drive_upload.php')
-        . ' < /dev/null >> ' . escapeshellarg(DRIVE_DIR . '/upload.log') . ' 2>&1 &');
+    spawn_php([APP_DIR . '/tools/drive_upload.php'], DRIVE_DIR . '/upload.log');
 }
 
 /** Unggah satu file antrian. [ok, pesan error]. */
@@ -243,11 +242,6 @@ function drive_upload_one(array $t, ?callable $onProgress = null): array
     $dest = trim(str_replace(['..', '\\'], ['', '/'], (string) $t['dest']), '/');
     $cmd = drive_rclone(['copyto', (string) $t['src'], DRIVE_REMOTE . ':' . $dest, '--retries', '3', '--low-level-retries', '10',
         '--drive-chunk-size', '8M', '--stats', '1s', '--stats-one-line', '--stats-log-level', 'NOTICE']);
-    $p = proc_open($cmd . ' 2>&1', [1 => ['pipe', 'w']], $pipes);
-    if (!is_resource($p)) {
-        return [false, 'rclone tidak bisa dijalankan.'];
-    }
-    stream_set_blocking($pipes[1], false);
     $out = [];
     $buf = '';
     $code = -1;
@@ -261,21 +255,34 @@ function drive_upload_one(array $t, ?callable $onProgress = null): array
         }
         return array_sum(array_map(fn($x) => (int) $x[1] * ['h' => 3600, 'm' => 60, 's' => 1][$x[2]], $mm));
     };
+    $feed = function (string $chunk) use (&$buf, &$out, $onProgress, $toBytes, $toSecs) {
+        $buf .= $chunk;
+        while (($i = strpos($buf, "\n")) !== false) {
+            $line = substr($buf, 0, $i);
+            $buf = substr($buf, $i + 1);
+            $out[] = $line;
+            if ($onProgress && preg_match('#([\d.]+ ?[KMGT]?i?B) / ([\d.]+ ?[KMGT]?i?B), (\d+)%, ([\d.]+ ?[KMGT]?i?B)/s, ETA (\S+)#', $line, $m)) {
+                $onProgress((int) $m[3], $toBytes($m[4]), $toSecs($m[5]));
+            }
+        }
+        $out = array_slice($out, -40);
+    };
+    if (IS_WIN) {
+        // Windows: pipe proses tidak bisa di-select, output dibaca lewat file (win_run)
+        [$code] = win_run($cmd, $feed, null, true);
+        $out[] = $buf;
+        return $code === 0 ? [true, null] : [false, drive_error_text(implode("\n", $out))];
+    }
+    $p = proc_open($cmd . ' 2>&1', [1 => ['pipe', 'w']], $pipes);
+    if (!is_resource($p)) {
+        return [false, 'rclone tidak bisa dijalankan.'];
+    }
+    stream_set_blocking($pipes[1], false);
     while (true) {
         $r = [$pipes[1]];
         $w = $e = null;
         if (@stream_select($r, $w, $e, 1) > 0) {
-            $chunk = (string) fread($pipes[1], 8192);
-            $buf .= $chunk;
-            while (($i = strpos($buf, "\n")) !== false) {
-                $line = substr($buf, 0, $i);
-                $buf = substr($buf, $i + 1);
-                $out[] = $line;
-                if ($onProgress && preg_match('#([\d.]+ ?[KMGT]?i?B) / ([\d.]+ ?[KMGT]?i?B), (\d+)%, ([\d.]+ ?[KMGT]?i?B)/s, ETA (\S+)#', $line, $m)) {
-                    $onProgress((int) $m[3], $toBytes($m[4]), $toSecs($m[5]));
-                }
-            }
-            $out = array_slice($out, -40);
+            $feed((string) fread($pipes[1], 8192));
         }
         $st = proc_get_status($p);
         if (!$st['running']) {

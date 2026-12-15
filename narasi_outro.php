@@ -163,11 +163,11 @@ function nar_append_outro(string $src, array $lines, string $tmpDir, string $can
     $png = "$tmpDir/outro_credits.png";
     $ch = nar_outro_png($lines, $W, $png);
     $last = "$tmpDir/outro_last.jpg";
-    run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . max(0, $dur - 0.3) . ' -i ' . escapeshellarg($src)
-        . ' -frames:v 1 ' . escapeshellarg($last), fn() => null, $cancelFlag, 60);
+    run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . max(0, $dur - 0.3) . ' -i ' . sh_arg($src)
+        . ' -frames:v 1 ' . sh_arg($last), fn() => null, $cancelFlag, 60);
     $bg = is_file($last)
-        ? '-loop 1 -framerate ' . $fps . ' -i ' . escapeshellarg($last)
-        : '-f lavfi -i ' . escapeshellarg("color=c=0x0b0d12:s={$W}x{$H}:r=$fps");
+        ? '-loop 1 -framerate ' . $fps . ' -i ' . sh_arg($last)
+        : '-f lavfi -i ' . sh_arg("color=c=0x0b0d12:s={$W}x{$H}:r=$fps");
     // Daftar panjang: bergulir dari bawah ke atas; pendek: diam di tengah
     $scroll = $ch > $H * 0.72;
     $D = $scroll ? min(16.0, max(8.0, ($H + $ch) / ($H * 0.17))) : 6.0;
@@ -176,10 +176,10 @@ function nar_append_outro(string $src, array $lines, string $tmpDir, string $can
         . "[1:v]format=rgba[cr];[bg][cr]overlay=x=(W-w)/2:y='$y':eval=frame:format=auto,"
         . sprintf('fade=t=in:st=0:d=0.6,fade=t=out:st=%.3f:d=0.7,format=yuv420p[v]', $D - 0.7);
     $out = "$tmpDir/outro.mp4";
-    [$code, $tail] = run(escapeshellarg(FFMPEG) . " -hide_banner -nostdin -y -loglevel error $bg -loop 1 -i " . escapeshellarg($png)
-        . ' -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=48000 -filter_complex ' . escapeshellarg($fc)
+    [$code, $tail] = run(sh_arg(FFMPEG) . " -hide_banner -nostdin -y -loglevel error $bg -loop 1 -i " . sh_arg($png)
+        . ' -f lavfi -i anullsrc=channel_layout=stereo:sample_rate=48000 -filter_complex ' . sh_arg($fc)
         . " -map '[v]' -map 2:a -t " . sprintf('%.3f', $D) . " -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps"
-        . ' -c:a aac -b:a 256k -ar 48000 -ac 2 -movflags +faststart ' . escapeshellarg($out), fn() => null, $cancelFlag, 300);
+        . ' -c:a aac -b:a 256k -ar 48000 -ac 2 -movflags +faststart ' . sh_arg($out), fn() => null, $cancelFlag, 300);
     if ($code !== 0 || !is_file($out)) {
         throw new RuntimeException('Gagal membuat outro sumber: ' . error_from($tail));
     }
@@ -187,13 +187,13 @@ function nar_append_outro(string $src, array $lines, string $tmpDir, string $can
     $list = "$tmpDir/outro_list.txt";
     file_put_contents($list, "file '" . str_replace("'", "'\\''", $src) . "'\nfile '" . str_replace("'", "'\\''", $out) . "'\n");
     $joined = "$tmpDir/with_outro.mp4";
-    [$code] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . escapeshellarg($list)
-        . ' -c copy -movflags +faststart ' . escapeshellarg($joined), fn() => null, $cancelFlag, 300);
+    [$code] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -f concat -safe 0 -i ' . sh_arg($list)
+        . ' -c copy -movflags +faststart ' . sh_arg($joined), fn() => null, $cancelFlag, 300);
     $ok = $code === 0 && is_file($joined) && abs((float) cprobe($joined)['duration'] - ($dur + $D)) < 0.5;
     if (!$ok) {
-        [$code, $tail] = run(escapeshellarg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . escapeshellarg($src) . ' -i ' . escapeshellarg($out)
+        [$code, $tail] = run(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -i ' . sh_arg($src) . ' -i ' . sh_arg($out)
             . " -filter_complex '[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]' -map '[v]' -map '[a]' -c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p -r $fps"
-            . ' -c:a aac -b:a 256k -ar 48000 -movflags +faststart ' . escapeshellarg($joined), fn() => null, $cancelFlag, 1800);
+            . ' -c:a aac -b:a 256k -ar 48000 -movflags +faststart ' . sh_arg($joined), fn() => null, $cancelFlag, 1800);
         if ($code !== 0 || !is_file($joined)) {
             throw new RuntimeException('Gagal menyambung outro sumber: ' . error_from($tail));
         }

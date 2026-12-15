@@ -38,9 +38,8 @@ function up_start(string $id): void
     }
     [$sr, $tw, $th] = up_superres();
     file_put_contents("$dir/status.json", json_encode(['state' => 'queued', 'progress' => 0, 'msg' => 'Menunggu antrean…', 't' => time()]));
-    $args = array_map('escapeshellarg', [PYTHON, APP_DIR . '/tools/upscale_image.py', "$dir/in.{$meta['ext']}", "$dir/out.{$meta['ext']}",
-        (string) $meta['scale'], "$dir/status.json", json_encode($sr, JSON_UNESCAPED_SLASHES), (string) $tw, (string) $th, (string) UPSCALE_MAX_SIDE]);
-    exec(implode(' ', $args) . ' < /dev/null >> ' . escapeshellarg(STORAGE_DIR . '/upscale.log') . ' 2>&1 &');
+    spawn_bg([PYTHON, APP_DIR . '/tools/upscale_image.py', "$dir/in.{$meta['ext']}", "$dir/out.{$meta['ext']}",
+        (string) $meta['scale'], "$dir/status.json", json_encode($sr, JSON_UNESCAPED_SLASHES), (string) $tw, (string) $th, (string) UPSCALE_MAX_SIDE], STORAGE_DIR . '/upscale.log');
 }
 
 $action = (string) ($_GET['action'] ?? '');
