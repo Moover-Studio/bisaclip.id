@@ -36,11 +36,22 @@ if ! command -v brew >/dev/null 2>&1 && [[ ! -x /opt/homebrew/bin/brew ]]; then
   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 fi
 eval "$(/opt/homebrew/bin/brew shellenv)"
-for f in ffmpeg ffmpeg-full yt-dlp deno whisper-cpp python@3.15; do
+for f in ffmpeg ffmpeg-full yt-dlp deno whisper-cpp python@3.15 node; do
   if brew list --formula "$f" >/dev/null 2>&1; then ok "$f sudah ada"; else brew install "$f"; ok "$f terpasang"; fi
 done
 
 # ---------- 3. Python (deteksi wajah & transisi) ----------
+say "Menyiapkan mesin Clip animasi (Remotion)…"
+# npm ci hanya kalau paketnya belum ada / package-lock.json berubah (penanda: storage/anim.stamp)
+LOCK="$(shasum anim/package-lock.json | cut -d' ' -f1)"
+if [[ -f anim/node_modules/@remotion/cli/remotion-cli.js && "$(cat storage/anim.stamp 2>/dev/null)" == "$LOCK" ]]; then
+  ok "Clip animasi sudah terpasang"
+elif (cd anim && npm ci --no-audit --no-fund --loglevel=error && node node_modules/@remotion/cli/remotion-cli.js browser ensure >/dev/null); then
+  echo "$LOCK" > storage/anim.stamp; ok "Clip animasi"
+else
+  warn "Mesin Clip animasi gagal dipasang (fitur Clip animasi belum bisa dipakai)"
+fi
+
 say "Menyiapkan Python…"
 PY=/opt/homebrew/opt/python@3.15/bin/python3.15
 if ! storage/venv/bin/python -c 'import cv2, numpy' >/dev/null 2>&1; then
