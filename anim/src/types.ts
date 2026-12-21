@@ -4,8 +4,9 @@
 export type ObjKind =
   | "building" | "house" | "tree" | "ship" | "crane" | "truck" | "person" | "factory" | "tower"
   | "drill" | "car" | "coin" | "phone" | "rocket" | "boat" | "rock"
+  | "excavator" | "container" | "windmill" | "solar" | "tank" | "chimney" | "watertower" | "cone" | "buoy" | "cargo" | "worker"
   // khusus dunia diorama
-  | "fill" | "rods" | "pile" | "wall" | "city" | "spray" | "bubbles";
+  | "fill" | "rods" | "pile" | "wall" | "city" | "spray" | "bubbles" | "tunnel" | "shaft";
 
 export type Layer = { name: string; color: string; depth: number };
 
@@ -16,7 +17,7 @@ export type World = {
   layers: Layer[];       // lapisan tanah dari atas ke bawah
 };
 
-export type Item = { kind: ObjKind; x: number; w?: number; count?: number; at: number; label?: string };
+export type Item = { kind: ObjKind; x: number; w?: number; count?: number; at: number; label?: string; layer?: number };
 
 export type Focus = "wide" | "surface" | "under" | "close" | "top";
 
