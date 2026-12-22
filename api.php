@@ -3,7 +3,7 @@
 // ikut tercetak sebagai HTML dan browser hanya menampilkan "Respons server tidak valid".
 ini_set('display_errors', '0');
 ini_set('log_errors', '1');
-ini_set('error_log', __DIR__ . '/storage/php-error.log');
+ini_set('error_log', (getenv('BISACLIP_DATA') ?: __DIR__) . '/storage/php-error.log');
 ob_start();
 register_shutdown_function(function () {
     $e = error_get_last();
@@ -96,8 +96,8 @@ const CLIP_LAYOUT_LABELS = [
 ];
 define('PROJECTS_DIR', STORAGE_DIR . '/projects');
 define('ACCOUNTS_FILE', STORAGE_DIR . '/accounts.json');
-define('AVATAR_DIR', APP_DIR . '/avatars');      // foto profil akun (dilayani langsung oleh Apache)
-define('THUMB_DIR', APP_DIR . '/previews/thumbs'); // thumbnail feed dari file clip hasil render
+define('AVATAR_DIR', DATA_DIR . '/avatars');      // foto profil akun (dilayani langsung oleh Apache)
+define('THUMB_DIR', DATA_DIR . '/previews/thumbs'); // thumbnail feed dari file clip hasil render
 // Warna avatar akun (dipilih saat membuat akun)
 const ACCOUNT_COLORS = ['#2F7BF0', '#1F9D5C', '#E2558E', '#F2994A', '#8B5CF6', '#14B8A6', '#E5484D', '#D4A017'];
 
@@ -685,7 +685,7 @@ function room_heavy_files(array $project): array
         $g['source'][] = $f; // potongan sumber (setelah video sumber lengkap dihapus)
     }
     foreach (room_projects($aid) as $p) {
-        foreach (glob(APP_DIR . '/previews/proj_' . $p['id'] . '/*') ?: [] as $f) {
+        foreach (glob(DATA_DIR . '/previews/proj_' . $p['id'] . '/*') ?: [] as $f) {
             $g['proxy'][] = $f;
         }
         foreach ($p['items'] ?? [] as $it) {
@@ -702,7 +702,7 @@ function room_heavy_files(array $project): array
         }
     }
     // Cuplikan preview analisa (mp4); frame thumbnail (jpg) tetap disimpan
-    foreach (glob(APP_DIR . "/previews/$aid/*.mp4") ?: [] as $f) {
+    foreach (glob(DATA_DIR . "/previews/$aid/*.mp4") ?: [] as $f) {
         $g['preview'][] = $f;
     }
     $out = [];
@@ -822,7 +822,7 @@ function storage_info(): array
     }
     $known = array_flip(array_merge($cur, $old));
     $other = array_filter(glob(DOWNLOAD_DIR . '/*') ?: [], fn($f) => is_file($f) && !isset($known[$f]) && basename($f) !== '.htaccess');
-    $proxies = glob(APP_DIR . '/previews/proj_*/*') ?: [];
+    $proxies = glob(DATA_DIR . '/previews/proj_*/*') ?: [];
     // Perkiraan ruang yang kembali kalau video sumber semua room dihapus (potongan di sekitar clip tetap disimpan)
     $rooms = [];
     $save = 0;
@@ -864,10 +864,10 @@ function storage_info(): array
             'proxy' => $sum($proxies),
             'music' => $sum(glob(MUSIC_DIR . '/*') ?: []),
             // Footage project manual (file asli + preview ringan)
-            'manual' => $sum(array_merge(glob(STORAGE_DIR . '/manual/*/*.*') ?: [], glob(APP_DIR . '/previews/manual/*/*.mp4') ?: [])),
+            'manual' => $sum(array_merge(glob(STORAGE_DIR . '/manual/*/*.*') ?: [], glob(DATA_DIR . '/previews/manual/*/*.mp4') ?: [])),
             // Bahan footage campaign (file asli + versi ringan untuk pratinjau)
             'campaign' => $sum(array_merge(glob(STORAGE_DIR . '/campaigns/*/*.{mp4,mov,m4v,mkv,webm,avi}', GLOB_BRACE) ?: [],
-                glob(APP_DIR . '/previews/campaign/*/*.mp4') ?: [])),
+                glob(DATA_DIR . '/previews/campaign/*/*.mp4') ?: [])),
             'models' => $sum(glob(STORAGE_DIR . '/models/*') ?: []),
         ],
         'rooms' => $rooms,
@@ -2606,7 +2606,7 @@ switch ($action) {
         // Status API key (hanya 4 karakter terakhir yang dikirim ke browser)
         $mask = fn(string $k) => $k === '' ? '' : '••••' . substr($k, -4);
         respond(['gemini' => $mask(trim((string) @file_get_contents(STORAGE_DIR . '/gemini.key'))),
-            'gemini_default' => trim((string) @file_get_contents(STORAGE_DIR . '/gemini.default.key')) !== '',
+            'gemini_default' => gemini_default_key() !== '',
             'elevenlabs' => $mask(elevenlabs_key()),
             'magnific' => $mask(trim((string) @file_get_contents(STORAGE_DIR . '/magnific.key'))),
             'repliz' => $mask((string) (repliz_key()['access'] ?? '')),
@@ -2830,7 +2830,7 @@ switch ($action) {
             $url = "avatars/$name";
         }
         if (!empty($acc['avatar']) && str_starts_with($acc['avatar'], 'avatars/')) {
-            @unlink(APP_DIR . '/' . $acc['avatar']);
+            @unlink(DATA_DIR . '/' . $acc['avatar']);
         }
         write_accounts(array_map(fn($a) => $a['id'] === $id ? ['avatar' => $url] + $a : $a, read_accounts()));
         respond(['ok' => true, 'avatar' => $url]);
@@ -2856,7 +2856,7 @@ switch ($action) {
         // Hapus akun: room & clip-nya tetap ada, hanya jadi "tanpa akun"
         $id = (string) (input()['id'] ?? '');
         if (!empty(find_account($id)['avatar'])) {
-            @unlink(APP_DIR . '/' . find_account($id)['avatar']);
+            @unlink(DATA_DIR . '/' . find_account($id)['avatar']);
         }
         write_accounts(array_filter(read_accounts(), fn($a) => $a['id'] !== $id));
         foreach (rooms_index() as $aid => $r) {
@@ -2951,7 +2951,7 @@ switch ($action) {
         $src = local_source($project['analysis_id'], $t, $t + 0.1);
         $out = "$dir/frame_" . md5($item['iid'] . '|' . $t . '|' . ($src ? 'src' : 'proxy')) . '.jpg';
         if (!is_file($out)) {
-            [$file, $at] = $src ? [$src['path'], $t - $src['shift']] : [APP_DIR . '/' . proxy_rel($project['id'], $item['iid']), $t - $p0];
+            [$file, $at] = $src ? [$src['path'], $t - $src['shift']] : [DATA_DIR . '/' . proxy_rel($project['id'], $item['iid']), $t - $p0];
             sh_exec(sh_arg(FFMPEG) . ' -hide_banner -nostdin -y -loglevel error -ss ' . number_format(max(0, $at), 3, '.', '') . ' -i ' . sh_arg($file)
                 . ' -frames:v 1 -q:v 2 ' . sh_arg($out) . ' 2>&1', $tail, $code);
             if ($code !== 0 || !is_file($out)) {
@@ -2994,14 +2994,14 @@ switch ($action) {
         $item = $project['items'][$key];
         @set_time_limit(320);
         $done = upgrade_proxy($project, $item['iid']);
-        $file = APP_DIR . '/' . proxy_rel($project['id'], $item['iid']);
+        $file = DATA_DIR . '/' . proxy_rel($project['id'], $item['iid']);
         respond(['upgraded' => $done, 'proxy' => proxy_rel($project['id'], $item['iid']) . '?v=' . (is_file($file) ? filemtime($file) : 0)]);
 
     case 'edit_get':
         [$project, $key] = project_item_or_fail($_GET);
         $item = $project['items'][$key];
         $edit = read_edit($project['id'], $item['iid']);
-        $proxyFile = APP_DIR . '/' . proxy_rel($project['id'], $item['iid']);
+        $proxyFile = DATA_DIR . '/' . proxy_rel($project['id'], $item['iid']);
         if ($edit && is_file($proxyFile)) {
             // Resep sementara (subtitle/wajah masih diproses): sertakan status persiapan & jadikan prioritas
             $prepJob = null;
@@ -3063,7 +3063,7 @@ switch ($action) {
         $item['layout'] = 'speaker';
         $item['subtitles'] = true;
         @unlink(edit_path($project['id'], $item['iid']));
-        @unlink(APP_DIR . '/' . proxy_rel($project['id'], $item['iid']));
+        @unlink(DATA_DIR . '/' . proxy_rel($project['id'], $item['iid']));
         archive_clip_job($item);
         $item['prepare_job'] = create_prepare_job($project, $item, false);
         $item['job_id'] = create_project_job($project, $item);
@@ -3927,7 +3927,7 @@ switch ($action) {
         // Folder preview editor & versi render lama ikut dibuang dari riwayat (job lama tidak dibutuhkan lagi)
         $cleaned = ['at' => time(), 'freed' => $freed, 'clips' => $withClips];
         foreach (room_projects($aid) as $p) {
-            rrmdir(APP_DIR . '/previews/proj_' . $p['id']);
+            rrmdir(DATA_DIR . '/previews/proj_' . $p['id']);
             foreach ($p['items'] as $k => $it) {
                 foreach ((array) ($it['renders'] ?? []) as $rid) {
                     discard_clip_job($rid, true);
@@ -4605,6 +4605,19 @@ switch ($action) {
         $list = array_slice((array) (input()['items'] ?? []), 0, 40);
         try {
             respond(['stats' => repliz_post_stats(array_map(fn($x) => [(string) ($x['post'] ?? ''), (string) ($x['acc'] ?? '')], $list))]);
+        } catch (Throwable $e) {
+            respond(['error' => $e->getMessage()], 502);
+        }
+
+    case 'archive_alltime':
+        // Akumulasi all-time satu akun (semua video di akun itu, bukan hanya yang diunggah lewat Repliz); dipanggil per akun oleh Arsip
+        $in = input();
+        $acc = preg_replace('/[^a-f0-9]/', '', (string) ($in['acc'] ?? ''));
+        if ($acc === '') {
+            respond(['error' => 'Akun tidak valid.'], 400);
+        }
+        try {
+            respond(['acc' => $acc] + repliz_account_alltime($acc, !empty($in['fresh'])));
         } catch (Throwable $e) {
             respond(['error' => $e->getMessage()], 502);
         }
@@ -5463,7 +5476,7 @@ switch ($action) {
             }
             @unlink(PROJECTS_DIR . "/$id.json");
             rrmdir(PROJECTS_DIR . "/$id");
-            rrmdir(APP_DIR . "/previews/proj_$id");
+            rrmdir(DATA_DIR . "/previews/proj_$id");
             @unlink(job_path($id));
             respond(['ok' => true]);
         }

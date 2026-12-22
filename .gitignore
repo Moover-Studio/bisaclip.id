@@ -18,3 +18,13 @@
 /_*.php
 # rclone (upload ke Google Drive), diunduh install/rclone-mac.sh
 /tools/rclone
+
+# Aplikasi desktop (desktop/): hasil build & binary bawaan, dibuat ulang oleh desktop/scripts/*.sh
+/anim/bundle
+/desktop/node_modules
+/desktop/vendor
+/desktop/build
+/desktop/dist
+
+# Key Gemini bawaan yang dibungkus ke aplikasi desktop (desktop/scripts/stage-app.sh)
+/defaults
