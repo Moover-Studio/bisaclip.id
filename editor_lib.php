@@ -2358,8 +2358,8 @@ function edit_mids_before(array $mids, float $t): float
  */
 function gfx_sanitize($g): ?array
 {
-    // kit_<id> = template tim dari Brand kit (brandkit_lib.php)
-    if (!is_array($g) || !preg_match('/^kit_[a-f0-9]{10}$/', (string) ($g['type'] ?? '')) && !in_array($g['type'] ?? '', ['hook', 'hook_dark', 'hook_yellow', 'hook_red', 'hook_grad', 'hook_outline', 'clipnews', 'news', 'viral', 'breaking', 'minimal', 'banner', 'banner_blue', 'banner_dark', 'banner_yellow', 'banner_white', 'banner_square', 'banner_pill', 'quote', 'quote_dark', 'quote_blue', 'quote_yellow'], true)) {
+    // kit_<id> = template gambar Brand kit lama; bk_* = template headline khas brand (kode, assets/gfx.js)
+    if (!is_array($g) || !preg_match('/^(kit_[a-f0-9]{10}|bk_[a-z0-9_]{1,40})$/', (string) ($g['type'] ?? '')) && !in_array($g['type'] ?? '', ['hook', 'hook_dark', 'hook_yellow', 'hook_red', 'hook_grad', 'hook_outline', 'clipnews', 'news', 'viral', 'breaking', 'minimal', 'banner', 'banner_blue', 'banner_dark', 'banner_yellow', 'banner_white', 'banner_square', 'banner_pill', 'quote', 'quote_dark', 'quote_blue', 'quote_yellow', 'tab_orange', 'tab_blue', 'bk_sudutgaya', 'bk_ruanghealing', 'bk_hidupbercerita', 'bk_dailyvibez', 'bk_dailypleasure', 'bk_buzzdit', 'bk_trendloop', 'bk_nextupdaily', 'bk_daybrief', 'bk_beatverse', 'bk_dailyspill', 'bk_popgroove', 'bk_audiosphere', 'bk_reffroom', 'bk_soundspill', 'bk_temponesia', 'bk_bedabeat', 'bk_genretika', 'bk_kabarmusik', 'bk_nadaalternatif'], true)) {
         return null;
     }
     $hex = fn($v, $d) => preg_match('/^#[0-9a-f]{6}$/i', (string) $v) ? strtoupper((string) $v) : $d;
@@ -2367,6 +2367,7 @@ function gfx_sanitize($g): ?array
         'type' => $g['type'],
         'label' => mb_substr(trim((string) ($g['label'] ?? '')), 0, 40),
         'text' => mb_substr(trim((string) ($g['text'] ?? '')), 0, 200),
+        'src' => isset($g['src']) ? mb_substr(trim((string) $g['src']), 0, 60) : null,   // baris sumber (template dengan isian src); null = bawaan
         'c1' => $hex($g['c1'] ?? '', '#E5432E'),
         'c2' => $hex($g['c2'] ?? '', '#FFFFFF'),
         'c3' => $hex($g['c3'] ?? '', '#111111'),
@@ -2376,6 +2377,7 @@ function gfx_sanitize($g): ?array
         'ls' => (int) max(60, min(200, (int) ($g['ls'] ?? 100))), // ukuran label, persen
         'ts' => (int) max(60, min(160, (int) ($g['ts'] ?? 100))), // ukuran teks utama, persen
         'lh' => (int) max(70, min(160, (int) ($g['lh'] ?? 100))), // jarak baris teks utama, persen
+        'bw' => (int) max(0, min(250, (int) ($g['bw'] ?? 100))),  // tebal garis kartu (Kartu tab), persen
         'tw' => in_array((string) ($g['tw'] ?? ''), ['400', '500', '600', '700', '800', '900'], true) ? (string) $g['tw'] : '',
         'ta' => in_array((string) ($g['ta'] ?? ''), ['left', 'center', 'right'], true) ? (string) $g['ta'] : '',
         'tf' => isset(SUB_FONT_LIST[(string) ($g['tf'] ?? '')]) ? (string) $g['tf'] : '', // font teks utama; kosong = bawaan template

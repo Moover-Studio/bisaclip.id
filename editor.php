@@ -184,25 +184,29 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
     font-size: 12px; color: var(--muted); text-decoration: none; line-height: 1.4; }
   .kit-empty:hover { border-color: var(--accent); color: var(--text); }
   .kit-empty .i { flex: none; width: 16px; height: 16px; }
-  /* Menu Brand kit: satu kartu per kit (preview 9:16 headline + logo di posisi aslinya), Pasang = ganti grafik & logo */
-  .kit-manage { font-size: 12px; font-weight: 600; color: var(--accent-fg); text-decoration: none; }
+  /* Menu Brand kit: daftar Brand kit (template headline khas brand + logo); klik template = pasang grafik, saklar logo = pasang / lepas logo */
   .bk-list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 4px 12px 14px; scrollbar-width: thin; }
-  .bk { border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); padding: 10px; display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 12px; }
-  .bk.on { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(30, 112, 240, .35); }
-  .bk-pv { position: relative; aspect-ratio: 9 / 16; border-radius: 9px; overflow: hidden; background: linear-gradient(160deg, #3a4150, #161a21 70%); }
+  /* Grid 2 kolom: satu item = satu template headline brand (layar portrait 9:16 + logo brand), nama brand di bawahnya */
+  .bk-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; align-content: start; }
+  .bk-it { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .bk-pv { position: relative; width: 100%; aspect-ratio: 9 / 16; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; padding: 0;
+    background: linear-gradient(160deg, #3a4150, #161a21 70%); transition: border-color .15s; }
+  button.bk-pv { cursor: pointer; }
+  button.bk-pv:hover { border-color: var(--accent); }
   .bk-pv img { position: absolute; transform: translate(-50%, -50%); height: auto; max-width: none; pointer-events: none; }
-  .bk-bd { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-  .bk-bd b { font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
-  .bk-bd b em { font-style: normal; font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 6px; background: var(--accent); color: #fff; }
-  .bk-bd small { font-size: 11.5px; color: var(--muted); }
-  .bk-del { margin-left: auto; flex: none; width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; }
-  .bk-del:hover { background: rgba(229, 72, 77, .14); color: #f87171; }
-  .bk-del .i { width: 14px; height: 14px; }
-  .bk-hs { display: flex; gap: 4px; flex-wrap: wrap; }
-  .bk-hs button { height: 24px; max-width: 100%; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font: inherit;
-    font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .bk-hs button.on { border-color: var(--accent); color: var(--text); background: var(--accent-soft); }
-  .bk-bd .btn { margin-top: auto; justify-content: center; }
+  .bk-pv .none { position: absolute; inset: 0; display: grid; place-items: center; padding: 8px; font-size: 10.5px; color: var(--muted); text-align: center; }
+  .bk-nm { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .bk-nm b { flex: 1; min-width: 0; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bk-lgb { flex: none; height: 22px; padding: 0 7px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font: inherit;
+    font-size: 10.5px; font-weight: 600; cursor: pointer; }
+  .bk-lgb:hover { color: var(--text); border-color: var(--border-strong); }
+  .bk-lgb.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+  .bk-sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -3px; }
+  .bk-list .bk-empty { grid-column: 1 / -1; }
+  .bk-empty { margin: 4px 12px; padding: 18px 14px; border: 1px dashed var(--border-strong); border-radius: 12px; font-size: 12.5px; color: var(--muted); line-height: 1.5; text-align: center; }
+  .bk-empty b { display: block; color: var(--text); margin-bottom: 2px; }
+  .bk-empty a, .bk-manage { color: var(--accent-fg); text-decoration: none; font-weight: 600; }
+  .bk-manage { font-size: 12px; }
   .gfx-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; gap: 10px; padding: 6px 12px 12px; align-content: start; overflow-y: auto; }
   .gfxt { display: flex; flex-direction: column; gap: 7px; padding: 6px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2);
     color: var(--text-2); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; transition: border-color .15s, background .15s; }
@@ -1371,6 +1375,9 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
   .ps-set-h { font-size: 11px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
   .ps-set-empty { font-size: 11.5px; color: var(--muted); }
   .ps-set-empty a { color: var(--accent-fg); }
+  .ps-kit { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+  .ps-kit > span:first-child { flex: none; }
+  .ps-kit .ts-f { flex: 1; min-width: 0; }
   .ps-lg { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto auto; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 9px; background: var(--surface); cursor: pointer; }
   .ps-lg-th { width: 30px; height: 30px; border-radius: 6px; display: grid; place-items: center; padding: 3px; background: repeating-conic-gradient(#2a2d33 0 25%, #1f2227 0 50%) 50% / 8px 8px; }
   .ps-lg-th img { max-width: 100%; max-height: 100%; object-fit: contain; }
@@ -1741,6 +1748,7 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
         <button class="lp-tab" data-lp="tr" title="Transisi" aria-label="Transisi"><svg class="i ri" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-tr"/></svg><svg class="i ri-on" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-tr-fill"/></svg><span class="cnt" id="tr-info"></span></button>
         <button class="lp-tab" data-lp="intro" title="Intro video (hook + suara AI)" aria-label="Intro video"><svg class="i ri" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-intro"/></svg><svg class="i ri-on" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-intro-fill"/></svg><span class="cnt" id="intro-info"></span></button>
         <button class="lp-tab" data-lp="gfx" title="Template grafik" aria-label="Template grafik"><svg class="i ri" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-gfx"/></svg><svg class="i ri-on" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-gfx-fill"/></svg></button>
+        <button class="lp-tab" data-lp="brand" title="Brand kit" aria-label="Brand kit"><svg class="i ri" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-brand"/></svg><svg class="i ri-on" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-brand-fill"/></svg></button>
         <button class="lp-tab" data-lp="preset" title="Preset editing" aria-label="Preset editing"><svg class="i ri" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-preset"/></svg><svg class="i ri-on" aria-hidden="true"><use href="assets/icons.svg?v=<?= filemtime(__DIR__ . '/assets/icons.svg') ?>#rail-preset-fill"/></svg><span class="cnt" id="preset-info"></span></button>
       </div>
       <div class="lp-body">
@@ -1810,7 +1818,12 @@ if (!valid_job_id($pid) || !preg_match('/^[a-f0-9]{8}$/', $iid)) {
           <button class="btn sm primary" type="submit">Simpan</button>
         </form>
         <div class="ps-list" id="preset-list"></div>
-        <div class="mu-note">Logo, ganti nama & hapus preset: <a href="brandkit.php" target="_blank" style="color:var(--accent-fg)">Brand kit preset</a>.</div>
+        <div class="mu-note">Brand kit, logo, ganti nama & hapus preset: <a href="brandkit.php?tab=preset" target="_blank" style="color:var(--accent-fg)">Brand kit</a>.</div>
+      </div>
+      <div class="lp-pane" id="lp-brand" hidden>
+        <div class="lp-title lp-title-row"><span>Brand kit</span><a class="bk-manage" href="brandkit.php" target="_blank"><?= brandkit_can_edit() ? 'Kelola' : 'Lihat' ?></a></div>
+        <div class="mu-search"><input class="input" id="bk-q" type="search" placeholder="Cari Brand kit…" autocomplete="off" aria-label="Cari Brand kit"></div>
+        <div class="bk-list" id="bk-list"></div>
       </div>
       <div class="lp-pane" id="lp-gfx" hidden>
         <div class="lp-title">Template grafik</div>
@@ -2363,7 +2376,7 @@ function startGfxEdit(i) {
 
 // Template grafik: default tanpa animasi; satu clip hanya punya satu template (pilih template lain = ganti template)
 const GFX_ANIM = { in: 'none', out: 'none', din: 0.4, dout: 0.4 };
-const GFX_LOOK_KEYS = ['type', 'label', 'c1', 'c2', 'c3', 'c4', 'c5', 'hc', 'ls', 'ts', 'lh', 'tw', 'ta', 'tf', 'fill'];
+const GFX_LOOK_KEYS = ['type', 'label', 'c1', 'c2', 'c3', 'c4', 'c5', 'hc', 'ls', 'ts', 'lh', 'bw', 'tw', 'ta', 'tf', 'fill'];
 // Kalimat hook clip ini (hasil AI); kalau kosong pakai judul clip
 const clipHookText = () => String(E.hook?.text || '').trim() || String(project?.items?.find(x => x.iid === IID)?.title || '').trim();
 // Grafik template utama clip ini (bukan bagian intro / footage)
@@ -2372,6 +2385,7 @@ const mainGfx = () => E.media.find(m => m.gfx && !m.ref);
 function gfxGeom(m, type, trim = E.trim, hookDur = E.hook?.duration) {
   const [t0, t1] = trim, pre = GFX[type], hook = /^hook/.test(type) || pre.kit?.show === 'hook';
   if (pre.kit) Object.assign(m, { ...pre.kit.place });   // template tim: posisi & ukuran dari Brand kit
+  else if (pre.place) Object.assign(m, { ...pre.place });   // template headline brand: bawah layar
   else Object.assign(m, { x: 0.5, y: pre.full ? 0.85 : hook ? 0.17 : 0.3, w: pre.full ? 1 : hook ? 0.87 : 0.84 });
   m.s = round3(t0);
   m.e = round3(hook ? Math.min(t1, t0 + Math.min(hookDur || 3.5, Math.max(0.5, t1 - t0 - 0.1))) : t1);
@@ -2412,6 +2426,7 @@ function addGraphic(type) {
   if (cur) {
     // Sudah ada template: ganti, bukan menambah
     setGfxType(cur, type);
+    if (!cur.ref) swapBrandLogos(type);
     changed(); select({ type: 'media', i: E.media.indexOf(cur) }); renderTimeline(); scheduleGfx(cur, true);
     return syncGfxOthers(cur);
   }
@@ -2421,9 +2436,10 @@ function addGraphic(type) {
     anim: { ...GFX_ANIM } };
   gfxGeom(m, type);
   E.media.push(m);
+  swapBrandLogos(type);
   if (E.hook) E.hook.enabled = false;   // hook lama tidak tampil dobel
   changed();
-  select({ type: 'media', i: E.media.length - 1 });
+  select({ type: 'media', i: E.media.indexOf(m) });
   scheduleGfx(m, true);
   syncGfxOthers(m);
 }
@@ -2517,15 +2533,18 @@ function gfxPanelHtml(m) {
     <input data-gfxh="${k}" value="${cv(k).slice(1)}" maxlength="7" spellcheck="false" aria-label="Kode warna"><span class="u">Hex</span></div></div>`;
   return `<div class="card p-card"><div class="p-sec">
     <h3><span>Grafik · ${esc(pre.name)}</span> <button class="back-link" data-p="back">← Kembali</button></h3>
+    ${pre.brand && bkLogos(pre.brand).length ? `<div class="p-row"><label>Aktifkan logo</label><label class="switch" style="margin-left:auto"><input type="checkbox" data-bk-plogo="${esc(pre.brand)}" ${brandLogosOn(pre.brand) ? 'checked' : ''} aria-label="Aktifkan logo brand"></label></div>
+      <div class="p-hint" style="margin:2px 0 14px">Logo ${esc(pre.cat)} tampil sepanjang clip. Klik logonya di layar untuk menggeser & menarik sudutnya.</div>` : ''}
     <div class="p-field" style="margin-top:0"><div class="p-label"><label>Template</label></div>
       ${[pre.cat, ...new Set(Object.values(GFX).filter(t => !t.hidden).map(t => t.cat))].filter((c, i, a) => a.indexOf(c) === i).map(cat => `<div class="gpk-cat">${esc(cat)}</div>
       <div class="gfx-pick">${Object.entries(GFX).filter(([k, t]) => t.cat === cat && (!t.hidden || k === g.type)).map(([k, t]) => `<button type="button" class="gpk${k === g.type ? ' on' : ''}" data-gfx-type="${k}" title="${esc(t.name)}">
         <span class="gpk-img" data-gthumb="${k}">${gfxThumbs[k] ? `<img src="${gfxThumbs[k]}" alt="">` : ''}</span><span class="gpk-nm">${esc(t.name)}</span></button>`).join('')}</div>`).join('')}</div>
     ${pre.hidden ? '<div class="p-hint" style="margin:0 0 10px">Template ini sudah dihapus dari Brand kit, tapi masih bisa diedit di clip ini.</div>' : ''}
-    ${pre.noLabel ? '' : `<div class="p-field"><div class="p-label"><label>${esc(pre.kit ? pre.labelName : 'Label')}</label><span class="cnt">${(g.label || '').length}/40</span></div><input class="input p-input" data-gfx="label" value="${esc(g.label || '')}" maxlength="40" spellcheck="false"></div>
-      <div class="p-row"><label>Ukuran ${pre.kit ? esc(pre.labelName.toLowerCase()) : 'label'}</label><input type="range" min="60" max="200" step="5" data-gfx="ls" value="${g.ls ?? 100}"><span class="val">${g.ls ?? 100}%</span></div>`}
+    ${pre.noLabel ? '' : `<div class="p-field"><div class="p-label"><label>${esc(pre.labelName || 'Label')}</label><span class="cnt">${(g.label || '').length}/40</span></div><input class="input p-input" data-gfx="label" value="${esc(g.label || '')}" maxlength="40" spellcheck="false"></div>
+      <div class="p-row"><label>Ukuran ${esc((pre.labelName || 'label').toLowerCase())}</label><input type="range" min="60" max="200" step="5" data-gfx="ls" value="${g.ls ?? 100}"><span class="val">${g.ls ?? 100}%</span></div>`}
     <div class="p-field"><div class="p-label"><label>${pre.kit ? esc(pre.textName) : pre.noLabel ? 'Teks hook' : 'Judul'}</label><span class="cnt">${g.text.length}/200</span></div><textarea class="input p-input" data-gfx="text" rows="3" maxlength="200" spellcheck="false">${esc(g.text)}</textarea>
       <div class="p-hint">Apit kata dengan <b>*tanda bintang*</b> untuk warna berbeda, mis. <b>Ternyata *ini* penyebabnya</b>.${pre.rich ? ' Label = baris sumber di bawah.' : ''}</div></div>
+    ${pre.src !== undefined ? `<div class="p-field"><div class="p-label"><label>Sumber</label><span class="cnt">${(g.src ?? pre.src).length}/60</span></div><input class="input p-input" data-gfx="src" value="${esc(g.src ?? pre.src)}" maxlength="60" spellcheck="false"></div>` : ''}
     <div class="p-field"><div class="p-label"><label>Font teks</label></div>
       <button type="button" class="ts-f fpk-btn${fpkOpen === 'gfx' ? ' on' : ''}" data-fpk="gfx" aria-expanded="${fpkOpen === 'gfx'}" style='font-family:${g.tf ? fontFamily(g.tf) : '"Clip Montserrat", sans-serif'}'>
         <span>${g.tf ? esc(fontLabel(g.tf)) : 'Bawaan template'}</span>${ic('chevron-down').replace('class="i"', 'class="i chev"')}</button>
@@ -2538,6 +2557,7 @@ function gfxPanelHtml(m) {
     </div>
     <div class="p-row"><label>Ukuran teks</label><input type="range" min="60" max="160" step="5" data-gfx="ts" value="${g.ts ?? 100}"><span class="val">${g.ts ?? 100}%</span></div>
     <div class="p-row"><label>Jarak baris</label><input type="range" min="70" max="160" step="5" data-gfx="lh" value="${g.lh ?? 100}"><span class="val">${g.lh ?? 100}%</span></div>
+    ${pre.bw ? `<div class="p-row"><label>Tebal garis</label><input type="range" min="0" max="250" step="5" data-gfx="bw" value="${g.bw ?? 100}"><span class="val">${g.bw ?? 100}%</span></div>` : ''}
     <div class="ts-stack" style="margin-top:16px">${pre.kit ? col('c3', 'Warna ' + pre.textName.toLowerCase()) + col('hc', 'Warna sorotan') + (pre.noLabel ? '' : col('c5', 'Warna ' + pre.labelName.toLowerCase()))
       : `${pre.cn[0] ? col('c1', pre.cn[0]) : ''}${col('c2', pre.cn[1])}${col('c3', pre.cn[2])}${col('hc', 'Warna sorotan')}${pre.cn[3] && !pre.noLabel ? col('c4', pre.cn[3]) + col('c5', pre.cn[4]) : ''}`}</div>
     ${m.ref ? refNoteHtml : `<div class="p-row" style="margin-top:16px"><label>Mulai</label>${stepper('ms', m.s)}</div>
@@ -4043,7 +4063,7 @@ function addMediaToTimeline(lib, at = null) {
 /* ---------- Logo dari Brand kit: sekali klik terpasang di posisi & ukuran bawaannya, sepanjang clip ---------- */
 const KIT_LOGOS = (KIT.items || []).filter(it => it.kind === 'logo' && (KIT.kits || []).some(k => k.id === it.kit));
 function renderKitLogos() {
-  return void ($('kit-logos').innerHTML = '');   // logo sekarang dari Brand kit preset (menu Preset → Setting preset)
+  return void ($('kit-logos').innerHTML = '');   // logo sekarang dari Brand kit yang dipilih preset (menu Preset → Setting preset)
   $('kit-logos').innerHTML = KIT_LOGOS.length
     ? `<div class="kl-h"><span>Logo brand kit</span><a href="brandkit.php" target="_blank">${KIT.can_edit ? 'Kelola' : 'Lihat'}</a></div>
       <div class="kl-row">${(KIT.kits || []).flatMap(k => KIT_LOGOS.filter(l => l.kit === k.id).map(l => {
@@ -4553,6 +4573,7 @@ document.querySelector('.lp-tabs').addEventListener('click', e => {
   if (!b) return;
   const lp = b.dataset.lp;
   setSide(lp);
+  if (lp === 'brand') renderBrandKits();
   if (!E) return;
   if (lp === 'intro') { renderIntro(); selectIntroPanel(); }
   else if (sel.type === 'intro') select({ type: 'clip' });
@@ -7778,10 +7799,12 @@ function renderPropsBody() {
     return;
   }
   if (sel.type === 'media' && E.media[sel.i]) {
-    const m = E.media[sel.i];
+    const m = E.media[sel.i], bl = brandOfLogo(m.file), bkName = bl && (KIT.kits || []).find(k => k.id === bl.kit)?.name;
     P.innerHTML = `<div class="card p-card">
       <div class="p-sec">
-        <h3><span>Media</span> <button class="back-link" data-p="back">← Kembali</button></h3>
+        <h3><span>${bl ? 'Logo brand' : 'Media'}</span> <button class="back-link" data-p="back">← Kembali</button></h3>
+        ${bl ? `<div class="p-row"><label>Aktifkan logo</label><label class="switch" style="margin-left:auto"><input type="checkbox" data-bk-plogo="${esc(bl.kit)}" checked aria-label="Aktifkan logo brand"></label></div>
+          <div class="p-hint" style="margin:2px 0 14px">Logo ${esc(bkName || 'brand')} · geser logonya di layar, tarik titik sudutnya untuk ubah ukuran.</div>` : ''}
         <div class="ov-file"><img class="ov-thumb" src="previews/overlays/${m.file}" alt=""><div style="min-width:0"><b style="font-size:13px;word-break:break-all">${esc(m.name || 'Gambar')}</b>
           <div class="muted small">${fmtDur(m.e - m.s)} tampil · atur waktu di timeline, ukuran & posisi langsung di layar</div></div></div>
         <div class="p-row"><label>Isi layar</label><div class="seg mfill">${[['', 'Bebas'], ['cover', 'Penuh'], ['blur', 'Blur']].map(([k, n]) =>
@@ -8093,6 +8116,7 @@ function bindProps() {
     draw();
   });
   P.addEventListener('change', e => {
+    if (e.target.matches('[data-bk-plogo]')) return setBrandLogos(e.target.dataset.bkPlogo, e.target.checked);
     if (e.target.id === 'follow-on') { E.follow = e.target.checked; changed(); renderProps(); draw(); return; }
     if (e.target.matches('[data-mixs]') && mixAt(+e.target.dataset.mixs)) { changed(); return; }
     if (e.target.dataset.splitMom !== undefined) {
@@ -8296,6 +8320,7 @@ function bindProps() {
       // Ganti template: teks & font dipertahankan, warna & label mengikuti template baru; clip lain ikut
       const m = E.media[sel.i];
       setGfxType(m, b.dataset.gfxType);
+      if (!m.ref) { swapBrandLogos(m.gfx.type); sel.i = E.media.indexOf(m); }
       changed(); renderProps(); renderTimeline(); scheduleGfx(m, true);
       if (!m.ref) syncGfxOthers(m);
       return;
@@ -8925,12 +8950,15 @@ function renderPresets() {
         <div class="ps-chips">${presetChips(p.edit)}</div>
         <div class="ps-acts"><button class="btn sm primary" data-ps-use title="Pakai di clip ini / clip lain">Pakai</button>
           <button class="btn sm ghost ic" data-ps-over title="Timpa dengan style clip ini">${ic('save')}</button>
-          <button class="btn sm ghost ic${psOpen === p.id ? ' on' : ''}" data-ps-set title="Setting preset (logo)" aria-expanded="${psOpen === p.id}">${ic('settings')}</button></div></div>
+          <button class="btn sm ghost ic${psOpen === p.id ? ' on' : ''}" data-ps-set title="Setting preset (Brand kit & logo)" aria-expanded="${psOpen === p.id}">${ic('settings')}</button></div></div>
       ${psOpen === p.id ? `<div class="ps-set"><div class="ps-set-h">Setting preset</div>
+        <label class="ps-kit"><span>Brand kit</span><span class="ts-f"><select data-ps-kit aria-label="Brand kit preset ini">
+          <option value="">Tanpa Brand kit</option>${(KIT.kits || []).map(k => `<option value="${esc(k.id)}" ${p.kit === k.id ? 'selected' : ''}>${esc(k.name)}</option>`).join('')}</select>${ic('chevron-down').replace('class="i"', 'class="i chev"')}</span></label>
         ${(p.logos || []).length ? p.logos.map(l => `<label class="ps-lg"><span class="ps-lg-th"><img src="previews/overlays/${esc(l.file)}" alt=""></span>
           <span class="ps-lg-n">${esc(l.name)}</span><span class="ps-lg-s">Aktifkan logo</span>
           <span class="switch"><input type="checkbox" data-ps-logo="${l.id}" ${E?.media.some(m => m.file === l.file && !m.ref) ? 'checked' : ''}></span></label>`).join('')
-          : '<div class="ps-set-empty">Belum ada logo. Tambahkan di <a href="brandkit.php" target="_blank">Brand kit preset</a>.</div>'}</div>` : ''}
+          : `<div class="ps-set-empty">${p.kit ? `Brand kit ini belum punya logo.${KIT.can_edit ? ' Tambahkan di <a href="brandkit.php" target="_blank">Brand kit</a>.' : ''}`
+            : (KIT.kits || []).length ? 'Pilih Brand kit untuk memakai logonya.' : `Belum ada Brand kit.${KIT.can_edit ? ' Buat di <a href="brandkit.php" target="_blank">Brand kit</a>.' : ''}`}</div>`}</div>` : ''}
     </div>`).join('')
     : `<div class="ps-empty" id="preset-empty"><b>Belum ada preset</b><br>Atur style clip ini (subtitle, grafik, filter, dll.), lalu klik <b>+</b> untuk menyimpannya sebagai preset.</div>`;
   paintPresetUse();
@@ -8975,7 +9003,7 @@ $('preset-list').addEventListener('click', async e => {
     renderPresets();
   } catch (err) { toast(err.message); }
 });
-// Setting preset → Aktifkan logo: logo preset dipasang sepanjang clip di posisi & ukuran dari Brand kit preset; mati = dilepas
+// Setting preset → Brand kit & Aktifkan logo: logo Brand kit preset dipasang sepanjang clip di posisi & ukuran dari Brand kit; mati = dilepas
 let psOpen = null;
 // Preset dianggap terpasang kalau bagian khasnya sama dengan clip ini: gaya subtitle, template grafik utama (jenis & warna),
 // dan filter warna (yang ada di preset saja yang dicek)
@@ -9007,7 +9035,13 @@ function presetLogoPlace(l) {   // sama dengan logoPlace() di brandkit.php
   const y = l.pos?.[0] === 'b' ? 1 - my - hf / 2 : my + hf / 2;
   return { x: round3(x), y: round3(y), w };
 }
-$('preset-list').addEventListener('change', e => {
+$('preset-list').addEventListener('change', async e => {
+  const sk = e.target.closest('[data-ps-kit]');
+  if (sk) {
+    try { presets = (await api('preset_kit', { id: sk.closest('[data-ps]').dataset.ps, kit: sk.value })).presets; renderPresets(); toast(sk.value ? 'Brand kit preset disimpan' : 'Brand kit dilepas dari preset'); }
+    catch (err) { toast(err.message); }
+    return;
+  }
   const t = e.target.closest('[data-ps-logo]');
   if (!t || !E) return;
   const p = presets.find(x => x.id === t.closest('[data-ps]').dataset.ps), l = p?.logos?.find(x => x.id === t.dataset.psLogo);
@@ -9024,6 +9058,92 @@ $('preset-list').addEventListener('change', e => {
   }
   pause(); changed(); renderTimeline(); renderProps(); draw();
 });
+/* ---------- Menu Brand kit: Brand kit yang tersedia, klik template = pasang grafik, saklar = pasang / lepas logo ---------- */
+const bkLogos = id => (KIT.items || []).filter(it => it.kit === id && it.kind === 'logo' && !it.deleted && it.pos);
+const bkTpls = id => Object.entries(GFX).filter(([, t]) => t.brand === id);
+function renderBrandKits() {
+  const kits = KIT.kits || [], q = ($('bk-q').value || '').trim().toLowerCase();
+  if (!kits.length) {
+    $('bk-list').innerHTML = `<div class="bk-empty"><b>Belum ada Brand kit</b>${KIT.can_edit ? 'Buat brand & unggah logonya di <a href="brandkit.php" target="_blank">halaman Brand kit</a>.' : 'Brand kit dari pemilik akan muncul di sini setelah aplikasi diperbarui.'}</div>`;
+    return;
+  }
+  const shown = kits.filter(k => !q || k.name.toLowerCase().includes(q));
+  if (!shown.length) { $('bk-list').innerHTML = `<div class="bk-empty"><b>Tidak ditemukan</b>Tidak ada Brand kit bernama "${esc(q)}".</div>`; return; }
+  const at = (m, extra = '') => `style="left:${m.x * 100}%;top:${m.y * 100}%;width:${m.w * 100}%${extra}"`;
+  // Satu item per template headline; brand tanpa template tetap tampil satu item (logo saja)
+  $('bk-list').innerHTML = shown.map(k => {
+    const logos = bkLogos(k.id), tpls = bkTpls(k.id);
+    const lgImgs = logos.map(l => `<img src="previews/overlays/${esc(l.file)}" alt="" ${at(presetLogoPlace(l), `;opacity:${(l.opacity ?? 100) / 100}`)}>`).join('');
+    const on = logos.length && logos.every(l => E?.media.some(m => m.file === l.file && !m.ref));
+    const foot = `<div class="bk-nm"><b title="${esc(k.name)}">${esc(k.name)}</b>${logos.length ? `<button type="button" class="bk-lgb${on ? ' on' : ''}" data-bk-logos="${esc(k.id)}"
+        title="${on ? 'Lepas' : 'Pasang'} logo ${esc(k.name)} sepanjang clip">${on ? '✓ ' : ''}Logo</button>` : ''}</div>`;
+    return (tpls.length ? tpls : [[null, null]]).map(([key, t]) => `<div class="bk-it" data-bk="${esc(k.id)}">
+      ${key ? `<button type="button" class="bk-pv" data-bk-tpl="${esc(key)}" title="Pasang ${esc(t.name)} ke clip ini" aria-label="Pasang ${esc(t.name)} dari ${esc(k.name)}">${lgImgs}
+          <img class="hl" data-bkth="${esc(key)}" alt="" ${at(t.place || { x: 0.5, y: 0.3, w: 0.84 })}${bkThumbs[key] ? ` src="${bkThumbs[key]}"` : ' hidden'}></button>`
+        : `<div class="bk-pv">${lgImgs}${logos.length ? '' : '<span class="none">Belum ada template & logo</span>'}</div>`}
+      ${foot}${tpls.length > 1 ? `<div class="bk-sub">${esc(t.name)}</div>` : ''}</div>`).join('');
+  }).join('');
+  paintBkThumbs();
+}
+$('bk-q').addEventListener('input', renderBrandKits);
+// Gambar template untuk preview portrait (ukuran penuh, bukan versi ringkas thumbnail panel Grafik)
+const bkThumbs = {};
+async function paintBkThumbs() {
+  for (const k of KIT.kits || []) for (const [key, t] of bkTpls(k.id)) {
+    if (!bkThumbs[key]) {
+      try { bkThumbs[key] = (await gfxCanvas({ type: key, ...t }, 0.4)).toDataURL('image/png'); } catch { continue; }
+    }
+    document.querySelectorAll(`#bk-list img.hl[data-bkth="${key}"]`).forEach(el => { el.src = bkThumbs[key]; el.hidden = false; });
+  }
+}
+$('bk-list').addEventListener('click', e => {
+  const lg = e.target.closest('[data-bk-logos]');
+  if (lg) return toggleBrandLogos(lg.dataset.bkLogos);
+  const b = e.target.closest('[data-bk-tpl]');
+  if (!b) return;
+  if (!E) return toast('Tunggu editor selesai dimuat.');
+  addGraphic(b.dataset.bkTpl);
+});
+// Logo brand: pasang semua logo brand sepanjang clip (logo pertama langsung terpilih: geser & tarik sudutnya di layar), atau lepas
+const brandOfLogo = file => (KIT.items || []).find(it => it.kind === 'logo' && !it.deleted && it.pos && it.file === file);
+const brandLogosOn = kid => { const ls = bkLogos(kid); return ls.length > 0 && ls.every(l => E?.media.some(m => m.file === l.file && !m.ref)); };
+function setBrandLogos(kid, on) {
+  const logos = bkLogos(kid);
+  if (!logos.length || !E) { toast('Tunggu editor selesai dimuat.'); return renderProps(); }
+  if (isLocked('media')) { toast('Track Media sedang dikunci.'); return renderProps(); }
+  const has = l => E.media.some(m => m.file === l.file && !m.ref);
+  pause();
+  if (!on) {
+    const files = new Set(logos.map(l => l.file));
+    E.media = E.media.filter(m => m.ref || !files.has(m.file));
+    if (sel.type === 'media' && !E.media[sel.i]) sel = { type: 'clip' };
+    toast('Logo brand dilepas');
+  } else {
+    const [t0, t1] = E.trim;
+    for (const l of logos.filter(l => !has(l))) E.media.push({ id: Math.random().toString(36).slice(2, 10), file: l.file, name: l.name, s: round3(t0), e: round3(t1), ...presetLogoPlace(l), opacity: l.opacity ?? 100 });
+    toast('Logo dipasang · geser & tarik sudutnya di layar untuk atur posisi dan ukuran');
+  }
+  changed(); renderTimeline(); renderBrandKits();
+  const first = on && E.media.findIndex(m => !m.ref && m.file === logos[0].file);
+  if (on && first >= 0) select({ type: 'media', i: first }); else { renderProps(); }
+  draw();
+}
+// Template headline brand dipasang / diganti: logo brand lain yang sedang tampil diganti logo brand template ini
+// (posisi & ukuran bawaan Brand kit). Tanpa logo brand yang tampil = tidak menambah logo; template umum = tidak mengubah logo.
+function swapBrandLogos(type) {
+  const kid = GFX[type]?.brand || GFX[type]?.kit?.kit;
+  if (!kid || !E || isLocked('media')) return;
+  const old = E.media.filter(m => !m.ref && m.file && !m.gfx && brandOfLogo(m.file) && brandOfLogo(m.file).kit !== kid);
+  if (!old.length) return;
+  E.media = E.media.filter(m => !old.includes(m));
+  const [t0, t1] = E.trim, logos = bkLogos(kid);
+  for (const l of logos.filter(l => !E.media.some(m => m.file === l.file && !m.ref)))
+    E.media.push({ id: Math.random().toString(36).slice(2, 10), file: l.file, name: l.name, s: round3(t0), e: round3(t1), ...presetLogoPlace(l), opacity: l.opacity ?? 100 });
+  toast(logos.length ? `Logo diganti ke ${kitName(kid)}` : `Logo brand dilepas · ${kitName(kid)} belum punya logo`);
+  renderTimeline(); renderBrandKits();
+}
+const toggleBrandLogos = kid => setBrandLogos(kid, !brandLogosOn(kid));
+renderBrandKits();
 loadPresets();
 $('sty-cancel').onclick = closeStyle;
 $('sty').addEventListener('click', e => { if (e.target === $('sty')) closeStyle(); });

@@ -43,6 +43,114 @@ const GFX = {
   ].map(([k, name, c1, c2, c3]) => [k, { cat: 'Kartu kutipan', name, label: '🎬 Judul Film: Subjudul',
     text: 'Siapa sangka, *sahabat sendiri* yang jadi *dalang semuanya*… persahabatan mereka sampai hancur 😱',
     c1, c2, c3, cn: ['Aksen & sorotan', 'Kartu', 'Teks'], rich: true }])),
+  // Kartu tab: kotak berwarna bergaris putih tebal + tab label di pojok kiri atas (kata pertama di tab putih, sisanya di bawahnya).
+  // c1 kotak, c2 garis & tab, c3 teks. Template khas brand: Brand kit "Lucu Terus" (2e641f11) & "Bahas Terus" (6244458d).
+  ...Object.fromEntries([
+    ['tab_orange', '2e641f11', 'LUCU TERUS', '#E46E34'],
+    ['tab_blue', '6244458d', 'Bahas Terus', '#0D28AE'],
+  ].map(([k, brand, label, c1]) => [k, { cat: 'Kartu tab', brand, name: 'Kartu tab', label, text: 'Tulis judul atau kalimat hook kamu di sini',
+    c1, c2: '#FFFFFF', c3: '#FFFFFF', cn: ['Kotak', 'Garis & tab', 'Teks'], bw: true }])),
+  // Kotak sumber (pola sb): kotak persegi tanpa sudut bulat, judul Poppins rata kiri, baris sumber kecil di bawahnya (label).
+  // c1 kotak, c2 teks, c3 aksen (blok di belakang kotak, menyembul acc px di kanan & bawah). Ukuran per brand di sb:
+  // fs/lh judul, top = jarak atas ke garis dasar baris pertama (tanpa tinggi huruf), gap/sf/bot = jarak & ukuran baris sumber
+  bk_sudutgaya: { cat: 'Kotak sumber', brand: '4e9a03c0', name: 'Kotak sumber', label: 'Source:', labelName: 'Sumber',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#2E2E2E', c2: '#F7FF00', cn: ['Kotak', 'Teks'], hi: '#FFFFFF',
+    sb: { fs: 52, lh: 62, top: 70, gap: 64, sf: 22, bot: 46, pad: 46 } },
+  bk_ruanghealing: { cat: 'Kotak sumber', brand: 'c6ad4d26', name: 'Kotak sumber', label: 'Source:', labelName: 'Sumber',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#1D1D1D', c2: '#FFFFFF', c3: '#FFFFFF', cn: ['Kotak', 'Teks', 'Aksen'], hi: '#FFD43B',
+    sb: { fs: 64, lh: 76, top: 47, gap: 38, sf: 20, bot: 50, pad: 49, acc: 11 } },
+  // Daily Vibez: kotak hijau limau bersudut bulat (r), judul biru Poppins 700
+  bk_dailyvibez: { cat: 'Kotak sumber', brand: 'bc90b468', name: 'Kotak bulat', label: 'Source:', labelName: 'Sumber',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#96FF00', c2: '#0078FF', cn: ['Kotak', 'Teks'], hi: '#111111',
+    sb: { fs: 66, lh: 80, top: 45, gap: 34, sf: 20, bot: 46, pad: 50, r: 53, w: 600 } },
+  // Daily Pleasure: kotak merah, bintang biru baling-baling di pojok kiri atas + nama akun (label) di tepi atas kotak,
+  // baris "Film:" tipis (isian src). c3 bintang
+  bk_dailypleasure: { cat: 'Kotak sumber', brand: '5616555e', name: 'Kotak bintang', label: 'Daily Pleasure', labelName: 'Nama akun', src: 'Film:',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#FF0607', c2: '#FFFFFF', c3: '#0078FF', cn: ['Kotak', 'Teks', 'Bintang'], hi: '#FFD43B',
+    sb: { fs: 67, lh: 80, top: 80, gap: 53, sf: 21, sw: 400, bot: 21, pad: 58, star: { pts: [[47,-47], [18,-18], [34,1], [-9,-4], [4,33], [31,25], [2,60], [44,67], [52,40], [68,83], [99,48], [80,30], [125,33], [114,-3], [88,7], [112,-28], [69,-34], [62,-9]], ox: 9, oy: 48 }, lab: { x: 57, y: 28, f: 28 } } },
+  // The Buzzdit: kotak merah selebar desain, sudut kanan atas melengkung besar (r = [kiri atas, kanan atas, kanan bawah, kiri bawah])
+  bk_buzzdit: { cat: 'Kotak sumber', brand: '0746478a', name: 'Kotak lengkung', label: 'Source:', labelName: 'Sumber',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#EE0000', c2: '#FFFFFF', cn: ['Kotak', 'Teks'], hi: '#FFD43B',
+    sb: { fs: 56, lh: 68, top: 108, gap: 82, sf: 20, bot: 25, pad: 30, r: [0, 121, 0, 0] } },
+  // trendloop: kotak biru, tag nama akun jajaran genjang bergradasi oranye→kuning (S.ptag) menumpuk di tepi atas kotak.
+  // c3 = warna tag (gradasi ke g2 selama warna bawaan)
+  bk_trendloop: { cat: 'Kotak sumber', brand: '965b5474', name: 'Kotak tag', label: 'trendloop', labelName: 'Nama akun', src: 'Source:',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#0048FF', c2: '#FFFFFF', c3: '#FA9722', cn: ['Kotak', 'Teks', 'Tag'], hi: '#FFD43B',
+    sb: { fs: 48, lh: 58, top: 70, gap: 36, sf: 20, bot: 29, pad: 51, w: 500, ptag: { x: 28, up: 27, h: 53, sl: 8, f: 37, pl: 19, pr: 27, ty: 37, g2: '#FACB23' } } },
+  // Next Up Daily: kotak hitam bersudut bulat kecuali kiri bawah
+  bk_nextupdaily: { cat: 'Kotak sumber', brand: 'be5bf1cf', name: 'Kotak gelap', label: 'Source:', labelName: 'Sumber',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#111111', c2: '#FFFFFF', cn: ['Kotak', 'Teks'], hi: '#FFD43B',
+    sb: { fs: 52, lh: 62, top: 62, gap: 50, sf: 20, bot: 46, pad: 25, r: [49, 49, 49, 0] } },
+  // DAYBRIEF.ID: kotak kuning bulat, tag nama akun gelap di tengah atas (S.ctag, huruf ramping) menumpuk di tepi atas kotak
+  bk_daybrief: { cat: 'Kotak sumber', brand: '791b711d', name: 'Kotak tag tengah', label: 'DAYBRIEF.ID', labelName: 'Nama akun', src: 'Source:',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#FFF701', c2: '#2E2E2E', c3: '#2E2E2E', cn: ['Kotak', 'Teks', 'Tag'], hi: '#E3262E',
+    sb: { fs: 52, lh: 62, top: 93, gap: 34, sf: 20, bot: 31, pad: 24, r: 49, w: 500,
+      ctag: { up: 44, h: 97, f: 104, px: 11, ty: 84, r: [0, 0, 13, 0], font: '"Clip Bebas Neue", "Clip Oswald", sans-serif', tc: '#FFFFFF' } } },
+  // beatverse: kotak oranye bulat; tanda "b" (cakram oranye menyembul + cincin, titik & tangkai gelap) + nama akun putih (S.mark & S.lab).
+  // Warna tanda mengikuti kunci warna template: 'c1' kotak, 'c2' teks, 'c3' nama akun
+  bk_beatverse: { cat: 'Kotak sumber', brand: 'cd5099e7', name: 'Kotak lencana', label: 'beatverse', labelName: 'Nama akun', src: 'Source:',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#FF5505', c2: '#202020', c3: '#FFFFFF', cn: ['Kotak', 'Teks', 'Nama akun'], hi: '#FFFFFF',
+    sb: { fs: 51, lh: 62, top: 114, gap: 41, sf: 20, bot: 52, pad: 31, r: 49, w: 700, ox: 5, oy: 44,
+      // cakram oranye, cincin gelap, lubang oranye, celah tangkai oranye (kiri atas), titik gelap
+      mark: [{ k: 'circle', x: 63, y: 25, r: 68, fill: 'c1' }, { k: 'circle', x: 64, y: 26, r: 52, fill: 'c2' }, { k: 'circle', x: 64, y: 26, r: 35, fill: 'c1' },
+        { k: 'box', x: 28, y: -27, w: 19, h: 53, r: 0, fill: 'c1' }, { k: 'circle', x: 64, y: 26, r: 17, fill: 'c2' }],
+      lab: { x: 101, y: 36, f: 28, w1: 700, w2: 700, col: 'c3' } } },
+  // Daily Spill: kotak putih selebar desain; tanda "D" tiga bilah miring (dari desain) + nama akun dua baris (kata pertama tebal)
+  bk_dailyspill: { cat: 'Kotak sumber', brand: '84945b09', name: 'Kotak putih', label: 'Daily Spill', labelName: 'Nama akun', src: 'Source:',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#FFFFFF', c2: '#343434', cn: ['Kotak', 'Teks'], hi: '#E3262E',
+    sb: { fs: 56, lh: 68, top: 125, gap: 65, sf: 20, bot: 25, pad: 28, mark: [{ k: 'poly', pts: [[44.7,33.5],[45.1,34.0],[85.7,33.9],[82.2,28.6],[76.9,24.3],[70.8,21.7],[62.8,20.8],[50.6,21.1]], fill: 'c2' }, { k: 'poly', pts: [[50.8,51.1],[51.1,52.2],[87.8,52.1],[89.0,47.8],[88.8,40.6],[87.6,38.6],[57.1,38.6]], fill: 'c2' }, { k: 'poly', pts: [[27.6,69.7],[70.1,69.7],[75.0,68.1],[79.2,65.6],[82.9,61.9],[85.7,57.4],[33.9,57.2]], fill: 'c2' }],
+      lab: { x: 94, y: 40, f: 23, w1: 700, w2: 400, nl: 21, col: 'c2' } } },
+  // popgroove: kotak selebar desain bergradasi tegak koral→peach→krem (S.stops, selama warna kotak bawaan), wordmark + tagline (S.sub)
+  bk_popgroove: { cat: 'Kotak sumber', brand: '80316630', name: 'Kotak gradasi', label: 'popgroove', labelName: 'Nama akun', src: 'Source:',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#FD7C5C', c2: '#111111', cn: ['Kotak', 'Teks'], hi: '#FFFFFF',
+    sb: { fs: 56, lh: 68, top: 117, gap: 98, sf: 20, bot: 21, pad: 56, w: 700, stops: ['#FD7C5C', '#FDAC77', '#F5F8DD'],
+      lab: { x: 56, y: 52, f: 32, w1: 800, w2: 800, col: 'c2' }, sub: { t: 'Talk About Music & Stuff.', x: 73, y: 72, f: 12, w: 500 } } },
+  // audio sphere: kotak putih + aksen oranye kanan & bawah (acc), ikon speaker + wordmark oranye (kata pertama medium)
+  bk_audiosphere: { cat: 'Kotak sumber', brand: '1b3eb0fb', name: 'Kotak aksen', label: 'audio sphere', labelName: 'Nama akun', src: 'Source:',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#FFFFFF', c2: '#202020', c3: '#E75033', cn: ['Kotak', 'Teks', 'Aksen & nama'], hi: '#E75033',
+    sb: { fs: 56, lh: 68, top: 120, gap: 72, sf: 20, bot: 36, pad: 56, w: 700, acc: 11, mark: [{ k: 'poly', pts: [[77.6,29.3],[74.3,29.6],[70.4,31.1],[66.7,34.3],[64.6,37.2],[63.9,36.9],[64.0,32.1],[63.3,31.9],[60.6,33.9],[57.8,37.2],[56.1,41.4],[56.2,46.7],[58.6,51.7],[63.2,55.7],[64.0,55.6],[63.9,50.3],[64.6,49.9],[66.7,52.9],[69.6,55.6],[73.3,57.4],[77.8,57.8]], fill: 'c3' }],
+      lab: { x: 81, y: 53, f: 41, w1: 500, w2: 700, col: 'c3' } } },
+  // reff room: kotak putih bulat, judul & sumber pink
+  bk_reffroom: { cat: 'Kotak sumber', brand: 'b935f85f', name: 'Kotak putih bulat', label: 'Source:', labelName: 'Sumber',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#FFFFFF', c2: '#FF0084', cn: ['Kotak', 'Teks'], hi: '#111111',
+    sb: { fs: 55, lh: 66, top: 70, gap: 75, sf: 20, sw: 500, bot: 54, pad: 54, pr: 150, r: 49, w: 700 } },
+  // SOUND SPILL: kotak merah bulat bergradasi mendatar, kapsul putih di tengah atas berisi logo bulat + nama akun + tagline merah
+  bk_soundspill: { cat: 'Kotak sumber', brand: '4f43d6cc', name: 'Kotak kapsul', label: 'SOUND SPILL', labelName: 'Nama akun', src: 'Source:',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#E74129', c2: '#FFFFFF', c3: '#E21B14', cn: ['Kotak', 'Teks', 'Logo & nama'], hi: '#FFD43B',
+    sb: { fs: 52, lh: 62, top: 103, gap: 48, sf: 20, bot: 56, pad: 34, r: 49, w: 500, oy: 32, hstops: ['#E74129', '#E20403'],
+      mark: [{ k: 'box', x: 318, y: -32, w: 265, h: 85, r: 42.5, fill: '#FFFFFF' }, { k: 'poly', pts: [[370.5,-19.3],[363.6,-18.2],[357.4,-15.7],[353.2,-12.7],[348.6,-8.3],[345.4,-3.8],[342.9,2.2],[341.8,8.3],[341.8,14.4],[343.7,22.3],[344.4,22.4],[347.2,20.1],[348.5,17.9],[352.9,1.3],[354.7,-1.3],[368.3,-14.8],[369.9,-14.2],[371.1,-11.4],[376.0,-14.4],[377.3,-14.2],[377.9,-11.1],[376.9,-8.2],[367.1,-1.6],[364.9,1.5],[364.2,4.5],[364.5,18.9],[365.5,19.0],[375.0,13.9],[375.9,15.1],[375.3,20.5],[371.6,23.6],[352.9,34.4],[355.4,36.8],[361.5,39.8],[367.0,41.3],[372.7,41.7],[378.2,41.1],[385.8,38.5],[391.3,35.0],[395.4,31.0],[398.4,26.8],[400.9,21.4],[402.2,16.4],[402.5,9.8],[401.4,2.1],[400.8,1.8],[397.4,5.9],[393.5,21.2],[391.8,24.3],[389.6,26.4],[370.3,37.6],[368.9,37.6],[368.1,36.0],[369.1,31.8],[380.1,24.0],[382.0,18.7],[381.9,4.8],[380.7,4.4],[371.2,9.7],[370.2,7.9],[370.6,3.4],[373.1,0.7],[393.0,-10.7],[389.6,-13.9],[383.4,-17.3],[376.6,-19.0]], fill: 'c3' }],
+      lab: { x: 422, y: 9, f: 20, w1: 700, w2: 700, col: 'c3' }, sub: { t: 'Music Media & Culture', x: 422, y: 26, f: 12, w: 500 } } },
+  // TEMPONESIA: kotak kuning selebar desain (kiri atas siku), kubah setengah lingkaran di kiri atas berisi not musik + nama akun + tagline di tengah
+  bk_temponesia: { cat: 'Kotak sumber', brand: 'c116a81c', name: 'Kotak kubah', label: 'TEMPONESIA', labelName: 'Nama akun', src: 'Source:',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#F9E224', c2: '#282828', cn: ['Kotak', 'Teks'], hi: '#E3262E',
+    sb: { fs: 48, lh: 58, top: 96, gap: 62, sf: 20, bot: 36, pad: 51, w: 500, oy: 104, r: [0, 21, 21, 21],
+      mark: [{ k: 'circle', x: 114.6, y: 10.4, r: 114.6, fill: 'c1' }, { k: 'poly', pts: [[83.5,-47.8],[83.5,-46.5],[86.8,-41.9],[103.3,-22.6],[105.6,-17.1],[105.0,-13.6],[103.1,-11.5],[101.9,-11.5],[100.7,-12.6],[99.9,-17.9],[96.9,-20.4],[93.2,-19.7],[88.8,-15.8],[85.3,-10.7],[82.8,-4.0],[82.8,3.1],[83.5,5.0],[85.4,7.1],[88.5,7.2],[91.4,4.3],[92.1,2.1],[92.5,-5.3],[94.7,-8.5],[96.0,-8.8],[97.4,-7.9],[99.4,-2.6],[100.6,-2.1],[102.9,-2.2],[105.1,-3.2],[107.2,-5.3],[110.6,-12.6],[111.4,-16.1],[110.7,-19.7],[98.1,-35.1],[98.3,-36.1],[111.7,-33.2],[120.8,-17.2],[127.4,-13.6],[126.7,-9.0],[120.0,2.2],[120.1,5.1],[121.1,6.4],[124.9,7.8],[128.5,7.8],[134.2,6.4],[139.4,3.2],[144.6,-2.1],[147.2,-7.9],[147.2,-12.1],[146.2,-14.0],[143.5,-15.6],[141.2,-15.1],[139.2,-14.0],[133.9,-8.9],[132.9,-8.8],[133.9,-12.8],[133.1,-16.1],[130.3,-18.8],[124.6,-20.7],[123.2,-22.1],[111.9,-43.2],[90.7,-47.4]], fill: 'c2' }],
+      lab: { x: 114.6, y: 35, f: 17.5, w1: 800, w2: 800, col: 'c2', align: 'center' }, sub: { t: 'Music Media Zine', x: 114.6, y: 47.5, f: 10, w: 500, align: 'center' } } },
+  // BEDA BEAT: kotak gelap bulat, judul & sumber ungu; tanda not + "BEDA BEAT" ungu berbingkai gelap (stiker) di kiri atas
+  bk_bedabeat: { cat: 'Kotak sumber', brand: 'c2a966da', name: 'Kotak stiker', label: 'Source:', labelName: 'Sumber',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#202020', c2: '#9C32FF', cn: ['Kotak', 'Teks & tanda'], hi: '#FFFFFF',
+    sb: { fs: 51, lh: 62, top: 103, gap: 54, sf: 20, bot: 50, pad: 32, r: 44, w: 700, oy: 80,
+      mark: [{ k: 'poly', pts: [[-3.1,-52.6],[-2.8,-40.7],[7.8,-15.7],[1.3,-4.4],[-1.8,5.9],[-1.5,24.3],[3.8,38.6],[7.7,44.1],[19.4,54.3],[32.4,60.0],[64.4,70.0],[98.3,70.0],[104.5,66.6],[111.2,60.1],[144.4,60.3],[150.4,59.2],[155.8,60.3],[206.6,60.3],[212.6,59.1],[217.5,56.0],[226.4,60.1],[264.8,60.0],[270.1,57.9],[275.0,53.3],[277.6,47.4],[277.9,36.1],[285.8,32.1],[289.2,28.0],[290.8,24.0],[291.1,8.4],[287.1,0.1],[283.4,-3.0],[277.2,-5.2],[250.0,-5.3],[235.0,-39.7],[230.7,-44.6],[225.1,-47.4],[200.6,-47.8],[194.4,-45.6],[190.3,-42.2],[180.7,-46.5],[172.4,-47.8],[105.9,-47.8],[96.8,-55.7],[88.3,-60.1],[26.2,-79.1],[19.1,-77.9],[14.4,-74.9],[11.0,-70.8],[9.0,-64.4],[1.9,-60.7],[-1.5,-56.6]], fill: 'c1' }, { k: 'poly', pts: [[237.5,10.7],[237.5,20.3],[249.7,20.7],[249.7,44.0],[261.6,44.3],[261.9,21.6],[263.3,20.3],[275.0,20.3],[275.3,11.0]], fill: 'c2' }, { k: 'poly', pts: [[194.6,42.9],[194.9,44.3],[206.6,44.3],[210.0,38.1],[211.7,38.9],[212.6,38.1],[226.1,38.1],[228.3,42.1],[228.6,44.3],[241.5,44.0],[239.7,40.4],[239.7,38.5],[236.2,32.4],[236.2,30.5],[233.5,26.2],[231.7,19.8],[229.1,15.5],[229.1,13.6],[227.0,10.7],[209.1,10.7],[205.2,17.2],[203.5,23.5],[200.8,27.8],[200.8,29.8],[198.1,34.1],[198.1,36.0]], holes: [[[218.3,19.4],[219.4,23.5],[222.1,27.8],[222.1,29.8],[213.5,30.2],[213.1,28.7],[215.7,24.4],[215.7,22.5]]], fill: 'c2' }, { k: 'poly', pts: [[155.5,11.0],[155.8,44.3],[191.8,44.0],[191.8,35.8],[190.6,34.6],[170.0,34.6],[169.1,35.5],[167.8,34.2],[168.2,31.8],[190.6,31.8],[190.6,23.1],[168.2,23.1],[167.8,19.8],[191.5,19.4],[191.5,10.7]], fill: 'c2' }, { k: 'poly', pts: [[111.9,9.9],[112.2,44.3],[144.4,44.3],[147.9,42.5],[150.0,40.4],[150.9,38.6],[150.9,32.3],[147.9,28.4],[144.7,27.2],[146.9,24.7],[148.2,24.4],[149.1,22.7],[149.1,15.4],[147.0,12.4],[143.5,10.7],[113.1,10.7]], holes: [[[124.2,32.3],[125.6,30.9],[126.5,31.8],[138.2,31.8],[138.6,34.2],[137.3,35.5],[124.7,35.5]],[[124.2,19.8],[136.4,19.4],[136.8,22.7],[124.7,23.1]]], fill: 'c2' }, { k: 'poly', pts: [[187.5,2.1],[188.1,2.7],[200.3,2.5],[203.8,-3.7],[219.9,-3.7],[223.3,2.5],[235.0,2.5],[235.3,1.2],[232.6,-3.1],[231.7,-7.7],[228.2,-13.8],[228.2,-15.7],[225.5,-20.0],[225.5,-21.9],[222.9,-26.2],[222.9,-28.1],[221.1,-31.7],[202.9,-32.0],[201.7,-30.8],[201.7,-28.9],[196.3,-18.4],[196.3,-16.4],[193.7,-12.1],[193.7,-10.2],[191.0,-5.9],[191.0,-4.0]], holes: [[[212.0,-22.4],[215.0,-16.6],[215.9,-12.0],[207.3,-11.5],[206.9,-13.0],[210.4,-19.1],[210.4,-21.0]]], fill: 'c2' }, { k: 'poly', pts: [[147.5,-30.8],[147.8,2.5],[172.8,2.5],[173.5,1.6],[177.2,1.6],[178.0,0.7],[181.7,-0.1],[186.4,-4.9],[188.2,-8.4],[188.2,-12.1],[189.1,-12.9],[188.2,-21.0],[185.5,-24.4],[185.5,-25.5],[180.8,-29.3],[177.1,-30.2],[176.4,-31.1],[170.9,-31.1],[170.1,-32.0],[148.7,-32.0]], holes: [[[159.8,-21.0],[171.0,-21.5],[171.8,-20.6],[173.7,-20.6],[175.9,-18.4],[175.9,-16.4],[176.8,-15.7],[175.9,-11.1],[171.9,-8.0],[160.2,-8.0]]], fill: 'c2' }, { k: 'poly', pts: [[107.5,-31.7],[107.8,2.5],[142.9,2.2],[142.6,-7.1],[119.8,-7.6],[120.2,-10.8],[142.9,-11.1],[142.6,-18.7],[119.8,-19.1],[120.2,-22.4],[142.6,-22.4],[143.8,-24.4],[142.9,-25.3],[142.6,-32.0]], fill: 'c2' }, { k: 'poly', pts: [[25.2,-63.1],[24.9,-59.1],[27.5,-54.8],[27.5,-52.9],[30.2,-48.6],[30.2,-46.6],[32.3,-43.7],[38.6,-41.9],[39.4,-41.0],[41.3,-41.0],[42.1,-40.1],[44.9,-40.1],[45.6,-39.2],[47.5,-39.2],[48.3,-38.4],[50.2,-38.4],[50.9,-37.5],[52.9,-37.5],[53.6,-36.6],[55.5,-36.6],[61.6,-33.9],[64.4,-33.9],[65.2,-33.0],[67.1,-33.0],[73.1,-30.4],[79.5,-30.4],[80.0,-27.1],[75.1,-22.2],[71.4,-21.3],[70.6,-20.4],[64.3,-20.4],[63.5,-21.3],[58.0,-22.2],[57.3,-23.1],[55.4,-23.1],[49.3,-25.8],[47.1,-25.5],[47.1,-22.7],[49.8,-18.4],[49.8,-16.4],[51.5,-13.9],[51.5,-12.0],[54.2,-7.7],[54.2,-5.8],[56.9,-1.5],[56.9,0.4],[58.6,3.0],[58.6,4.9],[60.4,8.3],[60.4,15.5],[57.7,21.8],[52.0,27.5],[48.4,29.3],[41.2,29.3],[35.8,26.7],[32.7,23.5],[30.1,18.2],[30.1,11.0],[32.7,4.7],[36.7,0.7],[42.9,-1.9],[47.5,-1.9],[48.7,-3.3],[46.1,-7.6],[46.1,-9.5],[43.4,-13.8],[43.4,-15.7],[40.7,-20.0],[40.7,-21.9],[38.9,-24.4],[38.9,-26.4],[36.3,-30.7],[36.3,-32.6],[33.6,-36.9],[33.6,-38.8],[31.8,-42.3],[28.9,-44.4],[26.9,-44.4],[23.5,-46.2],[20.7,-46.2],[18.2,-48.0],[12.7,-48.9],[12.4,-45.8],[14.2,-43.2],[16.0,-36.9],[18.7,-32.6],[20.4,-26.2],[24.0,-20.1],[24.0,-18.2],[26.7,-13.9],[26.7,-12.0],[18.7,-3.3],[16.0,2.1],[15.1,6.7],[14.2,7.4],[14.2,20.9],[15.1,21.6],[15.1,24.4],[17.8,30.7],[25.2,38.9],[31.4,42.5],[33.3,42.5],[38.5,45.2],[41.3,45.2],[42.1,46.1],[44.0,46.1],[44.7,46.9],[46.6,46.9],[47.4,47.8],[49.3,47.8],[55.4,50.5],[58.2,50.5],[58.9,51.4],[60.9,51.4],[61.6,52.3],[63.5,52.3],[64.3,53.2],[66.2,53.2],[72.3,55.8],[75.1,55.8],[75.8,56.7],[78.6,56.7],[79.4,57.6],[85.7,57.6],[86.5,56.7],[89.3,56.7],[94.6,54.0],[102.9,44.9],[104.7,38.5],[105.6,37.8],[105.6,34.1],[106.5,33.3],[105.6,22.5],[102.9,16.3],[96.4,8.9],[95.4,8.9],[92.3,5.8],[92.3,3.8],[97.6,-2.2],[100.2,-8.4],[100.2,-11.3],[101.1,-12.0],[101.1,-22.8],[100.2,-23.5],[98.5,-30.8],[96.7,-32.4],[95.8,-35.2],[91.1,-40.0],[90.0,-40.0],[87.5,-42.6],[82.2,-45.3],[79.4,-45.3],[76.9,-47.1],[74.0,-47.1],[73.3,-48.0],[71.4,-48.0],[70.6,-48.9],[68.7,-48.9],[62.6,-51.5],[59.8,-51.5],[59.1,-52.4],[57.2,-52.4],[56.4,-53.3],[54.5,-53.3],[53.8,-54.2],[51.8,-54.2],[45.8,-56.9],[42.9,-56.9],[42.2,-57.7],[40.3,-57.7],[39.5,-58.6],[37.6,-58.6],[36.9,-59.5],[34.9,-59.5],[34.2,-60.4],[32.3,-60.4],[31.5,-61.3]], fill: 'c2' }] } },
+  // Genretika: kotak biru bulat, judul & sumber cyan (logo di tengah atas layar)
+  bk_genretika: { cat: 'Kotak sumber', brand: 'f4e139e7', name: 'Kotak biru bulat', label: 'Source:', labelName: 'Sumber',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#024DF4', c2: '#00FDFD', cn: ['Kotak', 'Teks'], hi: '#FFFFFF',
+    sb: { fs: 51, lh: 62, top: 76, gap: 82, sf: 20, bot: 51, pad: 32, r: 44, w: 700 } },
+  // KABAR MUSIK: kotak oranye siku dengan ekor runcing di kiri bawah, di atas pita hijau selebar desain
+  bk_kabarmusik: { cat: 'Kotak sumber', brand: 'd7a2a45b', name: 'Kotak ekor', label: 'Source:', labelName: 'Sumber',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#FE5E00', c2: '#FFFFFF', c3: '#90FF00', cn: ['Kotak', 'Teks', 'Pita'], hi: '#90FF00',
+    sb: { fs: 51, lh: 62, top: 30, gap: 41, sf: 20, bot: 60, pad: 42, pr: 140, w: 500, below: 77,
+      mark: [{ k: 'box', b: 1, under: 1, x: -18, y: -179, w: 936, h: 256, r: 0, fill: 'c3' },
+        { k: 'poly', b: 1, pts: [[-0.5, -60], [-0.5, 0.5], [66, 0.5]], fill: 'c3' }, { k: 'poly', b: 1, pts: [[65, -1], [125, 54], [185, -1]], fill: 'c1' }] } },
+  // nada alternatif: kotak gelap + aksen cyan kanan & bawah, ikon gelombang + "nada" tebal "alternatif" tipis
+  bk_nadaalternatif: { cat: 'Kotak sumber', brand: 'd5dbd69e', name: 'Kotak aksen', label: 'nada alternatif', labelName: 'Nama akun', src: 'Source:',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#202020', c2: '#FFFFFF', c3: '#19E3CD', cn: ['Kotak', 'Teks', 'Aksen & ikon'], hi: '#19E3CD',
+    sb: { fs: 56, lh: 68, top: 115, gap: 76, sf: 20, bot: 36, pad: 56, w: 700, acc: 11, mark: [{ k: 'poly', pts: [[77.8,13.3],[75.0,16.1],[73.3,19.4],[73.3,21.2],[71.7,24.4],[70.8,32.9],[68.3,38.8],[65.4,41.7],[63.6,41.7],[62.9,42.5],[58.6,42.5],[58.3,43.8],[65.4,44.9],[69.2,48.6],[70.0,52.1],[70.8,52.8],[72.5,64.6],[75.0,70.4],[77.8,73.2],[82.1,73.2],[84.9,70.4],[86.5,67.1],[89.9,49.4],[92.8,44.9],[94.4,44.0],[97.9,44.0],[100.8,46.9],[103.3,57.9],[105.3,59.9],[107.9,59.9],[109.9,57.9],[109.9,56.1],[110.7,55.4],[110.7,53.6],[113.2,47.8],[115.3,45.7],[119.6,44.0],[119.9,42.8],[114.0,39.6],[114.0,38.6],[111.5,35.4],[109.9,28.6],[107.1,25.8],[106.1,25.8],[103.3,28.6],[100.8,39.6],[97.9,42.5],[94.4,42.5],[92.8,41.7],[89.9,37.1],[89.0,30.3],[88.2,29.6],[88.2,26.1],[87.4,25.4],[87.4,21.9],[84.9,16.1],[82.1,13.3]], fill: 'c3' }],
+      lab: { x: 123, y: 51, f: 28, w1: 700, w2: 400, col: 'c2' } } },
+  // Hidup Bercerita: label akun bertingkat (kata pertama di atas, sisanya di bawah) di kotak hitam menempel di atas kotak ungu,
+  // lipatan segitiga hitam di pojok kiri atas kotak, ekor balon di kanan bawah. Baris sumber = isian src. c3 latar label & lipatan
+  bk_hidupbercerita: { cat: 'Kotak sumber', brand: '5674a74a', name: 'Kotak cerita', label: 'HIDUP BERCERITA', labelName: 'Label akun', src: 'Source:',
+    text: 'Tulis judul atau kalimat hook kamu di sini', c1: '#9600FF', c2: '#FFFFFF', c3: '#111111', cn: ['Kotak', 'Teks', 'Label'], hi: '#FFD43B',
+    sb: { fs: 52, lh: 62, top: 64, gap: 44, sf: 20, bot: 46, pad: 22, tag: { f: 42, h: 51, px: 11 }, fold: [97, 48], tail: { x: 776, w: 62, h: 52 } } },
   minimal: { cat: 'Grafik news', name: 'Minimal', label: 'TERKINI', text: 'Pemerintah Umumkan Kebijakan Baru untuk Pekerja Muda',
     c1: '#2F7BF0', c2: '#0E131B', c3: '#FFFFFF', cn: ['Aksen', 'Kotak', 'Teks'] },
 };
@@ -57,6 +165,38 @@ for (const K of KIT.items || []) {
     text: s1?.sample || 'Headline hook kamu di sini', label: s2?.sample || '', noLabel: !s2,
     textName: s1?.name || 'Headline', labelName: s2?.name || 'Label',
     c1: '#FFFFFF', c2: '#FFFFFF', c3: s1?.color || '#FFFFFF', ...(s2 ? { c4: s2.color, c5: s2.color } : {}), cn: [] };
+}
+// Template headline khas brand: template kode di GFX dengan brand: '<id Brand kit>' (tipe bk_*). Kategorinya = nama brand,
+// tampil paling atas (kitCat); tersembunyi kalau Brand kit-nya dihapus / belum terpasang di laptop ini.
+// Posisi & ukuran tiap template brand mengikuti preview layar yang dikirim brand-nya (pusat x, y & lebar, pecahan layar 1080×1920;
+// diukur dari kotak di preview, y dihitung dari tepi atas kotak dengan teks bawaan). Template tanpa preview: bawah layar, lebar 84%.
+const BK_PLACE = {
+  bk_sudutgaya: { x: 0.5, y: 0.757, w: 0.976 },
+  bk_ruanghealing: { x: 0.5, y: 0.759, w: 1.04 },
+  bk_hidupbercerita: { x: 0.5, y: 0.734, w: 0.976 },
+  bk_dailyvibez: { x: 0.5, y: 0.76, w: 0.976 },
+  bk_dailypleasure: { x: 0.495, y: 0.768, w: 0.986 },
+  bk_buzzdit: { x: 0.5, y: 0.777, w: 1.04 },
+  bk_trendloop: { x: 0.5, y: 0.745, w: 1.04 },
+  bk_nextupdaily: { x: 0.5, y: 0.75, w: 0.976 },
+  bk_daybrief: { x: 0.5, y: 0.738, w: 0.976 },
+  bk_beatverse: { x: 0.497, y: 0.719, w: 0.982 },
+  bk_dailyspill: { x: 0.5, y: 0.777, w: 1.04 },
+  bk_popgroove: { x: 0.5, y: 0.75, w: 1.04 },
+  bk_audiosphere: { x: 0.5, y: 0.75, w: 1.04 },
+  bk_reffroom: { x: 0.5, y: 0.731, w: 0.976 },
+  bk_soundspill: { x: 0.5, y: 0.723, w: 0.976 },
+  bk_temponesia: { x: 0.5, y: 0.7, w: 1.04 },
+  bk_bedabeat: { x: 0.5, y: 0.708, w: 0.976 },
+  bk_genretika: { x: 0.5, y: 0.731, w: 0.976 },
+  bk_kabarmusik: { x: 0.5, y: 0.731, w: 0.976 },
+  bk_nadaalternatif: { x: 0.5, y: 0.75, w: 1.04 }
+};
+for (const [key, t] of Object.entries(GFX)) {
+  if (!t.brand) continue;
+  t.cat = kitName(t.brand); t.kitCat = true;
+  t.place ??= BK_PLACE[key] || { x: 0.5, y: 0.78, w: 0.84 };
+  t.hidden = !(KIT.kits || []).some(k => k.id === t.brand);
 }
 const GFX_W = 900;  // lebar desain grafik (px pada layar 1080)
 const gfxFont = (st, sz) => `${st} ${sz}px "Clip Montserrat", "Arial Black", sans-serif`;
@@ -113,6 +253,7 @@ async function gfxCanvas(p, scale = 2) {
   const TF = gfxTitleFont(p), tw = p.tw && (!TF || TF.ws.includes(+p.tw)) ? p.tw : '';
   if (tw) await document.fonts.load(`${tw} 40px "${TF ? TF.wf : 'ClipW Montserrat'}"`).catch(() => {});
   if (TF) await document.fonts.load(`40px "${TF.fam}"`).catch(() => {});
+  if (GFX[p.type]?.sb) await Promise.all(['40px "Clip Bebas Neue"', '400 40px "ClipW Poppins"', '500 40px "ClipW Poppins"', '600 40px "ClipW Poppins"', '700 40px "ClipW Poppins"', '800 40px "ClipW Inter"'].map(f => document.fonts.load(f).catch(() => {})));
   if (String(p.type).startsWith('quote')) await Promise.all(['Clip Anton', 'Clip Roboto Slab', 'Clip Playfair Display']
     .map(f => document.fonts.load(`700 40px "${f}"`).catch(() => {})));
   const meas = document.createElement('canvas').getContext('2d');
@@ -230,6 +371,105 @@ async function gfxCanvas(p, scale = 2) {
     ops.push({ k: 'circle', x: bx, y: by, r: br, fill: p.c1 });
     ops.push({ k: 'text', x: bx, y: by + br * 0.95, t: '“', font: `900 ${br * 2.3}px "Clip Playfair Display", Georgia, serif`, fill: '#FFFFFF', align: 'center' });
     H = cy + ch + SY;
+  } else if (T.startsWith('tab_')) {
+    // Kartu tab: label dua baris (kata pertama di tab putih berwarna kotak, sisanya putih menimpa garis atas kartu),
+    // lipatan miring di kiri tab, teks utama di dalam kartu
+    const lf = gfxFont('900', 44 * k), [w1, ...rest] = label.trim().split(/\s+/), w2 = rest.join(' ');
+    meas.font = lf;
+    const tx = 64, tabH = label ? 52 * k : 0, tabW = label ? meas.measureText(w1).width + 18 * k : 0;
+    const by = tabH, LW = 18 * Math.max(0, Math.min(2.5, (p.bw ?? 100) / 100)), hf = titleFont('800', 52); meas.font = hf;
+    const pad = 56, lines = richLines(meas, String(p.text || ''), W - pad * 2), lh = LH(64), pl = place('left', pad, W - pad);
+    const top = by + (w2 ? LW / 2 + 46 * k + 30 : 50);
+    const bh = Math.max(220, top - by + lines.length * lh + 46);
+    const ins = Math.max(0, (LW - 18) / 2);  // garis lebih tebal dari bawaan: kartu menyempit agar garis tidak terpotong tepi
+    ops.push({ k: 'box', x: ins, y: by, w: W - ins * 2, h: bh, r: 48, fill: p.c1, line: LW > 0 ? p.c2 : null, lw: LW, shadow: true });
+    if (label) {
+      const f = 24 * k;  // lipatan miring berwarna kotak di kiri tab, menutup garis atas kartu
+      ops.push({ k: 'poly', pts: [[tx - f, by + LW / 2], [tx - f, f * 0.8], [tx - f * 0.2, 0], [tx + 1, 0], [tx + 1, by + LW / 2]], fill: p.c1 });
+      ops.push({ k: 'box', x: tx, y: 0, w: tabW, h: tabH, r: 0, fill: p.c2 });
+      ops.push({ k: 'text', x: tx + 8 * k, y: tabH * 0.8, t: w1, font: lf, fill: p.c1 });
+      if (w2) ops.push({ k: 'text', x: tx + 26 * k, y: by + LW / 2 + 38 * k, t: w2, font: lf, fill: p.c2 });
+    }
+    lines.forEach((l, i) => ops.push({ k: 'rich', x: pl.x, align: pl.align, y: top + i * lh + lh * 0.78, words: l, font: hf, fill: p.c3, hi: HI }));
+    H = by + bh + ins;
+  } else if (GFX[T]?.sb) {
+    // Kotak sumber: judul rata kiri (bawaan Poppins 600), baris sumber Poppins 600 kecil di bawah judul
+    // Bintang (S.star) menyembul di kiri atas kotak: kotak bergeser ox ke kanan & oy ke bawah (semua ops cabang ini digeser di akhir)
+    const S = GFX[T].sb, ox = S.star ? S.star.ox : S.ox || 0, acc = S.acc && p.c3 ? S.acc : 0, BW = W - acc - ox, op0 = ops.length;
+    // Label akun bertingkat (S.tag) di atas kotak: kotak mulai di oy. Template dengan isian src: label = nama akun,
+    // baris sumber = src; tanpa isian src, label = baris sumber
+    const src = GFX[T].src !== undefined ? String(p.src ?? GFX[T].src) : label;
+    let oy = S.star ? S.star.oy : S.oy ? S.oy : S.ptag && label.trim() ? S.ptag.up : S.ctag && label.trim() ? S.ctag.up * k : 0;
+    if (S.tag && label.trim()) {
+      const tf = `800 ${S.tag.f * k}px "ClipW Inter", "Clip Inter", "Clip Montserrat", sans-serif`, rh = S.tag.h * k, px = S.tag.px * k;
+      const [w1, ...rest] = label.trim().split(/\s+/), rows = rest.length ? [w1, rest.join(' ')] : [w1];
+      meas.font = tf; oy = rows.length * rh;
+      rows.forEach((t, i) => {
+        ops.push({ k: 'box', x: 0, y: i * rh, w: Math.min(W, meas.measureText(t).width + px * 2), h: rh + 1, r: 0, fill: p.c3 });
+        ops.push({ k: 'text', x: px, y: i * rh + rh * 0.79, t, font: tf, fill: p.c2 });
+      });
+    }
+    const hf = TF || tw ? titleFont('700', S.fs) : `${S.w || 600} ${S.fs * ts}px "ClipW Poppins", "Clip Poppins", "Clip Montserrat", sans-serif`;
+    meas.font = hf;
+    const pad = S.pad, pr = S.pr ?? pad, lines = richLines(meas, String(p.text || ''), BW - pad - pr), lh = LH(S.lh), pl = place('left', pad, BW - pr);
+    const b0 = S.top + S.fs * ts * 0.74, last = b0 + (lines.length - 1) * lh;
+    const sf = `${S.sw || 600} ${S.sf * k}px "ClipW Poppins", "Clip Poppins", "Clip Montserrat", sans-serif`, sy = last + S.gap + S.sf * k;
+    const bh = src ? sy + S.bot : last + S.gap;
+    const ib = ops.length;
+    // Aksen siku (kanan + bawah) sebagai dua jalur, bukan satu kotak di belakang: tidak ada sisa warna aksen di tepi kiri/atas
+    if (acc) ops.push({ k: 'box', x: BW - 1, y: oy, w: W - BW + 1, h: bh + acc, r: 0, fill: p.c3 }, { k: 'box', x: 0, y: oy + bh - 1, w: W, h: acc + 1, r: 0, fill: p.c3 });
+    ops.push({ k: 'box', x: 0, y: oy, w: BW, h: bh, r: S.r || 0, fill: p.c1, stops: S.stops && p.c1 === GFX[T].c1 ? S.stops : null,
+      hstops: S.hstops && p.c1 === GFX[T].c1 ? S.hstops : null });
+    // Tanda brand dari bentuk dasar (S.mark: circle / box / poly, relatif pojok kiri atas kotak), di bawah teks; fill = kunci warna ('c1'…) atau hex
+    const colOf = v => /^c\d$/.test(v) ? p[v] : v;
+    // b: y relatif tepi bawah kotak · under: digambar di bawah kotak · holes: lubang (evenodd)
+    const under = [];
+    for (const m of S.mark || []) {
+      const y0 = oy + (m.b ? bh : 0), sh = r => r.map(([x, y]) => [x, y0 + y]);
+      (m.under ? under : ops).push({ ...m, fill: colOf(m.fill), y: m.y != null ? y0 + m.y : undefined, pts: m.pts && sh(m.pts), holes: m.holes && m.holes.map(sh) });
+    }
+    ops.splice(ib, 0, ...under);
+    if (S.fold && oy) ops.push({ k: 'poly', pts: [[0, oy - 1], [S.fold[0], oy - 1], [0, oy + S.fold[1]]], fill: p.c3 });
+    if (S.tail) ops.push({ k: 'poly', pts: [[S.tail.x - S.tail.w / 2, oy + bh - 1], [S.tail.x + S.tail.w / 2, oy + bh - 1], [S.tail.x, oy + bh + S.tail.h]], fill: p.c1 });
+    lines.forEach((l, i) => ops.push({ k: 'rich', x: pl.x, align: pl.align, y: oy + b0 + i * lh, words: l, font: hf, fill: p.c2, hi: p.hc || GFX[T].hi }));
+    if (src) ops.push({ k: 'text', x: pad, y: oy + sy, t: src, font: sf, fill: p.c2 });
+    if (S.star) {
+      // Bintang baling-baling 6 bilah (titik relatif pojok kiri atas kotak, dari desain), lalu nama akun:
+      // kata pertama tipis, sisanya tebal, di tepi atas kotak
+      ops.push({ k: 'poly', pts: S.star.pts.map(([x, y]) => [x, oy + y]), fill: p.c3 });
+    }
+    if (S.lab && label.trim()) {
+      // Nama akun di tepi atas kotak: kata pertama ketebalan w1, sisanya w2 — sebaris, atau di baris berikut (nl = jarak baris)
+      const L = S.lab, fam = '"ClipW Poppins", "Clip Poppins", sans-serif', fill = colOf(L.col || 'c2');
+      const [w1, ...rest] = label.trim().split(/\s+/), f1 = `${L.w1 ?? 400} ${L.f * k}px ${fam}`, f2 = `${L.w2 ?? 700} ${L.f * k}px ${fam}`;
+      meas.font = f1;
+      if (L.align === 'center') ops.push({ k: 'text', x: L.x, y: oy + L.y, t: label.trim(), font: f1, fill, align: 'center' });   // rata tengah: satu ketebalan
+      else {
+        const x2 = L.nl ? L.x : L.x + meas.measureText(w1 + ' ').width, y2 = oy + L.y + (L.nl ? L.nl * k : 0);
+        ops.push({ k: 'text', x: L.x, y: oy + L.y, t: w1, font: f1, fill });
+        if (rest.length) ops.push({ k: 'text', x: x2, y: y2, t: rest.join(' '), font: f2, fill });
+      }
+      if (S.sub) ops.push({ k: 'text', x: S.sub.x, y: oy + S.sub.y, t: S.sub.t, font: `${S.sub.w} ${S.sub.f * k}px ${fam}`, fill, align: S.sub.align });
+    }
+    if (S.ptag && label.trim()) {
+      // Tag jajaran genjang (sisi kiri & kanan miring sl) berisi nama akun, menumpuk di tepi atas kotak
+      const T2 = S.ptag, tf = `500 ${T2.f * k}px "ClipW Poppins", "Clip Poppins", sans-serif`; meas.font = tf;
+      const tw2 = T2.pl * k + meas.measureText(label.trim()).width + T2.pr * k, th = T2.h * k, x0 = T2.x, y0 = oy - T2.up * k;
+      ops.push({ k: 'poly', pts: [[x0 + T2.sl, y0], [x0 + T2.sl + tw2, y0], [x0 + tw2, y0 + th], [x0, y0 + th]], fill: p.c3,
+        grad2: p.c3 === GFX[T].c3 ? T2.g2 : null });
+      ops.push({ k: 'text', x: x0 + T2.sl / 2 + T2.pl * k, y: y0 + T2.ty * k, t: label.trim(), font: tf, fill: p.c2 });
+    }
+    if (S.ctag && label.trim()) {
+      // Tag nama akun di tengah atas kotak (bagian atasnya menyembul up), teks huruf ramping warna tc
+      const C = S.ctag, tf = `${C.f * k}px ${C.font}`; meas.font = tf;
+      const tw2 = meas.measureText(label.trim()).width + C.px * 2 * k;
+      ops.push({ k: 'box', x: (BW - tw2) / 2, y: 0, w: tw2, h: C.h * k, r: C.r, fill: p.c3 });
+      ops.push({ k: 'text', x: BW / 2, y: C.ty * k, t: label.trim(), font: tf, fill: C.tc, align: 'center' });
+    }
+    if (ox) for (const o of ops.slice(op0)) {
+      if (o.pts) { o.pts = o.pts.map(([x, y]) => [x + ox, y]); if (o.holes) o.holes = o.holes.map(r => r.map(([x, y]) => [x + ox, y])); } else o.x += ox;
+    }
+    H = oy + bh + Math.max(acc, S.tail ? S.tail.h : 0, S.below || 0);
   } else if (T === 'breaking') {
     const tf = gfxFont('900', 30 * k); meas.font = tf;
     const tw = Math.min(W, meas.measureText(label.toUpperCase()).width + 40 * k), th = label ? 50 * k : 0;
@@ -262,11 +502,20 @@ async function gfxCanvas(p, scale = 2) {
     if (o.k === 'box') {
       if (o.shadow) { g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 16; g.shadowOffsetY = 5; }
       g.globalAlpha = o.alpha ?? 1;
-      if (o.grad2) { const gr = g.createLinearGradient(o.x, o.y, o.x + o.w, o.y + o.h); gr.addColorStop(0, o.fill); gr.addColorStop(1, o.grad2); g.fillStyle = gr; }
+      if (o.hstops) { const gr = g.createLinearGradient(o.x, 0, o.x + o.w, 0); o.hstops.forEach((c, i) => gr.addColorStop(i / (o.hstops.length - 1), c)); g.fillStyle = gr; }
+      else if (o.stops) { const gr = g.createLinearGradient(0, o.y, 0, o.y + o.h); o.stops.forEach((c, i) => gr.addColorStop(i / (o.stops.length - 1), c)); g.fillStyle = gr; }
+      else if (o.grad2) { const gr = g.createLinearGradient(o.x, o.y, o.x + o.w, o.y + o.h); gr.addColorStop(0, o.fill); gr.addColorStop(1, o.grad2); g.fillStyle = gr; }
       else if (o.grad) { const gr = g.createLinearGradient(0, o.y, 0, o.y + o.h); gr.addColorStop(0, shade(o.fill, .06)); gr.addColorStop(1, shade(o.fill, -.12)); g.fillStyle = gr; }
       else g.fillStyle = o.fill;
       g.beginPath(); g.roundRect(o.x, o.y, o.w, o.h, o.r); g.fill();
       if (o.line) { g.shadowColor = 'transparent'; g.lineWidth = o.lw || 4; g.strokeStyle = o.line; g.stroke(); }
+    } else if (o.k === 'poly') {
+      g.beginPath(); for (const r of [o.pts, ...(o.holes || [])]) { r.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); }
+      if (o.grad2) {   // gradasi mendatar dari fill ke grad2 selebar titik-titiknya
+        const xs = o.pts.map(q => q[0]), gr = g.createLinearGradient(Math.min(...xs), 0, Math.max(...xs), 0);
+        gr.addColorStop(0, o.fill); gr.addColorStop(1, o.grad2); g.fillStyle = gr;
+      } else g.fillStyle = o.fill;
+      g.fill(o.holes ? 'evenodd' : 'nonzero');
     } else if (o.k === 'circle') {
       g.beginPath(); g.arc(o.x, o.y, o.r, 0, Math.PI * 2);
       g.fillStyle = o.fill; g.fill();

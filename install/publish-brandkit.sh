@@ -12,7 +12,7 @@ cd "$APP_DIR"
 ok()  { printf '    \033[32m✓\033[0m %s\n' "$*"; }
 die() { printf '\n\033[31m✗ %s\033[0m\n' "$*"; exit 1; }
 
-[[ -f storage/brandkit.owner ]] || die "Hanya bisa dijalankan di laptop developer utama (storage/brandkit.owner tidak ada)."
+[[ -f storage/brandkit.owner || -f storage/owner.key ]] || die "Hanya bisa dijalankan di laptop pemilik (storage/owner.key tidak ada)."
 [[ -f storage/brandkit.json ]] || die "Brand kit di laptop ini masih kosong (storage/brandkit.json tidak ada)."
 OUT=brandkit
 mkdir -p "$OUT/overlays"
