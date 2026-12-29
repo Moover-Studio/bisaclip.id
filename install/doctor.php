@@ -29,6 +29,7 @@ $row($an['ok'], 'Clip animasi', $an['ok'] ? 'Node.js + Remotion (anim/)' : $an['
 exec(escapeshellarg(WHISPER_CLI) . ' -h 2>&1', $o, $wc);
 $row(is_executable(WHISPER_CLI) && $wc === 0, 'whisper-cli', WHISPER_CLI . ($wc === 0 ? '' : ' (gagal dijalankan, cek library CUDA)'));
 $row(is_file(WHISPER_MODEL), 'model whisper', basename(WHISPER_MODEL));
+$row(is_file(RHUBARB), 'gerak mulut (Rhubarb)', is_file(RHUBARB) ? RHUBARB : 'belum ada: mulut tokoh Clip animasi diperkirakan dari ejaan kata', true);
 $cv = is_file(PYTHON) ? trim((string) shell_exec(escapeshellarg(PYTHON) . ' -c "import cv2;print(cv2.__version__)" 2>&1')) : '';
 $row(preg_match('/^\d+\./', $cv) === 1, 'python + opencv', $cv ?: PYTHON . ' tidak ada');
 $row(is_file(FACE_MODEL), 'model wajah', basename(FACE_MODEL));

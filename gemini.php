@@ -91,7 +91,15 @@ function gemini_http(string $method, string $url, array $headers, ?string $body,
         curl_setopt($ch, CURLOPT_NOPROGRESS, false);
         curl_setopt($ch, CURLOPT_XFERINFOFUNCTION, fn() => file_exists($cancelFlag) ? 1 : 0);
     }
-    $res = curl_exec($ch);
+    // Koneksi putus sesaat (DNS, sambungan, SSL): dicoba lagi 2x supaya proses panjang tidak gagal semuanya
+    for ($try = 0; ; $try++) {
+        $respHeaders = [];
+        $res = curl_exec($ch);
+        if ($res !== false || $try >= 2 || !in_array(curl_errno($ch), [6, 7, 35, 52, 55, 56], true) || ($cancelFlag !== '' && file_exists($cancelFlag))) {
+            break;
+        }
+        sleep(3 + $try * 5);
+    }
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $err = curl_error($ch);
     curl_close($ch);
@@ -122,6 +130,9 @@ function gemini_generate(array $parts, array $schema, string $cancelFlag, ?calla
             'responseMimeType' => 'application/json',
             'responseSchema' => $schema,
             'temperature' => $temperature,
+            // Batas jawaban: jawaban normal (termasuk token berpikir) < 25 rb token. Tanpa batas, model yang "macet" bisa menulis
+            // sampai 65 rb token (± Rp 4.000 per panggilan, 5 menit) lalu terpotong dan tetap ditagih.
+            'maxOutputTokens' => 32768,
         ],
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
@@ -151,7 +162,8 @@ function gemini_generate(array $parts, array $schema, string $cancelFlag, ?calla
                     return [$data, $res['modelVersion'] ?? $model, $res['usageMetadata'] ?? []];
                 }
                 $errors[$model] = 'invalid';
-                continue; // jawaban terpotong/tidak valid: ulangi
+                // Jawaban terpotong (batas token) / tidak valid: jangan ulangi model yang sama (mahal & biasanya macet lagi), pindah model
+                break;
             }
             $errors[$model] = $code;
             if (!in_array($code, [429, 500, 503, 504], true)) {
@@ -240,6 +252,36 @@ function gemini_upload(string $path, string $mime, string $cancelFlag): string
         throw new RuntimeException('Audio gagal diproses layanan AI.');
     }
     return $file['uri'];
+}
+
+/**
+ * Satu permintaan pelengkap dengan gambar ($parts), waktunya dibatasi: maks. 2 model, $sec detik per model.
+ * null = AI sibuk / kuota habis / jawaban rusak; pemanggil melanjutkan tanpa hasilnya. Pembatalan tetap diteruskan (Cancelled).
+ */
+function gemini_look(array $parts, array $schema, string $cancelFlag = '', int $sec = 60, float $temperature = 0.3): ?array
+{
+    $payload = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => [
+        'responseMimeType' => 'application/json', 'responseSchema' => $schema, 'temperature' => $temperature,
+        'thinkingConfig' => ['thinkingLevel' => 'low'],   // pemeriksaan singkat: ±2x lebih cepat
+    ]], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $blocked = gemini_quota_blocked();
+    foreach (array_slice(array_values(array_filter(GEMINI_MODELS, fn($m) => !isset($blocked[$m]))), 0, 2) as $model) {
+        try {
+            [$code, $body] = gemini_http('POST', GEMINI_BASE . "/v1beta/models/$model:generateContent", ['Content-Type: application/json'], $payload, $cancelFlag, $sec);
+        } catch (Cancelled $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            continue;
+        }
+        $text = '';
+        foreach (json_decode($body, true)['candidates'][0]['content']['parts'] ?? [] as $p) {
+            $text .= empty($p['thought']) ? ($p['text'] ?? '') : '';
+        }
+        if ($code === 200 && is_array($res = json_decode($text, true))) {
+            return $res;
+        }
+    }
+    return null;
 }
 
 /**
