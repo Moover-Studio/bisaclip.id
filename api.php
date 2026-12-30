@@ -4757,9 +4757,11 @@ switch ($action) {
 
     case 'archive_stats':
         // Statistik postingan (views, like, komentar, share, simpan, durasi tonton, retensi) untuk kartu Arsip, maks. 40 per permintaan
-        $list = array_slice((array) (input()['items'] ?? []), 0, 40);
+        $in = input();
+        $list = array_slice((array) ($in['items'] ?? []), 0, 40);
         try {
-            respond(['stats' => repliz_post_stats(array_map(fn($x) => [(string) ($x['post'] ?? ''), (string) ($x['acc'] ?? '')], $list))]);
+            // fresh (tombol Perbarui): cache hanya dipakai kalau umurnya < 2 menit
+            respond(['stats' => repliz_post_stats(array_map(fn($x) => [(string) ($x['post'] ?? ''), (string) ($x['acc'] ?? '')], $list), empty($in['fresh']) ? 900 : 120)]);
         } catch (Throwable $e) {
             respond(['error' => $e->getMessage()], 502);
         }
@@ -4850,6 +4852,7 @@ switch ($action) {
     case 'narasi_ideas':
         // Clip narasi: ide topik dari AI (opsional diarahkan tema)
         require_once __DIR__ . '/narasi_lib.php';
+        @set_time_limit(300);
         $in = input();
         try {
             $seen = array_slice(array_filter((array) ($in['seen'] ?? []), 'is_string'), -40);
@@ -4862,8 +4865,9 @@ switch ($action) {
         }
 
     case 'narasi_titles':
-        // Topik → beberapa judul hook untuk dipilih
+        // Topik → beberapa judul hook untuk dipilih (key gratis bisa menunggu batas per menit beberapa kali)
         require_once __DIR__ . '/narasi_lib.php';
+        @set_time_limit(450);
         $in = input();
         $topic = mb_substr(trim((string) ($in['topic'] ?? '')), 0, 1000);
         $lang = ($in['lang'] ?? '') === 'en' ? 'en' : 'id';

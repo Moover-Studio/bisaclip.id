@@ -372,7 +372,7 @@ function nar_research(string $topic, string $lang, bool $fresh = false): array
 {
     require_once __DIR__ . '/gemini.php';
     $dir = STORAGE_DIR . '/research';
-    $fp = $dir . '/' . md5(mb_strtolower(trim($topic)) . "|$lang") . '.json';
+    $fp = $dir . '/' . md5(mb_strtolower(trim($topic)) . "|$lang|v2") . '.json';   // v2: aturan topik daftar / ranking (hasil lama tidak dipakai)
     if (!$fresh && is_file($fp) && filemtime($fp) > time() - 3 * 86400 && is_array($c = json_decode((string) file_get_contents($fp), true))) {
         foreach ($c['facts'] as &$f) {
             $f['src'] = preg_match('/laporan riset|research report/i', $f['src']) ? '' : $f['src'];
@@ -393,6 +393,11 @@ function nar_research(string $topic, string $lang, bool $fresh = false): array
         . "- Kalau topik menyebut peristiwa / kasus / klaim spesifik (mis. tahun, tempat, jumlah korban) yang TIDAK terbukti ada di sumber mana pun, tulis jelas "
         . "\"TIDAK DITEMUKAN\" beserta apa yang tidak ditemukan, lalu sebutkan 2–4 topik nyata terdokumentasi yang paling mirip (nama kasus, tempat, tahun). "
         . "Jangan menulis fakta dari kasus lain seolah-olah itu topiknya.\n"
+        . "- Topik berbentuk daftar / ranking / kumpulan (mis. \"5 momen …\", \"top 10 …\", \"… terbaik / terburuk / paling …\") TIDAK butuh daftar resmi: "
+        . "susun sendiri pilihannya dari peristiwa / hal yang masing-masing terdokumentasi di sumber kredibel dan paling sesuai kriterianya "
+        . "(mis. diberitakan luas, dapat penghargaan, memecahkan rekor). Isi daftar sebanyak yang diminta kalau ada; kalau yang terdokumentasi lebih sedikit, "
+        . "pakai yang ada. Untuk tiap poin daftar tulis 2–4 fakta (siapa, kapan, di laga / acara apa, apa yang terjadi, pengakuan / angkanya) supaya bisa dinarasikan. Jangan bilang \"tidak ditemukan\" hanya karena belum ada media yang membuat daftar yang sama persis. "
+        . "Tetap tiap poin wajib punya fakta yang tertulis di sumber; \"TIDAK DITEMUKAN\" hanya kalau bahkan peristiwa-peristiwa penyusunnya tidak ada.\n"
         . "- Kalau ditemukan: tulis nama peristiwa / hal spesifik yang dibahas, ringkasan 2–3 kalimat, lalu 12–25 fakta singkat berdiri sendiri (1 kalimat), "
         . "urut kronologis kalau berupa peristiwa, tiap fakta diakhiri nama situs sumbernya dalam kurung.\n"
         . 'Tulis dalam ' . ($en ? 'English' : 'Bahasa Indonesia') . '.';
@@ -433,7 +438,8 @@ function nar_research(string $topic, string $lang, bool $fresh = false): array
     ], 'required' => ['ok', 'subject', 'summary', 'missing', 'suggest', 'facts']];
     $r = gemini_quick("Topik user: \"$topic\".\nLaporan riset:\n$report\n\n"
         . 'Ubah laporan riset di atas menjadi data. JANGAN menambah, mengubah, atau menyimpulkan informasi apa pun di luar laporan. '
-        . 'ok = true hanya kalau laporan menemukan fakta tentang topik user itu sendiri (bukan kasus lain yang mirip); kalau laporan bilang tidak ditemukan, ok = false, '
+        . 'ok = true hanya kalau laporan menemukan fakta tentang topik user itu sendiri (bukan kasus lain yang mirip; untuk topik daftar / ranking, '
+        . 'daftar yang disusun dari peristiwa terdokumentasi = ok); kalau laporan bilang tidak ditemukan, ok = false, '
         . 'missing = penjelasan apa yang tidak ditemukan, suggest = topik nyata mirip yang disebut laporan (lengkap), facts boleh kosong. '
         . 'facts: tiap fakta 1 kalimat (t) + src = nama situs persis seperti di tanda kurung laporan (kosongkan kalau laporan tidak menyebut sumbernya; '
         . 'jangan menulis "laporan riset").', $schema, 0.0);
@@ -769,7 +775,7 @@ function nar_factcheck(array $scenes, array $research, string $lang, bool $brand
     $r = null;
     for ($try = 0; $try < 2 && !$r; $try++) {
         try {
-            [$r] = gemini_generate([['text' => $prompt]], $schema, '', null, 0.1);
+            [$r] = gemini_generate([['text' => $prompt]], $schema, '', null, 0.1, 'low');   // cek fakta: berpikir singkat (hemat token)
         } catch (Throwable $e) {
             $r = null;
         }
@@ -937,7 +943,7 @@ function nar_gemini_video(string $vid, float $dur, string $prompt, array $schema
 {
     $end = min($dur, NAR_WATCH_MAX);
     $payload = json_encode(['contents' => [['role' => 'user', 'parts' => [
-        ['fileData' => ['fileUri' => "https://www.youtube.com/watch?v=$vid"], 'videoMetadata' => ['startOffset' => '0s', 'endOffset' => ((int) ceil($end)) . 's', 'fps' => 1]],
+        ['fileData' => ['fileUri' => "https://www.youtube.com/watch?v=$vid"], 'videoMetadata' => ['startOffset' => '0s', 'endOffset' => ((int) ceil($end)) . 's', 'fps' => 0.5]],   // 1 frame / 2 detik: token video ±1/3 lebih hemat
         ['text' => $prompt],
     ]]], 'generationConfig' => ['responseMimeType' => 'application/json', 'responseSchema' => $schema, 'temperature' => 0.2,
         'mediaResolution' => 'MEDIA_RESOLUTION_LOW']], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -1205,9 +1211,10 @@ function nar_verify(string $seg, array $scene, string $topic, string $prevJpg, s
         . 'Beri ≤3 kalau: subjek berbeda, orang yang sedang bicara ke kamera / presenter / wawancara, halaman koran / dokumen / layar penuh teks, '
         . 'grafik / judul / peta, kartun / game, gambar gelap / blur / transisi' . ($prevJpg !== '' ? ', atau shot-nya hampir sama persis dengan gambar potongan sebelumnya' : '')
         . '. Subtitle / teks besar yang menempel dan menutupi gambar: maksimal 5.'];
+    // Hemat biaya: cukup skor (tanpa alasan), berpikir singkat, gambar resolusi rendah (±320 token, bukan ±1.150). Diuji 30 Des 2026: skor sama.
     $payload = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => ['responseMimeType' => 'application/json',
-        'responseSchema' => ['type' => 'OBJECT', 'properties' => ['score' => ['type' => 'NUMBER'], 'why' => ['type' => 'STRING']], 'required' => ['score', 'why']],
-        'temperature' => 0.1]], JSON_UNESCAPED_SLASHES);
+        'responseSchema' => ['type' => 'OBJECT', 'properties' => ['score' => ['type' => 'NUMBER']], 'required' => ['score']],
+        'temperature' => 0.1, 'thinkingConfig' => ['thinkingLevel' => 'low'], 'mediaResolution' => 'MEDIA_RESOLUTION_LOW']], JSON_UNESCAPED_SLASHES);
     $blocked = gemini_quota_blocked();
     foreach (['gemini-3.8-flash', 'gemini-3.1-flash-lite'] as $model) {
         if (isset($blocked[$model])) {
@@ -1442,8 +1449,10 @@ function nar_verify_batch(array $items, string $topic, ?array &$geo = null): arr
     $schema = ['type' => 'OBJECT', 'properties' => ['scores' => ['type' => 'ARRAY', 'items' => ['type' => 'OBJECT',
         'properties' => ['frame' => ['type' => 'INTEGER'], 'score' => ['type' => 'NUMBER'], 'x0' => ['type' => 'NUMBER'], 'y0' => ['type' => 'NUMBER'],
             'x1' => ['type' => 'NUMBER'], 'y1' => ['type' => 'NUMBER']], 'required' => ['frame', 'score', 'x0', 'y0', 'x1', 'y1']]]], 'required' => ['scores']];
+    // Hemat biaya: berpikir singkat + gambar resolusi sedang (±580 token per frame, bukan ±1.150); kotak fokus tetap akurat (diuji 30 Des 2026)
     $payload = json_encode(['contents' => [['role' => 'user', 'parts' => $parts]], 'generationConfig' => ['responseMimeType' => 'application/json',
-        'responseSchema' => $schema, 'temperature' => 0.1]], JSON_UNESCAPED_SLASHES);
+        'responseSchema' => $schema, 'temperature' => 0.1, 'thinkingConfig' => ['thinkingLevel' => 'low'], 'mediaResolution' => 'MEDIA_RESOLUTION_MEDIUM']],
+        JSON_UNESCAPED_SLASHES);
     $blocked = gemini_quota_blocked();
     foreach (['gemini-3.8-flash', 'gemini-3.1-flash-lite'] as $model) {
         if (isset($blocked[$model])) {
@@ -1464,7 +1473,9 @@ function nar_verify_batch(array $items, string $topic, ?array &$geo = null): arr
                 if (isset($keys[(int) $x['frame'] - 1])) {
                     $key = $keys[(int) $x['frame'] - 1];
                     $out[$key] = max(0, min(10, (float) $x['score']));
-                    $b = array_map(fn($n) => max(0.0, min(1.0, (float) ($x[$n] ?? -1))), ['x0', 'y0', 'x1', 'y1']);
+                    // Kadang model menjawab skala 0–1000 (bukan 0–1): dinormalkan
+                    $sc = max(array_map(fn($n) => (float) ($x[$n] ?? 0), ['x0', 'y0', 'x1', 'y1'])) > 1.5 ? 1000.0 : 1.0;
+                    $b = array_map(fn($n) => max(0.0, min(1.0, (float) ($x[$n] ?? -1) / $sc)), ['x0', 'y0', 'x1', 'y1']);
                     if (isset($x['x0'], $x['x1'], $x['y0'], $x['y1']) && $b[2] - $b[0] > 0.02 && $b[3] - $b[1] > 0.02) {
                         $geo[$key] = $b;
                     }
