@@ -1069,8 +1069,49 @@ function nar_ts($v): float
  * sedikit diisi lebih dulu. Slot tanpa momen cocok: momen relevan adegan tetangga, lalu lanjutan footage relevan yang sudah dipakai.
  * $slots = [['scene' => idx, 'need' => detik], …]. Hasil: [slot => momen + ['fallback' => bool]].
  */
-function nar_pick(array $moments, array $slots): array
+/**
+ * Pengaman nama: [scene => fn(momen) => bentrok?]. Kalimat yang menyebut nama (orang / klub / acara) tidak boleh memakai footage yang judulnya
+ * menyebut nama LAIN dari naskah tanpa satu pun nama kalimat itu (mis. kalimat David Raya ≠ video "Unai Simón wins …"). AI penilai gambar tidak bisa
+ * membedakan orang mirip (dua kiper Spanyol), jadi judul videonya yang dipakai.
+ */
+function nar_name_guard(array $scenes, array $titles): callable
 {
+    $norm = fn(string $w) => strtolower(preg_replace('/[^a-z0-9]/i', '', (string) @iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $w)));
+    $caps = function (string $t) use ($norm): array {
+        preg_match_all('/(?<![\p{L}\p{N}])\p{Lu}[\p{L}\'’.-]{2,}/u', $t, $m);
+        return array_values(array_unique(array_filter(array_map($norm, $m[0]), fn($w) => strlen($w) >= 4)));
+    };
+    $per = array_values(array_map(fn($sc) => $caps((string) ($sc['text'] ?? '')), $scenes));
+    $all = array_flip(array_merge([], ...$per));
+    // Nama yang memang muncul di judul footage. Kalimat tanpa nama itu ("Pada 30 Mei, ia menepis …") mewarisi nama kalimat sebelumnya (subjek sama)
+    $inTitle = [];
+    foreach ($titles as $t) {
+        foreach (preg_split('/[^\p{L}\p{N}]+/u', (string) $t) as $w) {
+            if (isset($all[$w = $norm($w)])) {
+                $inTitle[$w] = true;
+            }
+        }
+    }
+    for ($i = 1; $i < count($per); $i++) {
+        if (!array_filter($per[$i], fn($w) => isset($inTitle[$w]))) {
+            $per[$i] = array_values(array_unique(array_merge($per[$i], array_filter($per[$i - 1], fn($w) => isset($inTitle[$w])))));
+        }
+    }
+    $seen = [];
+    return function (array $m, int $scene) use ($per, $all, $titles, $norm, &$seen): bool {
+        $own = $per[$scene] ?? [];
+        $t = (string) ($titles[$m['vid']] ?? '');
+        if (!$own || $t === '') {
+            return false;
+        }
+        $vn = $seen[$m['vid']] ??= array_values(array_unique(array_filter(array_map($norm, preg_split('/[^\p{L}\p{N}]+/u', $t)), fn($w) => isset($all[$w]))));
+        return $vn && !array_intersect($vn, $own);
+    };
+}
+
+function nar_pick(array $moments, array $slots, ?callable $clash = null): array
+{
+    $clash ??= fn() => false;
     // Hasil 9:16: footage vertikal yang bersih sedikit diutamakan (tampil penuh & tajam, tanpa dipotong)
     $val = fn($m) => $m['score'] + ($m['clean'] ? 1.5 : 0) + (nar_vertical() && !empty($m['vertical']) && $m['clean'] ? 0.75 : 0);
     $used = [];
@@ -1088,7 +1129,7 @@ function nar_pick(array $moments, array $slots): array
     };
     $by = [];
     foreach ($moments as $m) {
-        if ($m['score'] >= NAR_MIN_SCORE && empty($m['fb_only'])) {
+        if ($m['score'] >= NAR_MIN_SCORE && empty($m['fb_only']) && !$clash($m, $m['scene'])) {
             $by[$m['scene']][] = $m;
         }
     }
@@ -1115,7 +1156,8 @@ function nar_pick(array $moments, array $slots): array
         $sc = $slots[$k]['scene'];
         // Momen relevan dari adegan tetangga (konteks yang sama), lalu momen relevan mana saja
         foreach ([[$sc - 1, $sc + 1], null] as $near) {
-            $pool = array_filter($moments, fn($m) => $m['score'] >= 6 && ($near === null || in_array($m['scene'], $near, true)) && $free($m, $slots[$k]['need']));
+            $pool = array_filter($moments, fn($m) => $m['score'] >= 6 && ($near === null || in_array($m['scene'], $near, true)) && $free($m, $slots[$k]['need'])
+                && !$clash($m, $sc));
             usort($pool, fn($x, $y) => $val($y) <=> $val($x));
             if ($pool) {
                 $take($k, reset($pool), true);
@@ -1129,7 +1171,7 @@ function nar_pick(array $moments, array $slots): array
                 $cnt[$p['vid']] = ($cnt[$p['vid']] ?? 0) + 1;
             }
             $ph = array_filter($moments, fn($m) => !empty($m['photo']) && $m['score'] >= 6 && ($cnt[$m['vid']] ?? 0) < 2
-                && !in_array($m['vid'], $nearVid($k), true));
+                && !in_array($m['vid'], $nearVid($k), true) && !$clash($m, $sc));
             usort($ph, fn($x, $y) => ($y['score'] + max(0, 3 - abs($y['scene'] - $sc)) - 3 * ($cnt[$y['vid']] ?? 0))
                 <=> ($x['score'] + max(0, 3 - abs($x['scene'] - $sc)) - 3 * ($cnt[$x['vid']] ?? 0)));
             if ($ph) {
@@ -1139,7 +1181,8 @@ function nar_pick(array $moments, array $slots): array
         }
         if (!isset($pick[$k])) {
             // Semua momen relevan terpakai: lanjutan sesudah potongan terakhir video paling relevan untuk adegan ini
-            $best = ($by[$sc] ?? []) ?: array_filter($moments, fn($m) => $m['score'] >= NAR_MIN_SCORE) ?: $moments;
+            $best = ($by[$sc] ?? []) ?: array_filter($moments, fn($m) => $m['score'] >= NAR_MIN_SCORE && !$clash($m, $sc))
+                ?: array_filter($moments, fn($m) => $m['score'] >= NAR_MIN_SCORE) ?: $moments;
             usort($best, fn($x, $y) => $val($y) <=> $val($x));
             if ($best) {
                 $m = $best[0];
@@ -1237,10 +1280,10 @@ function nar_verify(string $seg, array $scene, string $topic, string $prevJpg, s
 }
 
 /** Unduh potongan [a, a+len] satu video (tanpa suara, ≤1080p) → file mp4. */
-function nar_download(string $vid, float $a, float $len, float $dur, string $out, string $cancelFlag): bool
+function nar_download(string $vid, float $a, float $len, float $dur, string $out, string $cancelFlag, int $limit = 300): bool
 {
     try {
-        run(nar_download_cmd($vid, $a, $len, $dur, $out), fn() => null, $cancelFlag, 300);
+        run(nar_download_cmd($vid, $a, $len, $dur, $out), fn() => null, $cancelFlag, $limit);
     } catch (Cancelled $e) {
         throw $e;
     } catch (Throwable $e) {
@@ -2332,7 +2375,7 @@ function run_narasi_build(string $id, array $job, string $tmpDir, string $cancel
             ? 'Footage berlisensi bebas yang cocok tidak ditemukan untuk topik ini. Tambahkan bahan sendiri, isi API key Magnific, atau matikan mode aman hak cipta.'
             : 'AI tidak menemukan potongan footage yang cocok. Coba judul / topik lain.');
     }
-    $pick = nar_pick($moments, $slots);
+    $pick = nar_pick($moments, $slots, nar_name_guard($scenes, array_map(fn($v) => (string) ($v['title'] ?? ''), $cands)));
     // Potongan bahan user: tidak dicari / diunduh / dicek AI
     $userSlots = [];
     foreach ($slots as $k => $sl) {
@@ -2609,6 +2652,20 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
     $slotFrames = [];
     $partVid = [];
     $layers = [];   // [slot => lapisan video terpisah untuk editor (file, ukuran, posisi awal)]
+    // Unduhan pengganti saat merakit: tiap unduhan maks. 90 dtk & total maks. 10 menit per video. Dulu tiap unduhan boleh 5 menit
+    // (3 pengganti + 2 sambungan per potongan), satu render bisa tertahan ±1,5 jam di "Memotong footage" karena YouTube macet.
+    $dlSpent = 0.0;
+    $dlBudget = 600;
+    $dl = function (string $v, float $a, float $len, string $out) use (&$dlSpent, $dlBudget, $cands, $cancelFlag): bool {
+        if ($dlSpent >= $dlBudget) {
+            return false;
+        }
+        $t = microtime(true);
+        $r = nar_download($v, $a, $len, (float) $cands[$v]['dur'], $out, $cancelFlag, (int) max(30, min(90, $dlBudget - $dlSpent)));
+        $dlSpent += microtime(true) - $t;
+        return $r;
+    };
+    $clash = nar_name_guard($scenes, array_map(fn($v) => (string) ($v['title'] ?? ''), $cands));
     foreach ($slots as $k => $sl) {
         $check();
         $stage('Memotong footage ' . ($k + 1) . '/' . count($slots) . '…', 90 + (int) (2 * $k / count($slots)));
@@ -2665,8 +2722,9 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
         if (!$ok) {
             // Momen bagus lain yang belum terpakai (adegan mana saja, diutamakan adegan ini & tetangganya), dicek dulu frame-nya.
             // Lebih baik daripada terus menyambung video sebelumnya (dulu: satu video bisa jalan 40+ detik termasuk intro / logo / wawancara).
-            $pool = array_filter($moments, function ($x) use ($usedR, $tried, $k, $len, $banned) {
-                if (nar_is_local($x['vid']) || $x['score'] < NAR_MIN_SCORE || !$x['clean'] && $x['score'] < 8 || in_array($x['vid'] . '@' . $x['start'], $tried[$k] ?? [], true)) {
+            $pool = $dlSpent >= $dlBudget ? [] : array_filter($moments, function ($x) use ($usedR, $tried, $k, $len, $banned, $clash, $sl) {
+                if (nar_is_local($x['vid']) || $x['score'] < NAR_MIN_SCORE || !$x['clean'] && $x['score'] < 8 || in_array($x['vid'] . '@' . $x['start'], $tried[$k] ?? [], true)
+                    || $clash($x, $sl['scene'])) {
                     return false;
                 }
                 foreach ([...($usedR[$x['vid']] ?? []), ...($banned[$x['vid']] ?? [])] as [$a, $b]) {
@@ -2682,7 +2740,7 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
                 $check();
                 $tried[$k][] = $alt['vid'] . '@' . $alt['start'];
                 $f = "$tmpDir/pool$k.mp4";
-                if (!nar_download($alt['vid'], $alt['start'], $len, (float) $cands[$alt['vid']]['dur'], $f, $cancelFlag)) {
+                if (!$dl($alt['vid'], $alt['start'], $len, $f)) {
                     continue;
                 }
                 $v = null;
@@ -2714,7 +2772,7 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
         if (!$ok && $lastOk && $contRun + $len <= 3.5) {
             [$pv, $pa] = $lastOk;
             $cont = ['vid' => $pv, 'start' => $pa, 'fallback' => true];
-            if (nar_download($pv, $pa, $len, (float) $cands[$pv]['dur'], "$tmpDir/cont$k.mp4", $cancelFlag)) {
+            if ($dl($pv, $pa, $len, "$tmpDir/cont$k.mp4")) {
                 rename("$tmpDir/cont$k.mp4", $seg);
                 [$m, $ok] = [$cont, true];
             }
@@ -2725,7 +2783,7 @@ function nar_build_render(string $id, array $job, string $tmpDir, string $cancel
         if (!$ok && $lastOk) {
             [$pv, $pa] = $lastOk;   // pilihan terakhir: tetap menyambung footage sebelumnya
             $cont = ['vid' => $pv, 'start' => $pa, 'fallback' => true];
-            if (nar_download($pv, $pa, $len, (float) $cands[$pv]['dur'], "$tmpDir/cont$k.mp4", $cancelFlag)) {
+            if ($dl($pv, $pa, $len, "$tmpDir/cont$k.mp4")) {
                 rename("$tmpDir/cont$k.mp4", $seg);
                 [$m, $ok] = [$cont, true];
             }
